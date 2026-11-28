@@ -32,6 +32,58 @@ def order_totals(orders):
     return result
 
 
+# All prices are integer kuruş. These rates apply to the local outsourcing pool only.
+SB_PAGE_KURUS = 45
+RNK_PAGE_KURUS = 55
+
+
+def spiral_kurus(pages):
+    """One spiral per physical book: <=300, 301–400, 401–499, >=500."""
+    if pages <= 0:
+        raise ValueError('Spiral fiyatı için kitap sayfa sayısı gerekli.')
+    if pages <= 300:
+        return 3000
+    if pages <= 400:
+        return 3500
+    if pages < 500:
+        return 4000
+    return 4500
+
+
+def fason_totals(orders):
+    """Current tariff estimate from the preserved local per-book snapshots.
+
+    No catalog lookup, Firebase write or historical data mutation. A missing
+    page count makes cost and margin unknown, rather than overstating profit.
+    Margin is revenue-weighted: (revenue - cost) / revenue.
+    """
+    orders = list(orders)
+    result = order_totals(orders)
+    result.update(sb_sayfa=0, rnk_sayfa=0, eksik_kitap=0,
+                  sb_maliyet_kurus=0, rnk_maliyet_kurus=0, spiral_kurus=0)
+    for order in orders:
+        for item in order['kitaplar']:
+            qty, pages = item['adet'], item['sayfa_birim']
+            kind = item['tur']
+            if kind not in ('SB', 'RNK') or pages <= 0:
+                result['eksik_kitap'] += qty
+                continue
+            key = 'sb' if kind == 'SB' else 'rnk'
+            rate = SB_PAGE_KURUS if kind == 'SB' else RNK_PAGE_KURUS
+            result[key + '_sayfa'] += pages * qty
+            result[key + '_maliyet_kurus'] += pages * qty * rate
+            result['spiral_kurus'] += spiral_kurus(pages) * qty
+    if result['eksik_kitap']:
+        result.update(maliyet_kurus=None, kar_kurus=None, kar_marji=None)
+    else:
+        cost = result['sb_maliyet_kurus'] + result['rnk_maliyet_kurus'] + result['spiral_kurus']
+        revenue = result['ciro_kurus']
+        profit = revenue - cost
+        result.update(maliyet_kurus=cost, kar_kurus=profit,
+                      kar_marji=Decimal(profit) * 100 / Decimal(revenue) if revenue else None)
+    return result
+
+
 def local_label(sid):
     return f'D{int(sid):03d}'
 
