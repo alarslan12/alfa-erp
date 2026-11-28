@@ -2,13 +2,20 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.2.0 (28.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.2.1 (28.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Yerel Derlemeler ayrıntı, düzenleme, silme ve tek sekme
+## Son iş: Yerel fason maliyeti ve brüt kâr
+- Dal: `feature/erp-local-fason-cost-20261128` · PR: bu dalın GitHub PR'ı.
+- `siparis_derleme_havuzu.py`: mevcut tarihsel kitap sayfa/adet/baskı türü snapshot'larından SB sayfa 45 kuruş, RNK sayfa 55 kuruş; her fiziksel kitap için 1–300 sayfa 30 TL, 301–400 35 TL, 401–499 40 TL, 500+ 45 TL. 300 ve 400 alt dilime, 500 son dilime dahil. Para hesabı tam sayı kuruş; brüt kâr = ciro − fason maliyeti, marj = toplam brüt kâr / toplam ciro × 100.
+- `ekran_derleme_havuzu.py`: kitap/SB/RNK/toplam sayfa, ciro, maliyet ve brüt kâr sütunları; iki grubun ayrı toplamları, maliyet/kâr/marj KPI'ları, maliyet kırılımı ve tarife, düzenleme popup'ında canlı önizleme. Sayfa bilgisi eksikse maliyet/kâr/marj gösterilmez; sıfır ciroda marj yok. Kargo, vergi, diğer giderler dahil değildir.
+- Tarife şu an sabittir ve eski/yeni yerel kayıtlara aynı şekilde uygulanır; geçmişe ayrı tedarikçi fiyatı ya da fiyat ayarı eklenmemiştir. SQLite şeması, siparişler, ZIP notları, Firebase, Personel ve diğer uygulamaların iş mantığı değişmez. Maliyet bilgisi fason ZIP'e aktarılmaz.
+- `tests/test_derleme_havuzu.py`, `tests/test_gui_windows.py`: sınırlar, çoklu baskı, ağırlıklı marj, eksik sayfa, gruplar ve düzenleme önizlemesi. CI ve merkezi yayın ayrı doğrulanır; gerçek kullanıcı ekranı manuel test edilmedi.
+
+## Önceki iş: Yerel Derlemeler ayrıntı, düzenleme, silme ve tek sekme
 - Dal: `fix/erp-local-derleme-detail-edit-20261128` · PR: bu dalın GitHub PR'ı.
 - `main.py`: üstte tek Yönetici sekmesi Yerel Derlemeler; içeride Derleme Havuzu ve Bitmiş Derleme Siparişleri geçişi, gruba özel toplamlar korunur.
 - `ekran_derleme_havuzu.py`: okunamayan salt metin popup yerine mevcut kitap kapak bileşeni, yatay şerit, SB/RNK adet ve sayfa bilgisi; düzenleme ekranında referans, ciro, not, kitap arama/ekleme, kaldırma ve adet kontrolü. Tekli düzenleme, çoklu onaylı silme. Bitmiş kayıt düzenlenirse bitiş durumu korunur; baskı içeriği değiştiğinde eski ZIP göstergesi temizlenir, dosya silinmez.
