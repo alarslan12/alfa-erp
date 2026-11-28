@@ -9,17 +9,37 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
     QAbstractSpinBox, QFormLayout)
 
 from pdf_kitap import PdfKutuphane
-from siparis_derleme_havuzu import compile_snapshot, local_label, order_totals
+from siparis_derleme_havuzu import compile_snapshot, local_label, fason_totals, SB_PAGE_KURUS, RNK_PAGE_KURUS
 from widgets import button, confirm, error, text, cover_label, scrollable
 from utils import metin_eslesiyor_mu
 
 
 def _money(cents):
+    if cents is None:
+        return '—'
     return f'{cents / 100:,.2f}'.translate(str.maketrans(',.', '.,')) + ' TL'
 
 
 def _number(value):
     return f'{value:,}'.replace(',', '.')
+
+
+def _margin(value):
+    return '—' if value is None else '%' + f'{value:.2f}'.replace('.', ',')
+
+
+def _cost_breakdown(total):
+    if total['eksik_kitap']:
+        return (f"{_number(total['eksik_kitap'])} kitapta sayfa sayısı eksik; "
+                "kesin maliyet ve kâr hesaplanamıyor.")
+    return (f"SB baskı: {_money(total['sb_maliyet_kurus'])} · "
+            f"RNK baskı: {_money(total['rnk_maliyet_kurus'])} · "
+            f"Spiral: {_money(total['spiral_kurus'])}")
+
+
+_TARIFF_TEXT = (f'SB {_money(SB_PAGE_KURUS)}/sayfa · RNK {_money(RNK_PAGE_KURUS)}/sayfa · '
+                'Spiral/kitap: 1–300 s. 30 TL / 301–400 s. 35 TL / '
+                '401–499 s. 40 TL / 500+ s. 45 TL')
 
 
 def _date(value):
@@ -92,6 +112,11 @@ class LocalDerlemeDialog(QDialog):
         layout.setSpacing(9)
         self.summary = _plain('', 'PageTitle')
         layout.addWidget(self.summary)
+        self.cost_summary = _plain('', 'Title', True)
+        self.cost_summary.setToolTip(_TARIFF_TEXT)
+        layout.addWidget(self.cost_summary)
+        self.cost_detail = _plain('', 'Muted', True)
+        layout.addWidget(self.cost_detail)
         layout.addWidget(_plain(f"Oluşturuldu: {_date(order['created_at'])} · Bitiş: {_date(order['completed_at'])} · Son ZIP: {_date(order['last_zip_at'])}"))
         if editing:
             form = QFormLayout()
@@ -267,16 +292,22 @@ class LocalDerlemeDialog(QDialog):
 
     def update_summary(self, *_):
         if not self.editing:
-            total = order_totals([self.order])
+            total = fason_totals([self.order])
         else:
-            total = dict(kitap=0, sayfa=0, ciro_kurus=round(self.price.value()*100))
+            items = []
             for row in self.rows.values():
                 for kind, spin in row['spins'].items():
-                    page = row['variants'].get(kind, {}).get('sayfa_birim', row['book'].get('sayfa', row['page']))
-                    total['kitap'] += spin.value()
-                    total['sayfa'] += spin.value() * int(page or 0)
+                    if not spin.value():
+                        continue
+                    page = row['variants'].get(kind, {}).get('sayfa_birim', row['book'].get('sayfa', 0))
+                    items.append(dict(tur=kind, adet=spin.value(), sayfa_birim=max(0, int(page or 0))))
+            total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items)])
         self.summary.setText(f"{local_label(self.order['id'])} · {_money(total['ciro_kurus'])} · "
                              f"{_number(total['kitap'])} kitap · {_number(total['sayfa'])} sayfa")
+        self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} sayfa · "
+                                  f"Maliyet {_money(total['maliyet_kurus'])} · "
+                                  f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
+        self.cost_detail.setText(_cost_breakdown(total))
 
 
 class DerlemeHavuzuView(QWidget):
@@ -316,9 +347,12 @@ class DerlemeHavuzuView(QWidget):
 
         metrics = QGridLayout()
         self.metrics = {}
-        for col, (key, name) in enumerate((
+        for index, (key, name) in enumerate((
             ('siparis', 'TOPLAM SİPARİŞ'), ('kitap', 'TOPLAM KİTAP'),
-            ('sayfa', 'TOPLAM SAYFA'), ('ciro_kurus', 'TOPLAM CİRO'))):
+            ('sayfa', 'TOPLAM SAYFA'), ('sb_rnk', 'SB / RNK SAYFA'),
+            ('ciro_kurus', 'TOPLAM CİRO'), ('maliyet_kurus', 'FASON MALİYETİ'),
+            ('kar_kurus', 'BRÜT KÂR'), ('kar_marji', 'BRÜT KÂR MARJI'))):
+            row, col = divmod(index, 4)
             card = QFrame()
             card.setObjectName('AnalyticsMetric')
             layout = QVBoxLayout(card)
@@ -327,9 +361,11 @@ class DerlemeHavuzuView(QWidget):
             value = text('0', 'Kpi')
             layout.addWidget(value)
             self.metrics[key] = value
-            metrics.addWidget(card, 0, col)
+            metrics.addWidget(card, row, col)
             metrics.setColumnStretch(col, 1)
         root.addLayout(metrics)
+        self.tariff = _plain(_TARIFF_TEXT, 'Muted', True)
+        root.addWidget(self.tariff)
 
         tools = QHBoxLayout()
         self.detail_btn = button('Sipariş ayrıntısı')
@@ -350,11 +386,11 @@ class DerlemeHavuzuView(QWidget):
         tools.addWidget(self.refresh_btn)
         root.addLayout(tools)
 
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 12)
         self.table.setObjectName('LocalDerlemeTable')
         self.table.setHorizontalHeaderLabels([
-            'Yerel No', 'Referans', 'Oluşturuldu', 'Kitap', 'Sayfa', 'Ciro',
-            'Son ZIP', 'Bitiş onayı'])
+            'Yerel No', 'Referans', 'Oluşturuldu', 'Kitap', 'SB sayfa', 'RNK sayfa',
+            'Toplam sayfa', 'Ciro', 'Fason maliyeti', 'Brüt kâr', 'Son ZIP', 'Bitiş onayı'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -363,6 +399,9 @@ class DerlemeHavuzuView(QWidget):
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        h.setMinimumSectionSize(55)
+        self.table.horizontalHeaderItem(8).setToolTip(_TARIFF_TEXT)
+        self.table.horizontalHeaderItem(9).setToolTip('Ciro − fason maliyeti; kargo, vergi ve diğer giderler hariç.')
         self.table.itemSelectionChanged.connect(self._update_actions)
         self.table.cellDoubleClicked.connect(lambda *_: self.show_detail())
         root.addWidget(self.table, 1)
@@ -401,19 +440,35 @@ class DerlemeHavuzuView(QWidget):
             error(self, f'Yerel derleme havuzu okunamadı: {exc}')
             return
         self._rows = rows
-        totals = order_totals(rows)
+        totals = fason_totals(rows)
         for key, label in self.metrics.items():
-            label.setText(_money(totals[key]) if key == 'ciro_kurus' else _number(totals[key]))
+            if key == 'sb_rnk':
+                label.setText(f"{_number(totals['sb_sayfa'])} / {_number(totals['rnk_sayfa'])}")
+            elif key == 'kar_marji':
+                label.setText(_margin(totals[key]))
+                label.setToolTip('Toplam brüt kâr / toplam ciro × 100; ciro sıfırsa hesaplanmaz.')
+            elif key.endswith('_kurus'):
+                label.setText(_money(totals[key]))
+            else:
+                label.setText(_number(totals[key]))
+        self.metrics['maliyet_kurus'].setToolTip(_cost_breakdown(totals) + '\n' + _TARIFF_TEXT)
+        self.metrics['kar_kurus'].setToolTip('Ciro − fason maliyeti; diğer giderler hariç.')
+        self.tariff.setText(_TARIFF_TEXT + (' · ' + _cost_breakdown(totals) if totals['eksik_kitap'] else ''))
         self.table.clearSelection()
         self.table.setRowCount(len(rows))
         for i, order in enumerate(rows):
-            total = order_totals([order])
+            total = fason_totals([order])
             values = (local_label(order['id']), order['kod'] or '—', _date(order['created_at']),
-                      _number(total['kitap']), _number(total['sayfa']), _money(total['ciro_kurus']),
-                      _date(order['last_zip_at']), _date(order['completed_at']))
+                      _number(total['kitap']), _number(total['sb_sayfa']), _number(total['rnk_sayfa']),
+                      _number(total['sayfa']), _money(total['ciro_kurus']), _money(total['maliyet_kurus']),
+                      _money(total['kar_kurus']), _date(order['last_zip_at']), _date(order['completed_at']))
             for col, value in enumerate(values):
                 item = _item(value)
-                if col == 6 and order['last_zip_path']:
+                if col in (3, 4, 5, 6, 7, 8, 9):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if col == 8:
+                    item.setToolTip(_cost_breakdown(total) + '\n' + _TARIFF_TEXT)
+                if col == 10 and order['last_zip_path']:
                     item.setToolTip(order['last_zip_path'])
                 self.table.setItem(i, col, item)
         self.empty.setText('Bu grupta henüz sipariş yok.' if not rows else
