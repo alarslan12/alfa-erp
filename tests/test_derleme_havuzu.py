@@ -5,10 +5,11 @@ import sqlite3
 from contextlib import closing
 import json
 import unittest
+from decimal import Decimal
 from zipfile import ZipFile
 
 from siparis_derle import derle_siparis
-from siparis_derleme_havuzu import DerlemeHavuzu, compile_snapshot, order_totals, local_label
+from siparis_derleme_havuzu import DerlemeHavuzu, compile_snapshot, order_totals, local_label, fason_totals, spiral_kurus
 
 
 class DerlemeHavuzuTests(unittest.TestCase):
@@ -137,3 +138,53 @@ class DerlemeHavuzuTests(unittest.TestCase):
         self.assertEqual(local_label(reopened.get(7)['id']), 'D007')
         self.assertEqual(reopened.get(7)['kod'], 'OLD')
         self.assertEqual(reopened.add({'ciro': 1}, self.items, self.catalog), 8)
+
+    def test_spiral_tariff_boundaries(self):
+        for pages, expected in [(1, 3000), (299, 3000), (300, 3000),
+                                (301, 3500), (399, 3500), (400, 3500),
+                                (401, 4000), (499, 4000), (500, 4500), (501, 4500)]:
+            with self.subTest(pages=pages):
+                self.assertEqual(spiral_kurus(pages), expected)
+        with self.assertRaises(ValueError):
+            spiral_kurus(0)
+
+    def test_fason_cost_per_copy_and_page_type(self):
+        sid = self.add(600)
+        totals = fason_totals(self.store.list())
+        self.assertEqual(totals['sb_sayfa'], 240)
+        self.assertEqual(totals['rnk_sayfa'], 120)
+        self.assertEqual(totals['kitap'], 3)
+        self.assertEqual(totals['sb_maliyet_kurus'], 10800)
+        self.assertEqual(totals['rnk_maliyet_kurus'], 6600)
+        self.assertEqual(totals['spiral_kurus'], 9000)
+        self.assertEqual(totals['maliyet_kurus'], 26400)
+        self.assertEqual(totals['kar_kurus'], 33600)
+        self.assertEqual(totals['kar_marji'], Decimal(56))
+        self.catalog['11']['sayfa'] = 1000
+        self.assertEqual(fason_totals(self.store.list()), totals)
+        self.store.set_completed(sid, True)
+        self.assertEqual(fason_totals(self.store.list())['maliyet_kurus'], 0)
+        self.assertEqual(fason_totals(self.store.list(True)), totals)
+
+    def test_group_margin_uses_total_revenue_and_cost(self):
+        self.add(600)
+        self.add(200)
+        totals = fason_totals(self.store.list())
+        self.assertEqual(totals['maliyet_kurus'], 52800)
+        self.assertEqual(totals['kar_kurus'], 27200)
+        self.assertEqual(totals['kar_marji'], Decimal(34))
+        self.store.delete_many([1])
+        self.assertEqual(fason_totals(self.store.list())['kar_marji'], Decimal(-32))
+
+    def test_missing_page_counts_and_zero_revenue_do_not_invent_profit(self):
+        self.add(0)
+        zero = fason_totals(self.store.list())
+        self.assertEqual(zero['kar_kurus'], -26400)
+        self.assertIsNone(zero['kar_marji'])
+        self.catalog['12']['sayfa'] = 0
+        self.store.add({'ciro': 100}, [{'kod': '12', 'tur': 'SB', 'adet': 2}], self.catalog)
+        totals = fason_totals(self.store.list())
+        self.assertEqual(totals['eksik_kitap'], 2)
+        self.assertIsNone(totals['maliyet_kurus'])
+        self.assertIsNone(totals['kar_kurus'])
+        self.assertIsNone(totals['kar_marji'])
