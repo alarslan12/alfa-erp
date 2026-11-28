@@ -6,6 +6,11 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.3.0", "Yerel Derlemeler: fason maliyeti ve brüt kâr analizi", [
+        "Yerel derlemelerde ayrı SB/RNK sayfalar, otomatik fason maliyeti ve spiral tarifesi.",
+        "Ciro, brüt kâr, kâr marjı ve düzenleme ekranında canlı maliyet önizlemesi.",
+        "Mevcut yerel siparişler ve Firebase korunur; diğer giderler hesaba dahil değildir.",
+    ]),
     ("2.2.1", "Yerel Derlemeler: kapaklı ayrıntı, düzenleme ve sade numaralandırma", [
         "Tek Yerel Derlemeler sekmesi; açık ve bitmiş gruplar içeride.",
         "Kapaklı yatay kitap şeritleri, tema düzeltmesi, sipariş ve kitap düzenleme/silme.",
