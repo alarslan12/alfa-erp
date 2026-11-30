@@ -73,7 +73,7 @@ def _book_pages(item, catalog):
 
 
 def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
-                  progress=None, cancel=None):
+                  progress=None, cancel=None, external_root=None):
     """Export one ZIP with the original PDF bytes. No incomplete ZIP on failure.
 
     codes=None exports every book. Specifying codes exports those selected
@@ -82,10 +82,8 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
     sid = str(order.get('id', '')).strip()
     if not re.fullmatch(r'[0-9]{1,10}', sid):
         raise DerlemeHatasi('Geçerli bir sayısal sipariş numarası bulunamadı.')
-    root = Path(pdf_folder).expanduser().resolve()
+    root = Path(pdf_folder).expanduser().resolve() if pdf_folder else None
     desktop = Path(desktop).expanduser().resolve()
-    if not root.is_dir():
-        raise DerlemeHatasi('Yerel kitap PDF klasörü bulunamadı.')
     if not desktop.is_dir():
         raise DerlemeHatasi('Windows Masaüstü klasörü bulunamadı.')
 
@@ -94,6 +92,7 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
         raise DerlemeHatasi('Derlemek için en az bir kitap seçin.')
     amounts = {}
     total_pages = 0
+    external_codes = set()
     for item in order.get('kitaplar', []):
         code = str(item.get('kod', ''))
         if selected is not None and code not in selected:
@@ -108,6 +107,10 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
         if qty < 0:
             raise DerlemeHatasi('Kitap baskı adedi negatif olamaz.')
         if qty:
+            if order.get('local_derleme') and item.get('external_pdf'):
+                if not re.fullmatch(r'EXT-[0-9a-f]{32}', code):
+                    raise DerlemeHatasi('Dış PDF kimliği geçersiz.')
+                external_codes.add(code)
             key = (code, kind)
             amounts[key] = amounts.get(key, 0) + qty
             total_pages += qty * _book_pages(item, catalog)
@@ -117,18 +120,30 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
     if selected is not None and selected - {code for code, _, _ in items}:
         raise DerlemeHatasi('Seçilen kitaplardan biri bu siparişte bulunamadı.')
 
-    library = PdfKutuphane(root)
-    library.folder = root
-    library.scan()
+    library = None
+    if any(code not in external_codes for code, _, _ in items):
+        if root is None or not root.is_dir():
+            raise DerlemeHatasi('Yerel kitap PDF klasörü bulunamadı.')
+        library = PdfKutuphane(root)
+        library.folder = root
+        library.scan()
+    managed_root = Path(external_root).resolve() if external_root else None
     resolved = []
     for code, kind, qty in items:
-        title = str((catalog.get(code) or {}).get('isim') or '')
-        source = library.find(code, title=title)
+        if code in external_codes:
+            if managed_root is None:
+                raise DerlemeHatasi('Dış PDF arşivi bulunamadı.')
+            source = managed_root / (code + '.pdf')
+            allowed_root = managed_root
+        else:
+            title = str((catalog.get(code) or {}).get('isim') or '')
+            source = library.find(code, title=title)
+            allowed_root = root
         if source is None:
             raise DerlemeHatasi('Sipariş #' + sid + ' · PDF bulunamadı: kitap kodu ' + code)
         source = Path(source).resolve()
-        if not source.is_file() or not source.is_relative_to(root) or source.stat().st_size == 0:
-            raise DerlemeHatasi('PDF kaynağı geçersiz, boş veya yerel kitap klasörünün dışında.')
+        if not source.is_file() or not source.is_relative_to(allowed_root) or source.stat().st_size == 0:
+            raise DerlemeHatasi('PDF kaynağı bulunamadı, boş veya izin verilen yerel klasörün dışında.')
         resolved.append((source, kind, qty))
 
     _check_cancel(cancel)
