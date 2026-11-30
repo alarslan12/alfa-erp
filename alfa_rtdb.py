@@ -280,12 +280,19 @@ class Workstation:
         if refreshed:
             pulse["orders_revision"] = int(refreshed)
         if notification:
-            if not known or pulse["orders_revision"] != known.get("orders_revision"):
+            if not known or pulse["epoch"] != known.get("epoch") or pulse["orders_revision"] != known.get("orders_revision"):
                 rows = self._get("orders") or {}
-                pulse["orders_brief"] = [
-                    {"id": key, "order_number": value.get("order_number", 0)}
-                    for key, value in rows.items()
-                    if isinstance(value, dict) and not value.get("deleted_at")]
+                from siparis_uyari import revision, pending_notice, initial_note_notice
+                pulse["orders_brief"] = []
+                for key, value in rows.items():
+                    if not isinstance(value, dict) or value.get("deleted_at"):
+                        continue
+                    brief = {"id": key, "order_number": value.get("order_number", 0)}
+                    if revision(value) and not initial_note_notice(value):
+                        brief["update_revision"] = revision(value)
+                        brief["update_pending"] = bool(pending_notice(value) and
+                            value.get("status") in ("havuz", "aktif"))
+                    pulse["orders_brief"].append(brief)
             return pulse
         if (not known or known.get("orders_revision") != pulse["orders_revision"] or
                 known.get("epoch") != pulse["epoch"]):
