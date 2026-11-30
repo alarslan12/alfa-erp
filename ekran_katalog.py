@@ -329,8 +329,12 @@ class KatalogView(QWidget):
         self.order_btn=button('🚀  Siparişi Sisteme Kaydet','Success')
         self.order_btn.clicked.connect(lambda _=False:self.make_order());side_l.addWidget(self.order_btn)
         self.local_order_btn=None
+        self.local_half=None
         if self._local_order_sink is not None:
             self.order_btn.setText('Normal siparişi ortak havuza kaydet')
+            self.local_half=QCheckBox('Sayfa sayısını yarım hesapla (yerel)')
+            self.local_half.setToolTip('Yalnız yerel derleme: 1 yüzde 2 sayfa; baskı ve spiral maliyeti yarım sayfadan hesaplanır.')
+            side_l.addWidget(self.local_half)
             self.local_order_btn=button('Derleme havuzuna kaydet · Yerel','Accent')
             self.local_order_btn.setToolTip('Yalnız bu bilgisayarda saklanır; Personel ve Firebase siparişlerine gönderilmez.')
             self.local_order_btn.clicked.connect(lambda _=False:self.make_order(local=True))
@@ -511,6 +515,7 @@ class KatalogView(QWidget):
         if local:
             # Never pass outsourcing orders through the shared order database.
             info['kod']=self.shipping.text().strip()
+            info['yarim_baski']=self.local_half.isChecked()
             try:local_id=self._local_order_sink(info,items)
             except Exception as exc:return error(self,str(exc))
         else:
@@ -521,6 +526,7 @@ class KatalogView(QWidget):
         self.cart.clear();self.db.sepeti_yaz(self.cart)
         self.shipping.clear();self.revenue.clear();self.normal_btn.setChecked(True)
         self.note.clear();self.note_toggle.setChecked(False)
+        if self.local_half is not None:self.local_half.setChecked(False)
         self.update_cart();self.refresh_grid()
         if local:self.local_order_created.emit(local_id)
         else:self.order_created.emit()
