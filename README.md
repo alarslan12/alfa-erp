@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.4.0
+# ALFACOPYCENTER Suite v2.4.1
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,16 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_4_0.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_4_1.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.4.1 — Sipariş kartları, adet sayaçları ve ZIP güvenliği
+
+- Normal sipariş ve Yerel Derlemeler düzenleyicilerinde katalog tarzı yan yana kapak kartları, sabit boyutlu SB/RNK adet sayaçları, artı/eksi ve çift tıklamayla adet girişi. Rakamlar yazı tipi ve tema metin yerleşiminden bağımsız çizilir.
+- Katalogda renkli baskısı olmayan kitaplarda RNK seçeneği gizlenir; mevcut eski renkli satırlar korunur.
+- Yarım baskı seçeneği sonradan değiştirildiğinde yeniden ZIP derleme: tamamlanmış arşiv doğrulanır, boş hedef dosya oluşturulmadan kaydedilir, küçük PDF'lerde zorunlu ZIP64 kaldırılır. Önceki ZIP ve PDF içerikleri korunur; yeni ZIP adı gösterilir.
+- ERP PR #53 kapsam ve Windows regresyon testleri başarılı. Gerçek kullanıcı bilgisayarında ekran görünümü, bozuk ZIP örneği ve derleme performansı doğrulanmadı. Firebase Rules/Hosting, yerel kayıt şeması ve diğer Suite uygulamalarının iş mantığı değişmedi.
 
 ## v2.4.0 — Sipariş düzenleme, sesli uyarı ve yerel yarım baskı
 
