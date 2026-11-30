@@ -140,8 +140,6 @@ class SiparisEditor(QDialog):
         # Reset references to widgets before scheduling their destruction.
         self.track_scroll=None
         self.edit_scroll=None
-        if hasattr(self, '_book_search_timer'):
-            self._book_search_timer.stop()
         if hasattr(self, '_book_completer'):
             self._book_completer.popup().hide()
         self.track_variant_widgets={}
@@ -958,9 +956,9 @@ class SiparisEditor(QDialog):
 
         info_panel = QFrame(); info_panel.setObjectName('OrderEditPanel')
         info_grid = QGridLayout(info_panel)
-        info_grid.setContentsMargins(15, 14, 15, 14)
-        info_grid.setHorizontalSpacing(14)
-        info_grid.setVerticalSpacing(7)
+        info_grid.setContentsMargins(10, 8, 10, 8)
+        info_grid.setHorizontalSpacing(12)
+        info_grid.setVerticalSpacing(4)
 
         self.shipping = QLineEdit(str(order.get('kod', '')))
         self.shipping.setPlaceholderText('Kargo kodu veya açık adres')
@@ -1024,7 +1022,7 @@ class SiparisEditor(QDialog):
         self.note_edit=QPlainTextEdit(str(order.get('order_note') or ''))
         self.note_edit.setObjectName('OrderNoteInput')
         self.note_edit.setPlaceholderText('İsteğe bağlı operatör notu (boş bırakılabilir)')
-        self.note_edit.setFixedHeight(72)
+        self.note_edit.setFixedHeight(48)
         self.note_edit.setEnabled(editable)
         info_grid.addWidget(text('SİPARİŞ NOTU (OPSİYONEL)', 'Tiny'),4,0,1,2)
         info_grid.addWidget(self.note_edit,5,0,1,2)
@@ -1037,21 +1035,26 @@ class SiparisEditor(QDialog):
         self.add_search = QLineEdit()
         self.add_search.setObjectName('OrderBookSearch')
         self.add_search.setMinimumWidth(210)
-        self.add_search.setPlaceholderText('Kitap kodu veya en az 6 karakter...')
+        self.add_search.setPlaceholderText('Kitap adı (2 harf) veya kod...')
         self._book_model = QStringListModel(self.add_search)
         self._book_completer = QCompleter(self._book_model, self.add_search)
         self._book_completer.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
         self._book_completer.setMaxVisibleItems(8)
-        self.add_search.setCompleter(self._book_completer)
-        self._book_search_timer = QTimer(self.add_search)
-        self._book_search_timer.setSingleShot(True)
-        self._book_search_timer.setInterval(150)
-        self._book_search_timer.timeout.connect(self._refresh_book_suggestions)
+        # A standalone completer avoids QLineEdit's second, conflicting prefix
+        # filter. Our catalog matcher is the sole source of suggestions.
+        self._book_completer.setWidget(self.add_search)
+        popup = self._book_completer.popup()
+        popup.setObjectName('OrderBookSuggestions')
+        popup.setUniformItemSizes(True)
+        popup.setSpacing(2)
+        popup.setMouseTracking(True)
         self.add_search.textEdited.connect(self._schedule_book_suggestions)
         self._book_completer.activated[str].connect(self._choose_book_suggestion)
         add_sb = button('+ SB ekle', 'QuickSB')
+        add_sb.setAutoDefault(False)
         add_sb.clicked.connect(lambda checked=False: self.add_book('SB'))
         add_rnk = button('+ RNK ekle', 'QuickRNK')
+        add_rnk.setAutoDefault(False)
         add_rnk.clicked.connect(lambda checked=False: self.add_book('RNK'))
         self.add_search.setEnabled(editable)
         add_sb.setEnabled(editable)
@@ -1102,33 +1105,36 @@ class SiparisEditor(QDialog):
     def _book_label(book):
         return f"#{book['kod']} · {book['isim']}"
 
-    def _matching_books(self, typed):
+    def _matching_books(self, typed, limit=None):
         typed = typed.strip()
-        if len(typed) < 6:
+        direct = typed.removeprefix('#').strip()
+        if direct.isdecimal() and direct in self.db.katalog:
+            return [self.db.katalog[direct]]
+        if len(typed) < 2:
             return []
-        return [book for book in self.db.kitaplar if metin_eslesiyor_mu(typed, book)]
+        matches = []
+        for book in self.db.kitaplar:
+            if metin_eslesiyor_mu(typed, book):
+                matches.append(book)
+                if limit is not None and len(matches) >= limit:
+                    break
+        return matches
 
     def _schedule_book_suggestions(self, typed):
-        self._book_search_timer.stop()
-        self._book_completer.popup().hide()
-        self._book_model.setStringList([])
-        if len(typed.strip()) >= 6:
-            self._book_search_timer.start()
+        # Update on the same keystroke; do not hide/reopen for every character.
+        self._refresh_book_suggestions(typed)
 
-    def _refresh_book_suggestions(self):
-        if not self.add_search.hasFocus():
-            return
-        typed = self.add_search.text().strip()
-        matches = self._matching_books(typed)
-        self._book_model.setStringList([self._book_label(book) for book in matches[:60]])
-        if matches:
+    def _refresh_book_suggestions(self, typed=None):
+        typed = self.add_search.text() if typed is None else typed
+        matches = self._matching_books(typed, limit=60)
+        self._book_model.setStringList([self._book_label(book) for book in matches])
+        if matches and self.add_search.hasFocus():
             self._book_completer.setCompletionPrefix('')
             self._book_completer.complete()
         else:
             self._book_completer.popup().hide()
 
     def _choose_book_suggestion(self, label):
-        self._book_search_timer.stop()
         self.add_search.setText(label)
         self._book_completer.popup().hide()
         self._book_model.setStringList([])
@@ -1145,7 +1151,7 @@ class SiparisEditor(QDialog):
             book = self.db.katalog.get(code)
             if book and self._book_label(book) == typed:
                 return code
-        if len(typed) < 6:
+        if len(typed) < 2:
             return None
         found = self._matching_books(typed)
         exact = [book for book in found if tr_kucult(book['isim']) == tr_kucult(typed)]
@@ -1166,14 +1172,14 @@ class SiparisEditor(QDialog):
         if getattr(self, 'edit_scroll', None) is None:
             return
         width = self.edit_scroll.viewport().width()
-        columns = max(1, (width - 7 + 8) // (220 + 8))
+        columns = max(1, (width - 7 + 8) // (168 + 8))
         if columns == self._edit_columns and self.rows_lay.count() == len(self._edit_cards):
             return
         self._edit_columns = columns
         while self.rows_lay.count():
             self.rows_lay.takeAt(0)
         for index, card in enumerate(self._edit_cards):
-            self.rows_lay.addWidget(card, index // columns, index % columns)
+            self.rows_lay.addWidget(card, index // columns, index % columns, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
     def add_book_row(self, code, reflow=True):
         code = str(code)
@@ -1183,48 +1189,57 @@ class SiparisEditor(QDialog):
         if not book:
             return
         group = QFrame(); group.setObjectName('OrderEditBookRow')
-        group.setFixedWidth(220)
+        group.setFixedWidth(168)
+        group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         line = QVBoxLayout(group)
-        line.setContentsMargins(8, 7, 8, 7)
-        line.setSpacing(4)
+        line.setContentsMargins(6, 5, 6, 5)
+        line.setSpacing(3)
         name = QLabel(book['isim'])
         name.setObjectName('OrderEditBookName')
         name.setWordWrap(True)
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        name.setFixedHeight(36)
+        name.setFixedHeight(32)
         name.setToolTip(book['isim'])
         line.addWidget(name)
         details = text(f"#{code} · {book['sayfa']} sayfa", 'Tiny')
         details.setAlignment(Qt.AlignmentFlag.AlignCenter)
         line.addWidget(details)
-        line.addWidget(cover_label(book, self.covers, 90, 127), 0, Qt.AlignmentFlag.AlignHCenter)
+        entries = {str(x.get('tur', 'SB')).upper(): x for x in self.current()['kitaplar'] if str(x.get('kod')) == code}
+        editable = self.db.siparis_durumu(self.current()) in ('havuz', 'aktif')
         for kind in ('SB', 'RNK'):
+            entry = entries.get(kind)
+            # Keep an existing legacy RNK line editable/removable even when the
+            # catalog has since removed its color option; never add an empty one.
+            if kind == 'RNK' and not book.get('renkli_opsiyon') and not entry:
+                continue
             controls = QHBoxLayout(); controls.setSpacing(3)
             tag = text(kind, 'BadgeRNK' if kind == 'RNK' else 'BadgeSB')
-            tag.setFixedWidth(45)
+            tag.setFixedWidth(32)
             tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
             controls.addWidget(tag)
             spin = QSpinBox(); spin.setRange(0, 100000)
             spin.setObjectName('OrderEditQty')
-            spin.setFixedSize(76, 36)
+            spin.setFixedSize(50, 30)
             spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
             spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
             spin.lineEdit().setObjectName('OrderEditQtyText')
             spin.lineEdit().setAlignment(Qt.AlignmentFlag.AlignCenter)
             spin.lineEdit().setTextMargins(0, 0, 0, 0)
-            entry = next((x for x in self.current()['kitaplar'] if str(x.get('kod')) == code and str(x.get('tur', 'SB')).upper() == kind), None)
             spin.setValue(int(entry.get('adet', 0)) if entry else 0)
-            spin.setEnabled((kind == 'SB' or bool(book.get('renkli_opsiyon')) or bool(entry)) and self.db.siparis_durumu(self.current()) in ('havuz', 'aktif'))
+            spin.setEnabled(editable)
+            spin.setAccessibleName(f'#{code} {kind} baskı adedi')
             self.qty_inputs[code, kind] = spin
             minus=button('−','OrderEditQtyStep');plus=button('+','OrderEditQtyStep')
             for step in (minus,plus):
-                step.setFixedSize(30,36)
+                step.setFixedSize(25,30)
                 step.setEnabled(spin.isEnabled())
                 step.setAutoDefault(False)
             minus.clicked.connect(lambda checked=False,s=spin:s.stepDown())
             plus.clicked.connect(lambda checked=False,s=spin:s.stepUp())
             controls.addWidget(minus);controls.addWidget(spin);controls.addWidget(plus)
             line.addLayout(controls)
+        # Place quantities above the cover so short windows never hide them.
+        line.addWidget(cover_label(book, self.covers, 66, 93), 0, Qt.AlignmentFlag.AlignHCenter)
         self._edit_cards.append(group)
         if reflow:
             self._reflow_edit_cards()
@@ -1233,11 +1248,10 @@ class SiparisEditor(QDialog):
         """Seçilen kitap, tercih edilen SB/RNK sayacına doğrudan eklenir."""
         code = self._resolve_book_code(self.add_search.text())
         if not code or code not in self.db.katalog:
-            return error(self,'Kitap kodunu yaz veya en az 6 karakter girip listeden bir kitap seç.')
+            return error(self,'Kitap kodunu yaz veya en az 2 karakter girip listeden bir kitap seç.')
         book = self.db.katalog[code]
         if kind == 'RNK' and not book.get('renkli_opsiyon', False):
             return error(self,'Bu kitabın katalogda renkli baskı seçeneği bulunmuyor.')
-        self._book_search_timer.stop()
         self._book_completer.popup().hide()
         self._book_model.setStringList([])
         self.add_book_row(code)
