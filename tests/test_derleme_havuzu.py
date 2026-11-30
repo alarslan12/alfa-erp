@@ -293,3 +293,34 @@ class DerlemeHavuzuTests(unittest.TestCase):
             self.assertIn('Baskı yüzü sayısı: 180',note)
             self.assertIn('1 yüzde 2 sayfa',note)
             self.assertTrue(all(z.read(n)==content for n in z.namelist() if n.endswith('.pdf')))
+
+    def test_recompile_after_half_toggle_preserves_both_valid_archives(self):
+        sid=self.add()
+        pdfs=self.root/'pdfs'
+        desktop=self.root/'desktop'
+        pdfs.mkdir()
+        desktop.mkdir()
+        content=b'%PDF-1.4\noriginal data'
+        (pdfs/'11.pdf').write_bytes(content)
+        original=self.store.get(sid)
+        order,catalog=compile_snapshot(original)
+        first=derle_siparis(order,catalog,pdfs,desktop)
+        self.store.record_zip(sid,first,expected=original)
+        original_bytes=first.read_bytes()
+        self.store.update(sid,{'kod':'REF','ciro':100,'yarim_baski':True},
+                          self.items,self.catalog,expected=self.store.get(sid))
+        edited=self.store.get(sid)
+        self.assertIsNone(edited['last_zip_path'])
+        order,catalog=compile_snapshot(edited)
+        second=derle_siparis(order,catalog,pdfs,desktop)
+        self.store.record_zip(sid,second,expected=edited)
+        self.assertEqual(second.name,'D001 (2).zip')
+        self.assertEqual(first.read_bytes(),original_bytes)
+        with ZipFile(second) as z:
+            self.assertIsNone(z.testzip())
+            self.assertIn('Baskı yüzü sayısı: 180',z.read('BASKI_TALIMATI.txt').decode('utf-8-sig'))
+            for item in z.infolist():
+                if item.filename.endswith('.pdf'):
+                    self.assertEqual(z.read(item),content)
+                    self.assertLess(item.extract_version,45)
+        self.assertEqual(self.store.get(sid)['last_zip_path'],str(second))
