@@ -1219,7 +1219,7 @@ class SiparisEditor(QDialog):
             controls.addWidget(tag)
             spin = QSpinBox(); spin.setRange(0, 100000)
             spin.setObjectName('OrderEditQty')
-            spin.setFixedSize(50, 30)
+            spin.setFixedSize(54, 30)
             spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
             spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
             spin.lineEdit().setObjectName('OrderEditQtyText')
