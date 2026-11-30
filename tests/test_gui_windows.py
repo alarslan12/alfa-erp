@@ -332,5 +332,55 @@ class WindowsGuiTests(unittest.TestCase):
                     win.close()
                     app.processEvents()
 
+    def test_external_pdf_import_dialog_and_real_page_count(self):
+        os.environ['QT_QPA_PLATFORM']='offscreen'
+        from pathlib import Path
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtGui import QPdfWriter, QPainter
+        from ekran_derleme_havuzu import ExternalOrderDialog, LocalDerlemeDialog
+        from siparis_derleme_havuzu import DerlemeHavuzu, pdf_page_count, fason_totals
+        app=QApplication.instance() or QApplication(['alfa-external-ci'])
+        with tempfile.TemporaryDirectory(prefix='alfa_external_ci_') as data:
+            root=Path(data)
+            store=DerlemeHavuzu(root)
+            source=root/'external.pdf'
+            writer=QPdfWriter(str(source))
+            painter=QPainter(writer)
+            painter.drawText(100,100,'One')
+            writer.newPage()
+            painter.drawText(100,100,'Two')
+            painter.end()
+            del painter, writer
+            self.assertEqual(pdf_page_count(source),2)
+            dialog=ExternalOrderDialog(store)
+            try:
+                dialog.reference.setText('EXT-ORDER')
+                dialog.price.setValue(100)
+                dialog.add_paths([str(source),str(source)])
+                self.assertEqual(dialog.table.rowCount(),1)
+                dialog.files[0]['kind'].setCurrentText('RNK')
+                dialog.files[0]['qty'].setValue(2)
+                self.assertIn('62,20 TL',dialog.summary.text())
+                sid=store.add_external({'kod':dialog.reference.text(),'ciro':dialog.price.value()},dialog.values())
+                order=store.get(sid)
+                self.assertEqual(fason_totals([order])['rnk_sayfa'],4)
+                editor=LocalDerlemeDialog(order,{},None,editing=True)
+                try:
+                    code=order['kitaplar'][0]['kod']
+                    self.assertEqual(editor.rows[code]['spins']['RNK'].value(),2)
+                    editor.rows[code]['spins']['RNK'].setValue(0)
+                    editor.rows[code]['spins']['SB'].setValue(1)
+                    info,items=editor.values()
+                    store.update(sid,info,items,{},expected=order)
+                    self.assertEqual(fason_totals([store.get(sid)])['sb_sayfa'],2)
+                finally:
+                    editor.close()
+                    editor.deleteLater()
+            finally:
+                dialog.close()
+                dialog.deleteLater()
+                app.processEvents()
+
+
 if __name__=='__main__':
     unittest.main()
