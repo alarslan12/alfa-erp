@@ -1,9 +1,9 @@
 """Tekrarlanan masaüstü bileşenleri, kapak eşleme ve düzen yardımcıları."""
 from pathlib import Path
 import shutil, re, unicodedata
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient
-from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication
+from PySide6.QtCore import Qt, QSize, Signal, QEvent
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QIntValidator
+from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QLineEdit, QGridLayout, QSizePolicy
 from tema import MUTED, AMBER
 
 IMAGE_SUFFIXES = ('.jpg','.jpeg','.png','.webp','.bmp')
@@ -213,3 +213,154 @@ def clear_layout(layout):
 
 def error(parent, reason):QMessageBox.warning(parent,'ALFA ERP',str(reason))
 def confirm(parent,question):return QMessageBox.question(parent,'ALFA ERP',question,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
+
+
+# Shared by the two order editors only. Unlike a QSpinBox, the count
+# has no nested editor/subcontrol that can be clipped by global QSS.
+EDIT_CARD_WIDTH = 180
+EDIT_CARD_HEIGHT = 333
+
+
+class OrderQuantityField(QLineEdit):
+    valueChanged = Signal(int)
+
+    def __init__(self, value=0, parent=None):
+        super().__init__(parent)
+        self.setObjectName('EditQuantityField')
+        self.setValidator(QIntValidator(0, 100000, self))
+        self.setMaxLength(6)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setTextMargins(0, 0, 0, 0)
+        self.setFixedHeight(30)
+        self.setMinimumWidth(58)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setValue(value)
+        self.textChanged.connect(lambda _: self.valueChanged.emit(self.value()))
+        self.editingFinished.connect(lambda: self.setValue(self.value()))
+
+    def value(self):
+        return max(0, min(100000, int(self.text() or 0))) if self.text().isdigit() else 0
+
+    def setValue(self, value):
+        self.setText(str(max(0, min(100000, int(value)))))
+
+    def stepUp(self):
+        self.setValue(self.value()+1)
+
+    def stepDown(self):
+        self.setValue(self.value()-1)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            if self.isEnabled() and not self.isReadOnly():
+                self.stepUp() if event.key() == Qt.Key.Key_Up else self.stepDown()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+def order_edit_card(book, covers, variants, *, editable=True, external=False, remove=None):
+    """Catalog-style portrait: equal height, cover above two aligned count rows."""
+    card = QFrame()
+    card.setObjectName('EditPortraitCard')
+    card.setFixedSize(EDIT_CARD_WIDTH, EDIT_CARD_HEIGHT)
+    root = QVBoxLayout(card)
+    root.setContentsMargins(5, 5, 5, 5)
+    root.setSpacing(3)
+    name = text(book.get('isim', ''), 'EditPortraitName', True)
+    name.setTextFormat(Qt.TextFormat.PlainText)
+    name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    name.setFixedHeight(34)
+    name.setToolTip(str(book.get('isim', '')))
+    root.addWidget(name)
+    source = 'Dış PDF' if external else '#' + str(book.get('kod',''))
+    pages = text(f"{source} · {book.get('sayfa', 0)} sayfa", 'EditPortraitPages')
+    pages.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    pages.setFixedHeight(18)
+    root.addWidget(pages)
+    if external:
+        media = text('PDF', 'EditPortraitPdf')
+        media.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        media.setFixedSize(132, 184)
+    else:
+        media = cover_label(book, covers, 132, 184)
+    root.addWidget(media, 0, Qt.AlignmentFlag.AlignHCenter)
+    inputs = {}
+    for kind in ('SB', 'RNK'):
+        if kind not in variants:
+            # Keep all cover bottoms and controls at the same y coordinate.
+            root.addSpacing(30)
+            continue
+        pill = QFrame()
+        pill.setObjectName('EditCountSB' if kind == 'SB' else 'EditCountRNK')
+        pill.setFixedHeight(30)
+        line = QHBoxLayout(pill)
+        line.setContentsMargins(3, 0, 3, 0)
+        line.setSpacing(2)
+        tag = text(kind, 'EditCountTag')
+        tag.setFixedWidth(30)
+        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        field = OrderQuantityField(variants[kind], pill)
+        code = str(book.get('kod',''))
+        field.setAccessibleName(f'#{code} {kind} baskı adedi')
+        field.setEnabled(editable)
+        minus, plus = button('−', 'OrderEditQtyStep'), button('+', 'OrderEditQtyStep')
+        for control, action in ((minus, 'azalt'), (plus, 'artır')):
+            control.setFixedSize(27,30)
+            control.setAutoDefault(False)
+            control.setEnabled(editable)
+            control.setAccessibleName(f'#{code} {kind} {action}')
+        minus.clicked.connect(field.stepDown)
+        plus.clicked.connect(field.stepUp)
+        for widget in (tag,minus,field,plus):
+            line.addWidget(widget, 1 if widget is field else 0)
+        root.addWidget(pill)
+        inputs[kind] = field
+    if remove is not None:
+        remove_btn = button('Kaldır', 'EditPortraitRemove')
+        remove_btn.setFixedHeight(24)
+        remove_btn.setAutoDefault(False)
+        remove_btn.clicked.connect(remove)
+        root.addWidget(remove_btn)
+    else:
+        root.addSpacing(24)
+    return card, inputs
+
+
+class OrderCardGrid(QWidget):
+    """Responsive fixed-card grid; reflow reuses live fields and their values."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cards = []
+        self.columns = 0
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(3,3,3,3)
+        self.grid.setSpacing(8)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+
+    def reflow(self):
+        columns = max(1, (self.width() - 6 + 8) // (EDIT_CARD_WIDTH + 8))
+        if columns == self.columns and self.grid.count() == len(self.cards):
+            return
+        self.columns = columns
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for index, card in enumerate(self.cards):
+            self.grid.addWidget(card,index//columns,index%columns,
+                                Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+
+    def add_card(self, card):
+        self.cards.append(card)
+        self.reflow()
+
+    def remove_card(self, card):
+        self.cards.remove(card)
+        self.grid.removeWidget(card)
+        card.hide()
+        card.deleteLater()
+        self.columns = 0
+        self.reflow()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow()
