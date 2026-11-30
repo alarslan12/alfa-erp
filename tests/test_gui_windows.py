@@ -52,7 +52,7 @@ class WindowsGuiTests(unittest.TestCase):
                     win.close()
                     app.processEvents()
 
-    def test_edit_order_quantity_grid_and_delayed_search(self):
+    def test_edit_order_compact_quantity_grid_and_immediate_search(self):
         os.environ['QT_QPA_PLATFORM']='offscreen'
         from pathlib import Path
         from PySide6.QtWidgets import QApplication, QPushButton
@@ -66,7 +66,9 @@ class WindowsGuiTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(prefix='alfa_edit_ci_') as data:
             db=ERPDatabase(root/'KİTAPS.xlsx',data_dir=data)
-            codes=list(db.katalog)[:5]
+            mono=next(code for code,book in db.katalog.items() if not book.get('renkli_opsiyon'))
+            color=next(code for code,book in db.katalog.items() if book.get('renkli_opsiyon'))
+            codes=[mono,color]+[code for code in db.katalog if code not in (mono,color)][:3]
             order=db.yeni_siparis_olustur(
                 {'kod':'CI-EDIT','platform':'Manuel','ciro':50,'siparis_turu':''},
                 [{'kod':code,'tur':'SB','adet':1,'hazir':0,'koli':0} for code in codes[:4]])
@@ -84,7 +86,7 @@ class WindowsGuiTests(unittest.TestCase):
                 for theme in ('koyu','acik','kontrast'):
                     app.setStyleSheet(QSS+theme_styles(theme))
                     app.processEvents()
-                    self.assertEqual(spin.height(),36)
+                    self.assertEqual(spin.height(),30)
                     self.assertGreaterEqual(spin.lineEdit().contentsRect().height(),16)
                     self.assertEqual(spin.lineEdit().text(),'1')
                 steps=editor._edit_cards[0].findChildren(QPushButton,'OrderEditQtyStep')
@@ -92,12 +94,20 @@ class WindowsGuiTests(unittest.TestCase):
                 self.assertEqual(spin.value(),2)
                 steps[0].click()
                 self.assertEqual(spin.value(),1)
-                editor._schedule_book_suggestions('abcde')
-                self.assertFalse(editor._book_search_timer.isActive())
+                self.assertEqual(editor._edit_cards[0].width(),168)
+                self.assertNotIn((mono,'RNK'),editor.qty_inputs)
+                self.assertIn((color,'RNK'),editor.qty_inputs)
+                self.assertEqual(editor._book_completer.popup().objectName(),'OrderBookSuggestions')
+                editor._schedule_book_suggestions('')
                 self.assertEqual(editor._book_model.rowCount(),0)
-                editor._schedule_book_suggestions('abcdef')
-                self.assertTrue(editor._book_search_timer.isActive())
-                editor._book_search_timer.stop()
+                query=db.katalog[mono]['isim'].strip()[:2]
+                editor._schedule_book_suggestions(query)
+                self.assertGreater(editor._book_model.rowCount(),0)
+                self.assertLessEqual(editor._book_model.rowCount(),60)
+                editor._schedule_book_suggestions(mono)
+                self.assertEqual(editor._book_model.stringList(),[editor._book_label(db.katalog[mono])])
+                editor._choose_book_suggestion(editor._book_label(db.katalog[mono]))
+                self.assertEqual(editor.add_search.text(),editor._book_label(db.katalog[mono]))
                 self.assertEqual(editor._resolve_book_code(codes[4]),codes[4])
                 label=editor._book_label(db.katalog[codes[4]])
                 self.assertEqual(editor._resolve_book_code(label),codes[4])
