@@ -2,13 +2,20 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.3.0 (30.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.4.0 (30.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Sipariş bazlı yarım sayfa maliyet hesabı
+## Son iş: Katalog tipi düzenleme kartları ve yeniden ZIP derleme
+- Dal: `fix/erp-catalog-style-edit-cards-20261130`; hedef merkezi patch v2.4.1.
+- `widgets.py`, `editor_siparis.py`, `ekran_derleme_havuzu.py`: normal ve yerel düzenleyicilerde aynı sabit boyutlu kapak kartı, üstte başlık/sayfa, altta SB/RNK renkli adet şeritleri; sayıyı gizleyen iç içe QSpinBox yerine tek QLineEdit, doğrudan sayı girişi ve +/-; eski RNK satırları korunur, desteklenmeyen yeni RNK gizlenir. Yerel salt okunur ayrıntı şeritleri, katalog ve takip ekranı değişmez. Dış PDF kartları PDF etiketi kullanır. Grid yeniden boyutlanırken değerler korunur.
+- `tema.py`, `ayar_yonetimi.py`: yalnız yeni kart/alan seçicilerinde tema kontrastı ve padding; mevcut katalog görünümü korunur.
+- `siparis_derle.py`: yeniden derlemede mevcut ZIP'e dokunmadan benzersiz dosya adı, geçici tamamlanmış arşivde dizin/talimat doğrulaması, boş hedef dosya oluşturmadan atomik yayın, küçük PDF'de zorunlu ZIP64 kaldırıldı. PDF içeriği ve yarım baskı talimatı korunur; ikinci tam CRC okuması yapılmaz. Büyük ZIP'lerde gerekliyse ZIP64 devam eder; Windows Explorer ve kullanıcının bozuk ZIP örneği fiziksel ortamda doğrulanmadı. Yeni ZIP adı sonuç penceresinde gösterilir. Gerçek yavaşlık/bozuk arşiv nedeni kesin olarak yeniden üretilemedi.
+- `tests/test_gui_windows.py`, `tests/test_derleme_havuzu.py`: adet alanı render değişimi ve düzenleme, yerel grid, normalden yarım baskıya geçiş sonrası ikinci ZIP, CRC ve önceki arşivin korunması. CI ve yayın ayrı doğrulanır. Firebase/yerel kayıt şeması ve diğer uygulamalar değiştirilmedi.
+
+## Önceki iş: Sipariş bazlı yarım sayfa maliyet hesabı
 - Kullanıcının son kararı: serbest notlardan otomatik tahmin yapılmaz; Yönetici yerel siparişinde açık onay kutusu kullanılır. Katalog yerel kayıt, dış PDF oluşturma ve yerel düzenleme ekranlarında aynı seçenek.
 - SQLite yarim_baski kolonu eski kayıtlarda 0 varsayılanıyla eklenir; eski PDF sayfaları, arşivler ve sipariş ID'leri değişmez. Her kitap nüshası için (sayfa+1)//2 baskı yüzü; SB/RNK ve spiral dilimi bu değerden hesaplanır. Toplam orijinal sayfa ayrıca gösterilir. Değişiklik eski ZIP göstergesini geçersiz kılar; yeni ZIP talimatında 2 sayfa/1 yüz ve baskı yüzü sayısı yazılır, PDF baytları değişmez.
 - Önceki Windows testindeki yanlış kart sırası varsayımı kaldırıldı; adet düğmelerinin erişilebilir adıyla doğru kitap/variant tıklanır. Yeni testler yuvarlama, spiral, eski veritabanı geçişi, ZIP ve canlı PDF önizlemesi.
