@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
     QCheckBox, QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox, QFormLayout, QGridLayout, QAbstractSpinBox, QCompleter,
     QMessageBox, QFileDialog, QTabWidget, QTabBar, QPushButton, QSizePolicy, QApplication, QPlainTextEdit, QProgressDialog
 )
-from widgets import text, button, cover_label, scrollable, clear_layout, error, confirm
+from widgets import (text, button, cover_label, scrollable, clear_layout, error, confirm,
+                     order_edit_card, EDIT_CARD_WIDTH)
 from kart_siparis import ProgressCover, set_boxed_card_style
 from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
@@ -1172,7 +1173,7 @@ class SiparisEditor(QDialog):
         if getattr(self, 'edit_scroll', None) is None:
             return
         width = self.edit_scroll.viewport().width()
-        columns = max(1, (width - 7 + 8) // (168 + 8))
+        columns = max(1, (width - 7 + 8) // (EDIT_CARD_WIDTH + 8))
         if columns == self._edit_columns and self.rows_lay.count() == len(self._edit_cards):
             return
         self._edit_columns = columns
@@ -1188,60 +1189,14 @@ class SiparisEditor(QDialog):
         book = self.db.katalog.get(code)
         if not book:
             return
-        group = QFrame(); group.setObjectName('OrderEditBookRow')
-        group.setFixedWidth(168)
-        group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        line = QVBoxLayout(group)
-        line.setContentsMargins(6, 5, 6, 5)
-        line.setSpacing(3)
-        name = QLabel(book['isim'])
-        name.setObjectName('OrderEditBookName')
-        name.setWordWrap(True)
-        name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        name.setFixedHeight(32)
-        name.setToolTip(book['isim'])
-        line.addWidget(name)
-        details = text(f"#{code} · {book['sayfa']} sayfa", 'Tiny')
-        details.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        line.addWidget(details)
-        entries = {str(x.get('tur', 'SB')).upper(): x for x in self.current()['kitaplar'] if str(x.get('kod')) == code}
-        editable = self.db.siparis_durumu(self.current()) in ('havuz', 'aktif')
-        for kind in ('SB', 'RNK'):
-            entry = entries.get(kind)
-            # Keep an existing legacy RNK line editable/removable even when the
-            # catalog has since removed its color option; never add an empty one.
-            if kind == 'RNK' and not book.get('renkli_opsiyon') and not entry:
-                continue
-            controls = QHBoxLayout(); controls.setSpacing(3)
-            tag = text(kind, 'BadgeRNK' if kind == 'RNK' else 'BadgeSB')
-            tag.setFixedWidth(32)
-            tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            controls.addWidget(tag)
-            spin = QSpinBox(); spin.setRange(0, 100000)
-            spin.setObjectName('OrderEditQty')
-            spin.setFixedSize(54, 30)
-            spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-            spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            spin.lineEdit().setObjectName('OrderEditQtyText')
-            spin.lineEdit().setAlignment(Qt.AlignmentFlag.AlignCenter)
-            spin.lineEdit().setTextMargins(0, 0, 0, 0)
-            spin.setValue(int(entry.get('adet', 0)) if entry else 0)
-            spin.setEnabled(editable)
-            spin.setAccessibleName(f'#{code} {kind} baskı adedi')
-            self.qty_inputs[code, kind] = spin
-            minus=button('−','OrderEditQtyStep');plus=button('+','OrderEditQtyStep')
-            for step in (minus,plus):
-                step.setFixedSize(25,30)
-                step.setEnabled(spin.isEnabled())
-                step.setAutoDefault(False)
-            minus.setAccessibleName(f'#{code} {kind} azalt')
-            plus.setAccessibleName(f'#{code} {kind} artır')
-            minus.clicked.connect(lambda checked=False,s=spin:s.stepDown())
-            plus.clicked.connect(lambda checked=False,s=spin:s.stepUp())
-            controls.addWidget(minus);controls.addWidget(spin);controls.addWidget(plus)
-            line.addLayout(controls)
-        # Place quantities above the cover so short windows never hide them.
-        line.addWidget(cover_label(book, self.covers, 66, 93), 0, Qt.AlignmentFlag.AlignHCenter)
+        entries = {str(x.get('tur','SB')).upper(): x for x in self.current()['kitaplar'] if str(x.get('kod')) == code}
+        editable = self.db.siparis_durumu(self.current()) in ('havuz','aktif')
+        variants = {'SB': int(entries.get('SB', {}).get('adet', 0))}
+        if book.get('renkli_opsiyon') or 'RNK' in entries:
+            variants['RNK'] = int(entries.get('RNK', {}).get('adet', 0))
+        group, fields = order_edit_card(book, self.covers, variants, editable=editable)
+        for kind, field in fields.items():
+            self.qty_inputs[code, kind] = field
         self._edit_cards.append(group)
         if reflow:
             self._reflow_edit_cards()
