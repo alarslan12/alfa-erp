@@ -188,3 +188,61 @@ class DerlemeHavuzuTests(unittest.TestCase):
         self.assertIsNone(totals['maliyet_kurus'])
         self.assertIsNone(totals['kar_kurus'])
         self.assertIsNone(totals['kar_marji'])
+
+    def test_external_pdf_persists_and_exports_without_catalog_folder(self):
+        first = self.root / 'dis.pdf'
+        second = self.root / 'renkli.pdf'
+        first.write_bytes(b'%PDF-1.4\nfirst source')
+        second.write_bytes(b'%PDF-1.4\nsecond source')
+        files = [dict(path=first, tur='SB', adet=2, pages=300),
+                 dict(path=second, tur='RNK', adet=1, pages=500)]
+        sid = self.store.add_external({'kod': 'EXT-REF', 'ciro': 1000}, files,
+            page_counter=lambda p: 300 if b'first' in p.read_bytes() else 500)
+        saved = self.store.get(sid)
+        self.assertTrue(all(i['external_pdf'] for i in saved['kitaplar']))
+        totals = fason_totals([saved])
+        self.assertEqual((totals['kitap'], totals['sb_sayfa'], totals['rnk_sayfa']), (3,600,500))
+        self.assertEqual(totals['maliyet_kurus'], 65000)
+        first.unlink()
+        second.unlink()
+        reopened = DerlemeHavuzu(self.root)
+        desktop = self.root / 'desktop'
+        desktop.mkdir()
+        snapshot, catalog = compile_snapshot(reopened.get(sid))
+        archive = derle_siparis(snapshot, catalog, None, desktop, external_root=reopened.external_root)
+        self.assertEqual(archive.name, 'D001.zip')
+        with ZipFile(archive) as z:
+            names = [n for n in z.namelist() if n.endswith('.pdf')]
+            self.assertEqual(len(names),2)
+            self.assertEqual({z.read(n) for n in names}, {b'%PDF-1.4\nfirst source', b'%PDF-1.4\nsecond source'})
+            self.assertTrue(any(n.startswith('Siyah/2 ADET') for n in names))
+            self.assertTrue(any(n.startswith('Renkli/1 ADET') for n in names))
+        code = saved['kitaplar'][0]['kod']
+        reopened.update(sid, {'kod': 'EXT-REF', 'ciro': 900},
+                        [dict(kod=code, tur='RNK', adet=3)], {}, expected=saved)
+        edited = reopened.get(sid)['kitaplar'][0]
+        self.assertTrue(edited['external_pdf'])
+        self.assertEqual((edited['tur'], edited['adet'], edited['sayfa_birim']), ('RNK',3,300))
+        reopened.delete_many([sid])
+        self.assertTrue((reopened.external_root / (code+'.pdf')).is_file())
+
+    def test_external_import_failure_keeps_originals_and_no_partial_order(self):
+        source = self.root / 'ok.pdf'
+        source.write_bytes(b'%PDF-1.4\noriginal')
+        bad = self.root / 'bad.pdf'
+        bad.write_bytes(b'not pdf')
+        files = [dict(path=source, tur='SB', adet=1, pages=5),
+                 dict(path=bad, tur='SB', adet=1, pages=5)]
+        with self.assertRaises(ValueError):
+            self.store.add_external({'kod':'REF','ciro':50},files,page_counter=lambda p:5)
+        self.assertEqual(self.store.list(),[])
+        self.assertEqual(list(self.store.external_root.iterdir()),[])
+        self.assertTrue(source.is_file())
+        self.assertTrue(bad.is_file())
+        with self.assertRaises(ValueError):
+            self.store.add_external({'kod':'REF','ciro':50},files[:1],page_counter=lambda p:6)
+        self.assertEqual(list(self.store.external_root.iterdir()),[])
+        with self.assertRaises(InterruptedError):
+            self.store.add_external({'kod':'REF','ciro':50},files[:1],page_counter=lambda p:5,cancel=lambda:True)
+        self.assertEqual(self.store.list(),[])
+        self.assertEqual(list(self.store.external_root.iterdir()),[])
