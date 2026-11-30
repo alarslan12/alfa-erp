@@ -1,8 +1,8 @@
 """Tekrarlanan masaüstü bileşenleri, kapak eşleme ve düzen yardımcıları."""
 from pathlib import Path
 import shutil, re, unicodedata
-from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QIntValidator
+from PySide6.QtCore import Qt, QSize, Signal, QRect
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QIntValidator, QPalette
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QLineEdit, QGridLayout, QSizePolicy, QLayout
 from tema import MUTED, AMBER
 
@@ -231,6 +231,7 @@ class OrderQuantityField(QLineEdit):
         self.setMaxLength(6)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setTextMargins(0, 0, 0, 0)
+        self.setStyleSheet('QLineEdit { padding:0px; margin:0px; min-height:0px; max-height:28px; border:1px solid #7387a3; border-radius:4px; font-size:13px; font-weight:800; }')
         self.setFixedHeight(30)
         self.setMinimumWidth(58)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -249,6 +250,24 @@ class OrderQuantityField(QLineEdit):
 
     def stepDown(self):
         self.setValue(self.value()-1)
+
+    def paintEvent(self, event):
+        # Paint the actual editable text ourselves when unfocused. The native
+        # QSS editor's content rect can be empty even when QWidget geometry
+        # looks correct on Windows. Focused editing also gets a local style.
+        if self.hasFocus() and self.isEnabled():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        light = self.palette().color(QPalette.ColorRole.Base).lightness() > 150
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor('#7d9bb1' if light else '#7387a3'))
+        painter.setBrush(QColor('#fffaf3' if light else '#122237'))
+        painter.drawRoundedRect(self.rect().adjusted(0,0,-1,-1),4,4)
+        painter.setPen(QColor('#23384f' if light else '#ffffff'))
+        painter.setFont(self.font())
+        painter.drawText(self.rect().adjusted(2,1,-2,-1), Qt.AlignmentFlag.AlignCenter, self.text() or '0')
+        painter.end()
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
