@@ -1,9 +1,9 @@
 """Tekrarlanan masaüstü bileşenleri, kapak eşleme ve düzen yardımcıları."""
 from pathlib import Path
 import shutil, re, unicodedata
-from PySide6.QtCore import Qt, QSize, Signal, QRect
-from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QIntValidator, QPalette
-from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QLineEdit, QGridLayout, QSizePolicy, QLayout
+from PySide6.QtCore import Qt, QSize, Signal
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient
+from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QInputDialog, QGridLayout, QSizePolicy, QLayout
 from tema import MUTED, AMBER
 
 IMAGE_SUFFIXES = ('.jpg','.jpeg','.png','.webp','.bmp')
@@ -221,29 +221,34 @@ EDIT_CARD_WIDTH = 180
 EDIT_CARD_HEIGHT = 350
 
 
-class OrderQuantityField(QLineEdit):
+class OrderQuantityField(QLabel):
+    """Same native label counter as the catalog; no nested input or clipping."""
     valueChanged = Signal(int)
 
     def __init__(self, value=0, parent=None):
         super().__init__(parent)
         self.setObjectName('EditQuantityField')
-        self.setValidator(QIntValidator(0, 100000, self))
-        self.setMaxLength(6)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setTextMargins(0, 0, 0, 0)
-        self.setStyleSheet('QLineEdit { padding:0px; margin:0px; min-height:0px; max-height:28px; border:1px solid #7387a3; border-radius:4px; font-size:13px; font-weight:800; }')
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setFixedHeight(30)
         self.setMinimumWidth(58)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setToolTip('Adet: −/+ veya çift tıklayarak sayı girin.')
+        self._value = 0
         self.setValue(value)
-        self.textChanged.connect(lambda _: self.valueChanged.emit(self.value()))
-        self.editingFinished.connect(lambda: self.setValue(self.value()))
 
     def value(self):
-        return max(0, min(100000, int(self.text() or 0))) if self.text().isdigit() else 0
+        return self._value
 
     def setValue(self, value):
-        self.setText(str(max(0, min(100000, int(value)))))
+        value = max(0, min(100000, int(value)))
+        changed = value != self._value
+        self._value = value
+        self.setText(str(value))
+        self.update()
+        if changed:
+            self.valueChanged.emit(value)
 
     def stepUp(self):
         self.setValue(self.value()+1)
@@ -251,30 +256,30 @@ class OrderQuantityField(QLineEdit):
     def stepDown(self):
         self.setValue(self.value()-1)
 
-    def paintEvent(self, event):
-        # Paint the actual editable text ourselves when unfocused. The native
-        # QSS editor's content rect can be empty even when QWidget geometry
-        # looks correct on Windows. Focused editing also gets a local style.
-        if self.hasFocus() and self.isEnabled():
-            super().paintEvent(event)
+    def edit_value(self):
+        if not self.isEnabled():
             return
-        painter = QPainter(self)
-        light = self.palette().color(QPalette.ColorRole.Base).lightness() > 150
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor('#7d9bb1' if light else '#7387a3'))
-        painter.setBrush(QColor('#fffaf3' if light else '#122237'))
-        painter.drawRoundedRect(self.rect().adjusted(0,0,-1,-1),4,4)
-        painter.setPen(QColor('#23384f' if light else '#ffffff'))
-        painter.setFont(self.font())
-        painter.drawText(self.rect().adjusted(2,1,-2,-1), Qt.AlignmentFlag.AlignCenter, self.text() or '0')
-        painter.end()
+        value, ok = QInputDialog.getInt(self, 'Baskı adedi', 'Adet:', self.value(), 0, 100000)
+        if ok:
+            self.setValue(value)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.edit_value()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
-            if self.isEnabled() and not self.isReadOnly():
+        if self.isEnabled():
+            if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
                 self.stepUp() if event.key() == Qt.Key.Key_Up else self.stepDown()
-            event.accept()
-            return
+                event.accept()
+                return
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+                self.edit_value()
+                event.accept()
+                return
         super().keyPressEvent(event)
 
 
@@ -371,6 +376,7 @@ class OrderCardGrid(QWidget):
         for index, card in enumerate(self.cards):
             self.grid.addWidget(card,index//columns,index%columns,
                                 Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            card.show()
 
     def add_card(self, card):
         self.cards.append(card)
