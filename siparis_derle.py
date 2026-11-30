@@ -205,7 +205,7 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
                 raise DerlemeHatasi('ZIP dosya listesi doğrulanamadı.')
             if any(check.getinfo(name).file_size <= 0 for _, name, _ in entries):
                 raise DerlemeHatasi('ZIP içinde boş PDF bulundu.')
-            if check.read('BASKI_TALIMATI.txt') != '\\r\\n'.join(note).encode('utf-8-sig'):
+            if check.read('BASKI_TALIMATI.txt') != '\r\n'.join(note).encode('utf-8-sig'):
                 raise DerlemeHatasi('ZIP baskı talimatı doğrulanamadı.')
         _check_cancel(cancel)
 
