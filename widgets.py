@@ -246,31 +246,59 @@ class OrderQuantityField(QLabel):
     def text(self):
         return str(self._value)
 
+    # Font-independent 5 x 7 digits. Every stroke is an opaque rectangle;
+    # this also works on headless Windows runners and high-DPI displays.
+    _DIGITS = (
+        ('01110','11011','11011','11011','11011','11011','01110'),
+        ('00100','01100','00100','00100','00100','00100','01110'),
+        ('01110','10001','00001','00110','01000','10000','11111'),
+        ('11110','00001','00001','01110','00001','00001','11110'),
+        ('00010','00110','01010','10010','11111','00010','00010'),
+        ('11111','10000','10000','11110','00001','00001','11110'),
+        ('01110','10000','10000','11110','10001','10001','01110'),
+        ('11111','00001','00010','00100','01000','01000','01000'),
+        ('01110','10001','10001','01110','10001','10001','01110'),
+        ('01110','10001','10001','01111','00001','00001','01110'),
+    )
+
     def _refresh_number(self):
-        # Rasterize a small, DPI-aware number with an explicit pixel font.
-        # The label paints only this pixmap; no native text layout can crop it.
-        scale = max(1.0, self.devicePixelRatioF())
-        pix = QPixmap(round(76*scale), round(30*scale))
-        pix.setDevicePixelRatio(scale)
-        pix.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        from PySide6.QtGui import QImage
+        # Build an owned image with explicit pixels, then let Qt scale it.
+        # Avoid QPainter font layout and temporary QImage buffer lifetimes.
         app = QApplication.instance()
         light = bool(app and app.property('alfa_theme') == 'acik')
-        p.setPen(QColor('#7d9bb1' if light else '#7387a3'))
-        p.setBrush(QColor('#fffaf3' if light else '#122237'))
-        p.drawRoundedRect(0,0,75,29,4,4)
-        font = QFont('Segoe UI')
-        font.setPixelSize(15)
-        font.setBold(True)
-        p.setFont(font)
-        p.setPen(QColor('#23384f' if light else '#ffffff'))
-        from PySide6.QtCore import QRect
-        p.drawText(QRect(2,1,72,28), Qt.AlignmentFlag.AlignCenter, self.text())
-        p.end()
-        self.setPixmap(pix)
-        self.setAccessibleDescription(self.text() + ' adet')
+        background = QColor('#fffaf3' if light else '#122237')
+        foreground = QColor('#23384f' if light else '#ffffff')
+        border = QColor('#7d9bb1' if light else '#7387a3')
+        image = QImage(76, 30, QImage.Format.Format_RGB32)
+        image.fill(background)
+        for x in range(76):
+            image.setPixelColor(x, 0, border)
+            image.setPixelColor(x, 29, border)
+        for y in range(30):
+            image.setPixelColor(0, y, border)
+            image.setPixelColor(75, y, border)
+        digits = self.text()
+        start = (76 - (len(digits)*12 - 2)) // 2
+        for index, digit in enumerate(digits):
+            for row, pattern in enumerate(self._DIGITS[int(digit)]):
+                for column, bit in enumerate(pattern):
+                    if bit == '1':
+                        for dy in range(2):
+                            for dx in range(2):
+                                image.setPixelColor(start+12*index+2*column+dx,
+                                                    8+2*row+dy, foreground)
+        self._number_image = image
+        self.setPixmap(QPixmap.fromImage(image))
+        self.update()
+        self.setAccessibleDescription(digits + ' adet')
+
+    def paintEvent(self, event):
+        if not hasattr(self, '_number_image'):
+            return super().paintEvent(event)
+        painter = QPainter(self)
+        painter.drawImage(self.rect(), self._number_image)
+        painter.end()
 
     def setValue(self, value):
         value = max(0, min(100000, int(value)))
