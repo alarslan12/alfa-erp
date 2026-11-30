@@ -801,6 +801,10 @@ class DerlemeHavuzuView(QWidget):
     def _compile_result(self, result):
         paths, failed, cancelled = result
         message = f'{len(paths)} ZIP Masaüstüne kaydedildi.'
+        if paths:
+            message += '\n\nYeni dosyalar:\n' + '\n'.join(Path(p).name for p in paths[:12])
+            if len(paths) > 12:
+                message += f'\n+ {len(paths)-12} dosya'
         if cancelled:
             message += '\nİşlem iptal edildi; tamamlanan ZIP dosyaları korundu.'
         if failed:
