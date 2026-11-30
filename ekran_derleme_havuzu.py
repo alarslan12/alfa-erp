@@ -255,13 +255,20 @@ class ExternalOrderDialog(QDialog):
         worker.progress.connect(self.status.setText)
         worker.result.connect(self._store_result)
         worker.finished.connect(self._finished)
+        QApplication.instance().aboutToQuit.connect(self.stop_worker)
         worker.start()
+
+    def stop_worker(self):
+        if self.worker is not None:
+            self.worker.requestInterruption()
+            self.worker.wait()
 
     def _store_result(self, result):
         self.result_data = result
 
     def _finished(self):
         worker, self.worker = self.worker, None
+        QApplication.instance().aboutToQuit.disconnect(self.stop_worker)
         worker.deleteLater()
         sid, message = self.result_data or (None, 'PDF yükleme tamamlanamadı.')
         if sid is not None:
