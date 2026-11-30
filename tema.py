@@ -1846,9 +1846,9 @@ QLabel#EditPortraitPdf {background:#21374c;color:#e6f1ff;font-size:24px;font-wei
 QFrame#EditCountSB {background:#453a69;border:0;border-radius:6px;}
 QFrame#EditCountRNK {background:#925238;border:0;border-radius:6px;}
 QLabel#EditCountTag {background:transparent;color:#fff;font-size:11px;font-weight:800;padding:0;margin:0;}
-QFrame#EditPortraitCard QLineEdit#EditQuantityField {background:#122237;color:#fff;border:1px solid #7387a3;border-radius:4px;padding:0;margin:0;min-height:28px;max-height:28px;font-size:13px;font-weight:800;selection-background-color:#3479ad;selection-color:#fff;}
-QFrame#EditPortraitCard QLineEdit#EditQuantityField:focus {border:1px solid #8bd0ff;}
-QFrame#EditPortraitCard QLineEdit#EditQuantityField:disabled {background:#263246;color:#d2dfed;}
+QFrame#EditPortraitCard QLabel#EditQuantityField {background:#122237;color:#fff;border:1px solid #7387a3;border-radius:4px;padding:0;margin:0;font-size:13px;font-weight:800;}
+QFrame#EditPortraitCard QLabel#EditQuantityField:focus {border:1px solid #8bd0ff;}
+QFrame#EditPortraitCard QLabel#EditQuantityField:disabled {background:#263246;color:#d2dfed;}
 QFrame#EditPortraitCard QPushButton#OrderEditQtyStep {background:#536384;color:white;border:0;border-radius:4px;padding:0;margin:0;min-height:0;max-height:30px;min-width:0;font-size:15px;font-weight:800;}
 QFrame#EditCountRNK QPushButton#OrderEditQtyStep {background:#b87654;}
 QFrame#EditPortraitCard QPushButton#OrderEditQtyStep:hover {background:#628db1;}
