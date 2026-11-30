@@ -92,6 +92,8 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
         raise DerlemeHatasi('Derlemek için en az bir kitap seçin.')
     amounts = {}
     total_pages = 0
+    billed_total = 0
+    half = bool(order.get('local_derleme') and order.get('yarim_baski'))
     external_codes = set()
     for item in order.get('kitaplar', []):
         code = str(item.get('kod', ''))
@@ -113,7 +115,9 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
                 external_codes.add(code)
             key = (code, kind)
             amounts[key] = amounts.get(key, 0) + qty
-            total_pages += qty * _book_pages(item, catalog)
+            pages = _book_pages(item, catalog)
+            total_pages += qty * pages
+            billed_total += qty * ((pages + 1) // 2 if half else pages)
     items = [(code, kind, qty) for (code, kind), qty in amounts.items()]
     if not items:
         raise DerlemeHatasi('Seçilen kitaplarda derlenecek baskı bulunamadı.')
@@ -161,6 +165,9 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
         'Toplam Sayfa Sayısı: ' + str(total_pages),
         'Toplam Kitap Sayısı: ' + str(sum(x[2] for x in entries)),
     ]
+    if half:
+        note.extend(['Baskı düzeni: 1 yüzde 2 sayfa (yarım sayfa hesabı)',
+                     'Baskı yüzü sayısı: ' + str(billed_total)])
     order_note = str(order.get('order_note') or '').strip()
     if order_note:
         note.extend(['', 'Sipariş Notu:', order_note])
