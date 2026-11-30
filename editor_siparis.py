@@ -1234,6 +1234,8 @@ class SiparisEditor(QDialog):
                 step.setFixedSize(25,30)
                 step.setEnabled(spin.isEnabled())
                 step.setAutoDefault(False)
+            minus.setAccessibleName(f'#{code} {kind} azalt')
+            plus.setAccessibleName(f'#{code} {kind} artır')
             minus.clicked.connect(lambda checked=False,s=spin:s.stepDown())
             plus.clicked.connect(lambda checked=False,s=spin:s.stepUp())
             controls.addWidget(minus);controls.addWidget(spin);controls.addWidget(plus)
