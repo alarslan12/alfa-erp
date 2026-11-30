@@ -716,8 +716,8 @@ def theme_styles(name):
         QFrame#EditCountSB {background:#ddd4ee;}
         QFrame#EditCountRNK {background:#edd0b8;}
         QLabel#EditCountTag {color:#283e55;}
-        QFrame#EditPortraitCard QLineEdit#EditQuantityField {background:#fffaf3;color:#23384f;border-color:#7d9bb1;selection-background-color:#c8dfea;selection-color:#17394f;}
-        QFrame#EditPortraitCard QLineEdit#EditQuantityField:disabled {background:#eee6da;color:#605e58;}
+        QFrame#EditPortraitCard QLabel#EditQuantityField {background:#fffaf3;color:#23384f;border-color:#7d9bb1;selection-background-color:#c8dfea;selection-color:#17394f;}
+        QFrame#EditPortraitCard QLabel#EditQuantityField:disabled {background:#eee6da;color:#605e58;}
         QPushButton#EditPortraitRemove {background:#f3dce0;color:#762d43;border-color:#ce9eaa;}
         QSpinBox#OrderEditQty {color:#23384f;background:#fffaf3;}
         QLineEdit#OrderBookSearch {color:#23384f;background:#fffaf3;border-color:#7d9bb1;}
