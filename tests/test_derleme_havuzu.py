@@ -246,3 +246,50 @@ class DerlemeHavuzuTests(unittest.TestCase):
             self.store.add_external({'kod':'REF','ciro':50},files[:1],page_counter=lambda p:5,cancel=lambda:True)
         self.assertEqual(self.store.list(),[])
         self.assertEqual(list(self.store.external_root.iterdir()),[])
+
+    def test_half_print_rounds_each_copy_and_changes_spiral_band(self):
+        self.catalog['11']['sayfa'] = 601
+        sid = self.store.add({'kod':'REF','ciro':1000,'yarim_baski':True},self.items,self.catalog)
+        order = self.store.get(sid)
+        self.assertEqual(order['yarim_baski'],1)
+        total = fason_totals([order])
+        self.assertEqual(total['sayfa'],1803)
+        self.assertEqual(total['sb_sayfa'],602)
+        self.assertEqual(total['rnk_sayfa'],301)
+        self.assertEqual(total['baski_sayfa'],903)
+        self.assertEqual(total['spiral_kurus'],10500)
+        self.assertEqual(total['maliyet_kurus'],54145)
+        self.store.record_zip(sid,'old.zip')
+        old=self.store.get(sid)
+        self.store.update(sid,{'kod':'REF','ciro':1000,'yarim_baski':False},self.items,self.catalog,expected=old)
+        updated=self.store.get(sid)
+        self.assertEqual(updated['yarim_baski'],0)
+        self.assertEqual(updated['kitaplar'],order['kitaplar'])
+        self.assertIsNone(updated['last_zip_path'])
+        self.assertEqual(fason_totals([updated])['spiral_kurus'],13500)
+        with self.assertRaises(ValueError):
+            self.store.record_zip(sid,'stale.zip',expected=old)
+        self.assertEqual(DerlemeHavuzu(self.root).get(sid)['yarim_baski'],0)
+
+    def test_half_print_existing_db_default_and_zip_instruction(self):
+        sid = self.add()
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute('ALTER TABLE orders DROP COLUMN yarim_baski')
+        reopened=DerlemeHavuzu(self.root)
+        old=reopened.get(sid)
+        self.assertEqual(old['yarim_baski'],0)
+        reopened.update(sid,{'kod':'REF','ciro':100,'yarim_baski':True},self.items,self.catalog,expected=old)
+        pdfs=self.root/'pdfs'
+        desktop=self.root/'desktop'
+        pdfs.mkdir()
+        desktop.mkdir()
+        content=b'%PDF-1.4\nunchanged'
+        (pdfs/'11.pdf').write_bytes(content)
+        snapshot,catalog=compile_snapshot(reopened.get(sid))
+        archive=derle_siparis(snapshot,catalog,pdfs,desktop)
+        with ZipFile(archive) as z:
+            note=z.read('BASKI_TALIMATI.txt').decode('utf-8-sig')
+            self.assertIn('Toplam Sayfa Sayısı: 360',note)
+            self.assertIn('Baskı yüzü sayısı: 180',note)
+            self.assertIn('1 yüzde 2 sayfa',note)
+            self.assertTrue(all(z.read(n)==content for n in z.namelist() if n.endswith('.pdf')))
