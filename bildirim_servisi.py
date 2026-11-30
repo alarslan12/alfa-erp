@@ -209,15 +209,18 @@ class Service(QObject):
             self.state=new_state
             self.seen=None
             self.tray.setToolTip('ALFA ERP · Firebase bildirimleri aktif')
+            if fresh:
+                numbers=[str(x.get("order_number")) for x in fresh]
+                self.notify(', '.join('#'+n for n in numbers[:5]),len(fresh))
             if updates:
                 numbers=[str(x.get('order_number')) for x in updates]
                 caption=f'{len(updates)} kontrol edilmesi gereken düzenleme · '+', '.join('#'+n for n in numbers[:5])
                 if fresh:
-                    caption+=f' · {len(fresh)} yeni sipariş'
-                self.notify_update(caption)
-            elif fresh:
-                numbers=[str(x.get("order_number")) for x in fresh]
-                self.notify(', '.join('#'+n for n in numbers[:5]),len(fresh))
+                    # Preserve the existing new-order clip before speaking the
+                    # separate update alert when both arrive in one snapshot.
+                    QTimer.singleShot(6000,lambda c=caption:self.notify_update(c))
+                else:
+                    self.notify_update(caption)
         except (OSError,TypeError,ValueError,KeyError):
             self.tray.setToolTip('ALFA ERP · Bildirim durumu kaydedilemedi')
 
