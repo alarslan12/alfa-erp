@@ -89,11 +89,20 @@ class WindowsGuiTests(unittest.TestCase):
                     self.assertEqual(spin.height(),30)
                     self.assertGreaterEqual(spin.contentsRect().height(),16)
                     self.assertEqual(spin.text(),'1')
+                    from PySide6.QtGui import QImage, QPainter
+                    def render_count():
+                        image=QImage(spin.size(),QImage.Format.Format_ARGB32_Premultiplied)
+                        image.fill(0)
+                        spin.render(image)
+                        return image
                     spin.clearFocus()
-                    before=spin.grab().toImage()
+                    editor.edit_scroll.ensureWidgetVisible(spin)
+                    app.processEvents()
+                    before=render_count()
                     spin.setValue(8)
                     app.processEvents()
-                    self.assertNotEqual(before,spin.grab().toImage())
+                    self.assertEqual(spin.text(),'8')
+                    self.assertNotEqual(before,render_count())
                     spin.setValue(1)
                 steps={b.accessibleName():b for b in editor.findChildren(QPushButton,'OrderEditQtyStep')}
                 steps[f'#{mono} SB artır'].click()
