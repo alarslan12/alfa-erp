@@ -6,10 +6,11 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
     QHeaderView, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QVBoxLayout, QWidget, QPlainTextEdit,
     QButtonGroup, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox,
-    QAbstractSpinBox, QFormLayout)
+    QAbstractSpinBox, QFormLayout, QCheckBox)
 
 from pdf_kitap import PdfKutuphane
-from siparis_derleme_havuzu import compile_snapshot, local_label, fason_totals, SB_PAGE_KURUS, RNK_PAGE_KURUS
+from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
+    SB_PAGE_KURUS, RNK_PAGE_KURUS, pdf_page_count)
 from widgets import button, confirm, error, text, cover_label, scrollable
 from utils import metin_eslesiyor_mu
 
@@ -32,9 +33,10 @@ def _cost_breakdown(total):
     if total['eksik_kitap']:
         return (f"{_number(total['eksik_kitap'])} kitapta sayfa sayısı eksik; "
                 "kesin maliyet ve kâr hesaplanamıyor.")
+    mode = (f" · {total['yarim_siparis']} yarım baskı · {_number(total['baski_sayfa'])} baskı yüzü / {_number(total['sayfa'])} orijinal sayfa" if total['yarim_siparis'] else '')
     return (f"SB baskı: {_money(total['sb_maliyet_kurus'])} · "
             f"RNK baskı: {_money(total['rnk_maliyet_kurus'])} · "
-            f"Spiral: {_money(total['spiral_kurus'])}")
+            f"Spiral: {_money(total['spiral_kurus'])}" + mode)
 
 
 _TARIFF_TEXT = (f'SB {_money(SB_PAGE_KURUS)}/sayfa · RNK {_money(RNK_PAGE_KURUS)}/sayfa · '
@@ -76,7 +78,7 @@ class _BatchDerleme(QThread):
             snapshot, catalog = compile_snapshot(order)
             try:
                 path = derle_siparis(
-                    snapshot, catalog, self.folder, self.desktop,
+                    snapshot, catalog, self.folder, self.desktop, external_root=self.store.external_root,
                     cancel=self.isInterruptionRequested,
                     progress=lambda n, total, _p, _pages:
                         self.progress.emit(f'{index}/{len(self.orders)} · {label} · Kitap {n}/{total}'))
@@ -97,6 +99,204 @@ def _plain(value, role='Muted', wrap=False):
     label = text(value, role, wrap)
     label.setTextFormat(Qt.TextFormat.PlainText)
     return label
+
+
+class _ExternalImport(QThread):
+    progress = Signal(str)
+    result = Signal(object)
+
+    def __init__(self, store, info, files, parent):
+        super().__init__(parent)
+        self.store, self.info, self.files = store, info, files
+
+    def run(self):
+        try:
+            sid = self.store.add_external(self.info, self.files,
+                cancel=self.isInterruptionRequested,
+                progress=lambda n, total, name: self.progress.emit(f'{n}/{total} · {name}'))
+            self.result.emit((sid, ''))
+        except Exception as exc:
+            self.result.emit((None, str(exc)))
+
+
+class ExternalOrderDialog(QDialog):
+    """Create one local order from one or more explicitly selected PDF files."""
+    def __init__(self, store, parent=None):
+        super().__init__(parent)
+        self.store = store
+        self.worker = None
+        self.files = []
+        self.result_data = None
+        self.setWindowTitle('Dışarıdan sipariş yükle')
+        self.resize(900, 550)
+        root = QVBoxLayout(self)
+        root.addWidget(_plain('Dışarıdan sipariş yükle', 'PageTitle'))
+        root.addWidget(_plain('Her PDF bir kitap olarak kabul edilir. Dosyalar yerel arşive kopyalanır; katalog ve Firebase değişmez.', wrap=True))
+        form = QFormLayout()
+        self.reference = QLineEdit()
+        self.reference.setMaxLength(500)
+        self.reference.setPlaceholderText('Sipariş kodu / kargo referansı')
+        self.price = QDoubleSpinBox()
+        self.price.setDecimals(2)
+        self.price.setRange(0, 999999999.99)
+        self.price.setSuffix(' TL')
+        self.price.valueChanged.connect(self.update_summary)
+        self.note = QPlainTextEdit()
+        self.note.setObjectName('OrderNoteInput')
+        self.note.setFixedHeight(52)
+        self.note.setPlaceholderText('İsteğe bağlı sipariş notu')
+        form.addRow('Sipariş kodu', self.reference)
+        form.addRow('Ciro', self.price)
+        form.addRow('Not', self.note)
+        self.half = QCheckBox('Sayfa sayısını yarım hesapla (2 sayfa / 1 yüz)')
+        self.half.toggled.connect(self.update_summary)
+        form.addRow(self.half)
+        root.addLayout(form)
+        controls = QHBoxLayout()
+        self.add_btn = button('PDF dosyaları seç', 'Accent')
+        self.add_btn.clicked.connect(self.pick_files)
+        self.remove_btn = button('Seçileni kaldır')
+        self.remove_btn.clicked.connect(self.remove_files)
+        controls.addWidget(self.add_btn)
+        controls.addWidget(self.remove_btn)
+        controls.addStretch()
+        root.addLayout(controls)
+        self.table = QTableWidget(0, 4)
+        self.table.setObjectName('LocalDerlemeTable')
+        self.table.setHorizontalHeaderLabels(['PDF / Kitap', 'Sayfa', 'Baskı türü', 'Adet'])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        root.addWidget(self.table, 1)
+        self.summary = _plain('', 'Title', True)
+        root.addWidget(self.summary)
+        self.status = _plain('', 'Muted', True)
+        root.addWidget(self.status)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        self.cancel_btn = button('İptal')
+        self.cancel_btn.clicked.connect(self.reject)
+        self.save_btn = button('Yerel siparişi kaydet', 'Success')
+        self.save_btn.clicked.connect(self.save)
+        actions.addWidget(self.cancel_btn)
+        actions.addWidget(self.save_btn)
+        root.addLayout(actions)
+        self.update_summary()
+
+    def pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, 'PDF dosyaları seç', str(Path.home()), 'PDF (*.pdf)')
+        self.add_paths(paths)
+
+    def add_paths(self, paths):
+        known = {entry['path'] for entry in self.files}
+        errors = []
+        for raw in paths:
+            path = str(Path(raw).resolve())
+            if path in known:
+                continue
+            try:
+                pages = pdf_page_count(path)
+            except Exception as exc:
+                errors.append(str(exc))
+                continue
+            known.add(path)
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            title = _item(Path(path).name)
+            title.setToolTip(path)
+            self.table.setItem(row, 0, title)
+            self.table.setItem(row, 1, _item(_number(pages)))
+            kind = QComboBox()
+            kind.addItems(['SB', 'RNK'])
+            qty = QSpinBox()
+            qty.setRange(1, 100000)
+            qty.setValue(1)
+            kind.currentTextChanged.connect(self.update_summary)
+            qty.valueChanged.connect(self.update_summary)
+            self.table.setCellWidget(row, 2, kind)
+            self.table.setCellWidget(row, 3, qty)
+            self.files.append(dict(path=path, pages=pages, kind=kind, qty=qty))
+        self.update_summary()
+        if errors:
+            error(self, '\n'.join(errors[:10]))
+
+    def remove_files(self):
+        for row in sorted({i.row() for i in self.table.selectionModel().selectedRows()}, reverse=True):
+            self.files.pop(row)
+            self.table.removeRow(row)
+        self.update_summary()
+
+    def values(self):
+        return [dict(path=x['path'], pages=x['pages'], tur=x['kind'].currentText(),
+                     adet=x['qty'].value()) for x in self.files]
+
+    def update_summary(self, *_):
+        items = [dict(tur=x['tur'], adet=x['adet'], sayfa_birim=x['pages']) for x in self.values()]
+        total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
+        self.summary.setText(f"{_number(total['kitap'])} kitap · SB {_number(total['sb_sayfa'])} / "
+            f"RNK {_number(total['rnk_sayfa'])} baskı yüzü · Maliyet {_money(total['maliyet_kurus'])} · "
+            f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
+        self.save_btn.setEnabled(bool(items) and self.worker is None)
+
+    def save(self):
+        if self.worker is not None:
+            return
+        if not self.reference.text().strip():
+            return error(self, 'Sipariş kodunu girin.')
+        if not self.files:
+            return error(self, 'En az bir PDF seçin.')
+        info = dict(kod=self.reference.text(), ciro=self.price.value(), order_note=self.note.toPlainText(), yarim_baski=self.half.isChecked())
+        worker = _ExternalImport(self.store, info, self.values(), self)
+        self.worker = worker
+        self.result_data = None
+        for w in (self.reference, self.price, self.note, self.half, self.table, self.add_btn, self.remove_btn, self.save_btn):
+            w.setEnabled(False)
+        self.cancel_btn.setText('Yüklemeyi iptal et')
+        self.status.setText('PDF dosyaları yerel arşive kopyalanıyor...')
+        worker.progress.connect(self.status.setText)
+        worker.result.connect(self._store_result)
+        worker.finished.connect(self._finished)
+        QApplication.instance().aboutToQuit.connect(self.stop_worker)
+        worker.start()
+
+    def stop_worker(self):
+        if self.worker is not None:
+            self.worker.requestInterruption()
+            self.worker.wait()
+
+    def _store_result(self, result):
+        self.result_data = result
+
+    def _finished(self):
+        worker, self.worker = self.worker, None
+        QApplication.instance().aboutToQuit.disconnect(self.stop_worker)
+        worker.deleteLater()
+        sid, message = self.result_data or (None, 'PDF yükleme tamamlanamadı.')
+        if sid is not None:
+            self.accept()
+            return
+        for w in (self.reference, self.price, self.note, self.half, self.table, self.add_btn, self.remove_btn):
+            w.setEnabled(True)
+        self.cancel_btn.setText('İptal')
+        self.status.setText(message)
+        self.update_summary()
+
+    def reject(self):
+        if self.worker is not None:
+            self.worker.requestInterruption()
+            self.status.setText('Yükleme iptal ediliyor...')
+            return
+        super().reject()
+
+    def closeEvent(self, event):
+        if self.worker is not None:
+            self.reject()
+            event.ignore()
+            return
+        super().closeEvent(event)
 
 
 class LocalDerlemeDialog(QDialog):
@@ -134,6 +334,10 @@ class LocalDerlemeDialog(QDialog):
             form.addRow('Referans', self.reference)
             form.addRow('Ciro', self.price)
             form.addRow('Sipariş notu', self.note)
+            self.half = QCheckBox('Sayfa sayısını yarım hesapla (2 sayfa / 1 yüz)')
+            self.half.setChecked(bool(order.get('yarim_baski')))
+            self.half.toggled.connect(self.update_summary)
+            form.addRow(self.half)
             layout.addLayout(form)
             if order['completed_at']:
                 layout.addWidget(_plain('Bitmiş sipariş düzenleniyor. Durumu değişmez; kitap veya not değişirse yeni ZIP derleyin.', wrap=True))
@@ -218,6 +422,9 @@ class LocalDerlemeDialog(QDialog):
         saved = next(iter(variants.values()), {})
         book = dict(self.catalog.get(code, {}))
         book.update(kod=code, isim=saved.get('isim', book.get('isim', code)))
+        external = bool(saved.get('external_pdf'))
+        if external:
+            book['sayfa'] = saved['sayfa_birim']
         page = int(saved.get('sayfa_birim', book.get('sayfa', 0)) or 0)
         card = QFrame()
         card.setObjectName('PoolOverviewBook')
@@ -225,19 +432,27 @@ class LocalDerlemeDialog(QDialog):
         line = QHBoxLayout(card)
         line.setContentsMargins(8, 5, 10, 5)
         line.setSpacing(10)
-        line.addWidget(cover_label(book, self.covers, 52, 74))
+        if external:
+            marker = _plain('PDF', 'Title')
+            marker.setFixedWidth(52)
+            line.addWidget(marker)
+        else:
+            line.addWidget(cover_label(book, self.covers, 52, 74))
         info = QVBoxLayout()
         info.setSpacing(3)
         info.addWidget(_plain(book['isim'], 'TrackBookName', True))
-        info.addWidget(_plain(f'#{code} · {_number(page)} sayfa/adet', 'TrackBookInfo'))
+        source_label = 'Dış PDF' if external else f'#{code}'
+        info.addWidget(_plain(f'{source_label} · {_number(page)} sayfa/adet', 'TrackBookInfo'))
         line.addLayout(info, 1)
         row = dict(card=card, variants=variants, page=page, book=book, spins={})
         self.rows[code] = row
         for kind in ('SB', 'RNK'):
             qty = variants.get(kind, {}).get('adet', 0)
             if self.editing:
-                allowed = kind in variants or (code in self.catalog and
+                allowed = external or kind in variants or (code in self.catalog and
                           (kind == 'SB' or bool(book.get('renkli_opsiyon'))))
+                if not allowed:
+                    continue
                 controls = QHBoxLayout()
                 controls.setSpacing(3)
                 controls.addWidget(_plain(kind, 'Title'))
@@ -288,7 +503,7 @@ class LocalDerlemeDialog(QDialog):
                 if spin.value():
                     items.append(dict(kod=code, tur=kind, adet=spin.value()))
         return dict(kod=self.reference.text(), ciro=self.price.value(),
-                    order_note=self.note.toPlainText()), items
+                    order_note=self.note.toPlainText(), yarim_baski=self.half.isChecked()), items
 
     def update_summary(self, *_):
         if not self.editing:
@@ -301,10 +516,10 @@ class LocalDerlemeDialog(QDialog):
                         continue
                     page = row['variants'].get(kind, {}).get('sayfa_birim', row['book'].get('sayfa', 0))
                     items.append(dict(tur=kind, adet=spin.value(), sayfa_birim=max(0, int(page or 0))))
-            total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items)])
+            total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
         self.summary.setText(f"{local_label(self.order['id'])} · {_money(total['ciro_kurus'])} · "
                              f"{_number(total['kitap'])} kitap · {_number(total['sayfa'])} sayfa")
-        self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} sayfa · "
+        self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} baskı yüzü · "
                                   f"Maliyet {_money(total['maliyet_kurus'])} · "
                                   f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
         self.cost_detail.setText(_cost_breakdown(total))
@@ -343,13 +558,16 @@ class DerlemeHavuzuView(QWidget):
             tabs.addWidget(tab)
         self.open_tab.setChecked(True)
         tabs.addStretch()
+        self.import_btn = button('Dışarıdan sipariş yükle', 'Accent')
+        self.import_btn.clicked.connect(self.import_external)
+        tabs.addWidget(self.import_btn)
         root.addLayout(tabs)
 
         metrics = QGridLayout()
         self.metrics = {}
         for index, (key, name) in enumerate((
             ('siparis', 'TOPLAM SİPARİŞ'), ('kitap', 'TOPLAM KİTAP'),
-            ('sayfa', 'TOPLAM SAYFA'), ('sb_rnk', 'SB / RNK SAYFA'),
+            ('sayfa', 'ORİJİNAL SAYFA'), ('sb_rnk', 'SB / RNK BASKI YÜZÜ'),
             ('ciro_kurus', 'TOPLAM CİRO'), ('maliyet_kurus', 'FASON MALİYETİ'),
             ('kar_kurus', 'BRÜT KÂR'), ('kar_marji', 'BRÜT KÂR MARJI'))):
             row, col = divmod(index, 4)
@@ -389,8 +607,8 @@ class DerlemeHavuzuView(QWidget):
         self.table = QTableWidget(0, 12)
         self.table.setObjectName('LocalDerlemeTable')
         self.table.setHorizontalHeaderLabels([
-            'Yerel No', 'Referans', 'Oluşturuldu', 'Kitap', 'SB sayfa', 'RNK sayfa',
-            'Toplam sayfa', 'Ciro', 'Fason maliyeti', 'Brüt kâr', 'Son ZIP', 'Bitiş onayı'])
+            'Yerel No', 'Referans', 'Oluşturuldu', 'Kitap', 'SB yüz', 'RNK yüz',
+            'Orijinal sayfa', 'Ciro', 'Fason maliyeti', 'Brüt kâr', 'Son ZIP', 'Bitiş onayı'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -432,6 +650,7 @@ class DerlemeHavuzuView(QWidget):
         self.compile_btn.setEnabled(bool(selected) and not busy)
         self.complete_btn.setEnabled(bool(selected) and not busy)
         self.refresh_btn.setEnabled(not busy)
+        self.import_btn.setEnabled(not busy)
 
     def refresh(self):
         try:
@@ -458,7 +677,7 @@ class DerlemeHavuzuView(QWidget):
         self.table.setRowCount(len(rows))
         for i, order in enumerate(rows):
             total = fason_totals([order])
-            values = (local_label(order['id']), order['kod'] or '—', _date(order['created_at']),
+            values = (local_label(order['id']), (order['kod'] or '—') + (' · ½ baskı' if order.get('yarim_baski') else ''), _date(order['created_at']),
                       _number(total['kitap']), _number(total['sb_sayfa']), _number(total['rnk_sayfa']),
                       _number(total['sayfa']), _money(total['ciro_kurus']), _money(total['maliyet_kurus']),
                       _money(total['kar_kurus']), _date(order['last_zip_at']), _date(order['completed_at']))
@@ -474,6 +693,16 @@ class DerlemeHavuzuView(QWidget):
         self.empty.setText('Bu grupta henüz sipariş yok.' if not rows else
                            f'{len(rows)} sipariş · Ctrl veya Shift ile çoklu seçim')
         self._update_actions()
+
+    def import_external(self):
+        if self._worker is not None:
+            return
+        dialog = ExternalOrderDialog(self.store, self)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self.set_completed(False)
+        finally:
+            dialog.deleteLater()
 
     def show_detail(self):
         selected = self.selected()
@@ -539,7 +768,8 @@ class DerlemeHavuzuView(QWidget):
         if not orders or self._worker is not None:
             return
         pdfs = PdfKutuphane(Path(self.pdf_data_dir))
-        if pdfs.folder is None or not pdfs.folder.is_dir():
+        requires_catalog = any(not item.get('external_pdf') for order in orders for item in order['kitaplar'])
+        if requires_catalog and (pdfs.folder is None or not pdfs.folder.is_dir()):
             chosen = QFileDialog.getExistingDirectory(self, 'Kitap PDF klasörünü seç', str(Path.home()))
             if not chosen:
                 return
@@ -551,7 +781,7 @@ class DerlemeHavuzuView(QWidget):
         if not desktop or not Path(desktop).is_dir():
             return error(self, 'Windows Masaüstü klasörüne erişilemiyor.')
         app = QApplication.instance()
-        worker = _BatchDerleme(self.store, orders, str(pdfs.folder), desktop, app)
+        worker = _BatchDerleme(self.store, orders, str(pdfs.folder) if pdfs.folder else None, desktop, app)
         dialog = QProgressDialog('Yerel ZIP hazırlanıyor...', 'İptal', 0, 0, self)
         dialog.setWindowTitle('Derleme Havuzu')
         dialog.setWindowModality(Qt.WindowModality.WindowModal)

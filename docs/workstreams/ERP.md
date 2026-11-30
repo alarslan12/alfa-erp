@@ -2,13 +2,33 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.2.1 (28.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.3.0 (30.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Yerel fason maliyeti ve brüt kâr
+## Son iş: Sipariş bazlı yarım sayfa maliyet hesabı
+- Kullanıcının son kararı: serbest notlardan otomatik tahmin yapılmaz; Yönetici yerel siparişinde açık onay kutusu kullanılır. Katalog yerel kayıt, dış PDF oluşturma ve yerel düzenleme ekranlarında aynı seçenek.
+- SQLite yarim_baski kolonu eski kayıtlarda 0 varsayılanıyla eklenir; eski PDF sayfaları, arşivler ve sipariş ID'leri değişmez. Her kitap nüshası için (sayfa+1)//2 baskı yüzü; SB/RNK ve spiral dilimi bu değerden hesaplanır. Toplam orijinal sayfa ayrıca gösterilir. Değişiklik eski ZIP göstergesini geçersiz kılar; yeni ZIP talimatında 2 sayfa/1 yüz ve baskı yüzü sayısı yazılır, PDF baytları değişmez.
+- Önceki Windows testindeki yanlış kart sırası varsayımı kaldırıldı; adet düğmelerinin erişilebilir adıyla doğru kitap/variant tıklanır. Yeni testler yuvarlama, spiral, eski veritabanı geçişi, ZIP ve canlı PDF önizlemesi.
+- Aynı PR #51 ile tüm ERP revizyonları birlikte test edilir; hedef merkezi Suite v2.4.0. Gerçek Windows ekran/ses ve büyük PDF testi yapılmadı; yeni Ozan kaydı yok, yerel Türkçe Windows TTS veya iki ton fallback kullanılır.
+
+## Aynı PR: Dış PDF'lerden yerel sipariş oluşturma
+- Aynı ERP PR #51 (`integration/erp-editor-update-alert-20261130`) genişletildi; başka iş akışı PR'ı yok. Önceki PR'ın Windows testinde 30px adet kutusu 21px'e düşüyordu; kapsamı sınırlı QSS min/max yüksekliği düzeltildi.
+- `ekran_derleme_havuzu.py`: Yerel Derlemeler iç sekmelerinin yanında Dışarıdan sipariş yükle; birden çok PDF, sipariş kodu (zorunlu), ciro, not, her PDF için SB/RNK/adet, gerçek PDF sayfa sayısı ve anlık maliyet/kâr önizlemesi. Her PDF bir kitap kabul edilir. Kopyalama QThread üzerinde, iptal edilebilir; detayda dış PDF adı ve sayfası, düzenlemede baskı türü ve adet değiştirilebilir. Yeni dış PDF ekleme yalnız yeni sipariş penceresindedir.
+- `siparis_derleme_havuzu.py`: UUID kimlikli dosyalar `owner_derleme/external_pdfs` içine byte-byte kopyalanır, kopyadan sayfa sayısı doğrulanır; orijinaller değişmez. Kaydetme hatasında/iptalde yeni dosyalar temizlenir, mevcut kayıtlar korunur. SQLite şeması değişmez, JSON kitap snapshot'ında dış PDF işareti bulunur. Sipariş silindiğinde dosyalar korunur. Yerel arşiv yedeği için SQLite ile birlikte external_pdfs klasörü de saklanmalı.
+- `siparis_derle.py`: dış PDF arşiv kökü yalnız yerel siparişler için; güvenli kimlik ve dizin doğrulaması, katalog PDF klasörü dışarıdan alınmış sipariş için gerekmez. Katalog kitabı ile karışık siparişler mevcut kütüphaneyi de kullanır. ZIP adı D001.zip ve orijinal PDF bytes korunur.
+- `tests/test_derleme_havuzu.py`, `tests/test_gui_windows.py`: gerçek Qt PDF sayfa sayımı, maliyet, düzenleme, kaynak silinse de ZIP, iptal/hata ve arşiv koruma. Fiziksel kullanıcı ekranı ve büyük PDF yükleme testi yapılmadı. Firebase, Personel, normal katalog, Suite sürüm dosyaları ve diğer uygulamalar değiştirilmedi.
+
+## Aynı PR: Kompakt sipariş düzenleyicisi ve düzenleme anonsu
+- Dal: `integration/erp-editor-update-alert-20261130` · PR: bu dalın GitHub PR'ı. ERP düzenleyicisi ve ERP Personel bildiricisi; bildirici dosyalarını mevcut kapsam kontrolü entegrasyon olarak sınıflandırdığı için tek entegrasyon PR'ı, kapsam kontrolü kuralları değiştirilmez.
+- `editor_siparis.py`, `tema.py`, `ayar_yonetimi.py`: 168px sabit kartlar, 66×93 kapak, adet kontrolleri kapaktan önce; RNK seçeneği yalnız katalog destekliyorsa veya eski siparişte RNK satırı zaten varsa. Öneri listesi ilk iki karakterde anlık güncellenir, tam kod eşleşmesi öncelikli, 60 sonuç üst sınırı ve mevcut katalog eşleştirme mantığı korunur. Koyu/açık/kontrast tema.
+- `alfa_rtdb.py`, `bildirim_durumu.py`, `bildirim_servisi.py`: mevcut Personel tray bildiricisi ve mevcut RTDB okuması üzerinden yalnız açık/havuz siparişinin yeni, okunmamış iş revizyonuna bir defa düzenleme anonsu. Revizyon ID'si yerel bildirim durumuna kaydedilir; ilk açılış/epoch reset geçmişi anons etmez, onay ve üretim checkbox'ları yeni ses üretmez. Yeni sipariş anonsları korunur; eşzamanlı gelişte düzenleme anonsu 6 saniye sonra çalar.
+- `bildirim_sesleri.py`: ayrı Türkçe düzenleme cümlesi; isteğe bağlı yerel siparis_duzenleme.m4a/mp3/wav, yoksa Windows'ta yüklü Türkçe Qt TTS sesi; Türkçe ses yoksa iki ayrı uyarı tonu. Yeni Ozan kayıtları, ayarlar ve yeni sipariş sesleri değiştirilmez. Gerçek ses cihazı veya Türkçe ses paketi doğrulanmadı; yeni hazır Ozan kaydı bu PR'da eklenmedi.
+- `tests/test_gui_windows.py`, `tests/test_notifications_and_covers.py`: anlık arama, kart/renk, revizyon tekrar engeli, reset ve ayrı anons metni. Gerçek Windows ekran/ses testi yapılmadı; CI ve merkezi Setup ayrı doğrulanır. Firebase Rules/Hosting, veriler, Suite sürüm sabitleri ve diğer uygulamalar değişmedi.
+
+## Önceki iş: Yerel fason maliyeti ve brüt kâr
 - Dal: `feature/erp-local-fason-cost-20261128` · PR: bu dalın GitHub PR'ı.
 - `siparis_derleme_havuzu.py`: mevcut tarihsel kitap sayfa/adet/baskı türü snapshot'larından SB sayfa 45 kuruş, RNK sayfa 55 kuruş; her fiziksel kitap için 1–300 sayfa 30 TL, 301–400 35 TL, 401–499 40 TL, 500+ 45 TL. 300 ve 400 alt dilime, 500 son dilime dahil. Para hesabı tam sayı kuruş; brüt kâr = ciro − fason maliyeti, marj = toplam brüt kâr / toplam ciro × 100.
 - `ekran_derleme_havuzu.py`: kitap/SB/RNK/toplam sayfa, ciro, maliyet ve brüt kâr sütunları; iki grubun ayrı toplamları, maliyet/kâr/marj KPI'ları, maliyet kırılımı ve tarife, düzenleme popup'ında canlı önizleme. Sayfa bilgisi eksikse maliyet/kâr/marj gösterilmez; sıfır ciroda marj yok. Kargo, vergi, diğer giderler dahil değildir.

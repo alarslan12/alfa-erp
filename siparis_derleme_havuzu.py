@@ -5,6 +5,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
 from pathlib import Path
 import sqlite3
+import uuid
+import re
 
 
 def _now():
@@ -50,6 +52,11 @@ def spiral_kurus(pages):
     return 4500
 
 
+def billed_pages(pages, half=False):
+    """Round per physical book, not after summing copies."""
+    return (pages + 1) // 2 if half else pages
+
+
 def fason_totals(orders):
     """Current tariff estimate from the preserved local per-book snapshots.
 
@@ -59,15 +66,19 @@ def fason_totals(orders):
     """
     orders = list(orders)
     result = order_totals(orders)
-    result.update(sb_sayfa=0, rnk_sayfa=0, eksik_kitap=0,
+    result.update(sb_sayfa=0, rnk_sayfa=0, baski_sayfa=0, yarim_siparis=0, eksik_kitap=0,
                   sb_maliyet_kurus=0, rnk_maliyet_kurus=0, spiral_kurus=0)
     for order in orders:
+        half = bool(order.get('yarim_baski', False))
+        result['yarim_siparis'] += int(half)
         for item in order['kitaplar']:
             qty, pages = item['adet'], item['sayfa_birim']
             kind = item['tur']
             if kind not in ('SB', 'RNK') or pages <= 0:
                 result['eksik_kitap'] += qty
                 continue
+            pages = billed_pages(pages, half)
+            result['baski_sayfa'] += pages * qty
             key = 'sb' if kind == 'SB' else 'rnk'
             rate = SB_PAGE_KURUS if kind == 'SB' else RNK_PAGE_KURUS
             result[key + '_sayfa'] += pages * qty
@@ -84,6 +95,24 @@ def fason_totals(orders):
     return result
 
 
+def external_pdf_code(code):
+    return bool(re.fullmatch(r'EXT-[0-9a-f]{32}', str(code)))
+
+
+def pdf_page_count(path):
+    """Count actual PDF pages locally, without modifying or uploading the file."""
+    from PySide6.QtPdf import QPdfDocument
+    pdf = QPdfDocument()
+    try:
+        pdf.load(str(path))
+        pages = pdf.pageCount()
+        if pages < 1:
+            raise ValueError(f'PDF okunamadı veya şifreli: {Path(path).name}')
+        return pages
+    finally:
+        pdf.close()
+
+
 def local_label(sid):
     return f'D{int(sid):03d}'
 
@@ -93,16 +122,21 @@ class DerlemeHavuzu:
     def __init__(self, data_dir):
         self.path = Path(data_dir) / 'owner_derleme' / 'siparisler.sqlite3'
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.external_root = self.path.parent / 'external_pdfs'
         with self._connection() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 kod TEXT NOT NULL, ciro_kurus INTEGER NOT NULL,
                 order_note TEXT NOT NULL, kitaplar TEXT NOT NULL,
                 created_at TEXT NOT NULL, completed_at TEXT,
-                last_zip_at TEXT, last_zip_path TEXT, deleted_at TEXT
+                last_zip_at TEXT, last_zip_path TEXT, deleted_at TEXT,
+                yarim_baski INTEGER NOT NULL DEFAULT 0
             )""")
             db.execute('BEGIN IMMEDIATE')
-            if 'deleted_at' not in {row[1] for row in db.execute('PRAGMA table_info(orders)')}:
+            columns = {row[1] for row in db.execute('PRAGMA table_info(orders)')}
+            if 'yarim_baski' not in columns:
+                db.execute('ALTER TABLE orders ADD COLUMN yarim_baski INTEGER NOT NULL DEFAULT 0')
+            if 'deleted_at' not in columns:
                 db.execute('ALTER TABLE orders ADD COLUMN deleted_at TEXT')
 
     @contextmanager
@@ -114,13 +148,15 @@ class DerlemeHavuzu:
     @staticmethod
     def _snapshot(items, catalog, previous=()):
         old = {(str(item['kod']), item['tur']): item for item in previous}
+        external = {str(item['kod']): item for item in previous
+                    if item.get('external_pdf') and external_pdf_code(item['kod'])}
         result = {}
         for item in items:
             code = str(item.get('kod', '')).strip()
             kind = str(item.get('tur', '')).upper()
             book = catalog.get(code)
             key = (code, kind)
-            saved = old.get(key)
+            saved = old.get(key) or external.get(code)
             if (book is None and saved is None) or kind not in ('SB', 'RNK'):
                 raise ValueError('Kitap kodu veya baskı türü geçersiz.')
             if kind == 'RNK' and saved is None and not book.get('renkli_opsiyon'):
@@ -130,7 +166,7 @@ class DerlemeHavuzu:
                 raise ValueError('Adet 1–100000 aralığında olmalı.')
             if key not in result:
                 if saved is not None:
-                    result[key] = dict(saved, adet=0)
+                    result[key] = dict(saved, tur=kind, adet=0)
                 else:
                     pages = max(0, int(book.get('sayfa') or 0))
                     result[key] = dict(kod=code, tur=kind, adet=0,
@@ -145,15 +181,74 @@ class DerlemeHavuzu:
 
     def add(self, info, items, catalog):
         books = self._snapshot(items, catalog)
+        return self._insert(info, books)
+
+    def _insert(self, info, books):
         cents = _amount_cents(info.get('ciro', 0))
         with self._connection() as db:
             cursor = db.execute("""INSERT INTO orders
-                (kod, ciro_kurus, order_note, kitaplar, created_at)
-                VALUES (?, ?, ?, ?, ?)""",
+                (kod, ciro_kurus, order_note, kitaplar, created_at, yarim_baski)
+                VALUES (?, ?, ?, ?, ?, ?)""",
                 (str(info.get('kod') or '').strip()[:500], cents,
                  str(info.get('order_note') or '').strip()[:2000],
-                 json.dumps(books, ensure_ascii=False), _now()))
+                 json.dumps(books, ensure_ascii=False), _now(), int(bool(info.get('yarim_baski', False)))))
             return cursor.lastrowid
+
+    def add_external(self, info, files, *, page_counter=pdf_page_count, cancel=None, progress=None):
+        """Copy explicitly selected PDFs into the owner-only local archive.
+        
+        Each file is one book; count pages from the archived copy. On failure
+        clean up only the files created by this attempt, never original PDFs.
+        """
+        if not str(info.get('kod') or '').strip():
+            raise ValueError('Sipariş kodu gerekli.')
+        _amount_cents(info.get('ciro', 0))
+        files = list(files)
+        if not files:
+            raise ValueError('En az bir PDF seçin.')
+        self.external_root.mkdir(parents=True, exist_ok=True)
+        created, books = [], []
+        try:
+            for index, item in enumerate(files, 1):
+                if cancel and cancel():
+                    raise InterruptedError('PDF yükleme iptal edildi.')
+                source = Path(item['path']).expanduser().resolve()
+                kind, qty = str(item.get('tur', '')).upper(), int(item.get('adet', 0))
+                if kind not in ('SB', 'RNK') or not 1 <= qty <= 100000:
+                    raise ValueError('Baskı türü veya adet geçersiz.')
+                if source.suffix.lower() != '.pdf' or not source.is_file():
+                    raise ValueError('Yalnız mevcut PDF dosyaları yüklenebilir.')
+                code = 'EXT-' + uuid.uuid4().hex
+                dest = self.external_root / (code + '.pdf')
+                if progress:
+                    progress(index, len(files), source.name)
+                with source.open('rb') as inp, dest.open('xb') as out:
+                    created.append(dest)
+                    if inp.read(5) != b'%PDF-':
+                        raise ValueError(f'Geçersiz PDF: {source.name}')
+                    inp.seek(0)
+                    while True:
+                        if cancel and cancel():
+                            raise InterruptedError('PDF yükleme iptal edildi.')
+                        chunk = inp.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                pages = int(page_counter(dest))
+                if pages <= 0 or (item.get('pages') is not None and pages != int(item['pages'])):
+                    raise ValueError(f'PDF sayfa sayısı değişmiş veya okunamadı: {source.name}')
+                books.append(dict(kod=code, tur=kind, adet=qty, isim=source.stem,
+                                  sayfa=pages, sayfa_birim=pages, external_pdf=True))
+            if cancel and cancel():
+                raise InterruptedError('PDF yükleme iptal edildi.')
+            return self._insert(info, books)
+        except Exception:
+            for dest in created:
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
 
     @staticmethod
     def _decode(row):
@@ -202,10 +297,11 @@ class DerlemeHavuzu:
             if expected is not None and order != expected:
                 raise ValueError('Sipariş değişmiş. Yenileyip tekrar düzenleyin.')
             books = self._snapshot(items, catalog, order['kitaplar'])
-            changed = (code != order['kod'] or note != order['order_note'] or books != order['kitaplar'])
+            half = int(bool(info.get('yarim_baski', order['yarim_baski'])))
+            changed = (code != order['kod'] or note != order['order_note'] or books != order['kitaplar'] or half != order['yarim_baski'])
             db.execute('''UPDATE orders SET kod=?, ciro_kurus=?, order_note=?, kitaplar=?,
-                last_zip_at=?, last_zip_path=? WHERE id=?''',
-                (code, cents, note, json.dumps(books, ensure_ascii=False),
+                yarim_baski=?, last_zip_at=?, last_zip_path=? WHERE id=?''',
+                (code, cents, note, json.dumps(books, ensure_ascii=False), half,
                  None if changed else order['last_zip_at'],
                  None if changed else order['last_zip_path'], sid))
 
@@ -223,7 +319,7 @@ class DerlemeHavuzu:
             db.execute('BEGIN IMMEDIATE')
             if expected is not None:
                 row = db.execute('SELECT * FROM orders WHERE id=? AND deleted_at IS NULL', (sid,)).fetchone()
-                if row is None or any(self._decode(row)[key] != expected[key] for key in ('kod', 'order_note', 'kitaplar')):
+                if row is None or any(self._decode(row)[key] != expected[key] for key in ('kod', 'order_note', 'kitaplar', 'yarim_baski')):
                     raise ValueError('Sipariş derleme sırasında değişti; yeni ZIP gerekiyor.')
             cursor = db.execute(
                 'UPDATE orders SET last_zip_at=?, last_zip_path=? WHERE id=? AND deleted_at IS NULL',
@@ -239,7 +335,7 @@ def compile_snapshot(order):
     snapshot = dict(id=order['id'], kod=label + (' / ' + reference if reference else ''),
                     order_note=order.get('order_note', ''),
                     kitaplar=[dict(item) for item in order['kitaplar']],
-                    local_derleme=True)
+                    local_derleme=True, yarim_baski=bool(order.get('yarim_baski', False)))
     catalog = {item['kod']: dict(isim=item['isim'], sayfa=item['sayfa_birim'])
                for item in order['kitaplar']}
     return snapshot, catalog

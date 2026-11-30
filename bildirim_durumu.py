@@ -43,3 +43,29 @@ def classify_new_orders(previous,rows,epoch,legacy_seen=None):
         "last_order_number":max([0 if reset else last]+[n for n,_ in valid]),
         "epoch":epoch
     }
+
+
+def classify_order_updates(previous, rows, epoch):
+    """Alert once per new pending business revision, not on status or ack.
+
+    Full snapshots only; first run/epoch reset establishes a baseline.
+    Store only order ids and revision ids, never customer or book content.
+    """
+    if not isinstance(rows, list) or not epoch:
+        raise ValueError("Invalid notification snapshot")
+    old = previous.get("update_revisions") if isinstance(previous, dict) else None
+    baseline = not isinstance(old, dict) or previous.get("epoch") != epoch
+    old = {} if baseline else old
+    current = {}
+    fresh = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        sid = str(row.get("id") or "")
+        rev = str(row.get("update_revision") or "")
+        if not sid or not rev:
+            continue
+        current[sid] = rev
+        if not baseline and row.get("update_pending") is True and old.get(sid) != rev:
+            fresh[sid] = row
+    return list(fresh.values()), current

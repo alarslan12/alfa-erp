@@ -704,6 +704,11 @@ def theme_styles(name):
         QPushButton#StaffThemeSwitch {background:#e2d9ca;color:#2b4560;border:1px solid #b9a48a;}
         QPlainTextEdit#OrderNoteInput {background:#fffaf3;color:#23384f;border:1px solid #b5a18a;placeholder-text-color:#687887;selection-background-color:#bad8e9;selection-color:#203c52;}
         QPlainTextEdit#OrderNoteInput:focus {border-color:#688eae;}
+        QListView#OrderBookSuggestions {background:#fffaf3;color:#23384f;border:1px solid #7d9bb1;selection-background-color:#c8dfea;selection-color:#17394f;}
+        QListView#OrderBookSuggestions::item {background:#fffaf3;color:#23384f;}
+        QListView#OrderBookSuggestions::item:selected,QListView#OrderBookSuggestions::item:hover {background:#c8dfea;color:#17394f;}
+        QFrame#OrderEditBookRow QSpinBox#OrderEditQty {background:#fffaf3;color:#23384f;border-color:#7d9bb1;}
+        QFrame#OrderEditBookRow QLineEdit#OrderEditQtyText {color:#23384f;}
         QSpinBox#OrderEditQty {color:#23384f;background:#fffaf3;}
         QLineEdit#OrderBookSearch {color:#23384f;background:#fffaf3;border-color:#7d9bb1;}
         QLineEdit#OrderEditQtyText {color:#23384f;background:transparent;border:0;padding:0;margin:0;min-height:0;}
