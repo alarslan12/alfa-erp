@@ -1,7 +1,7 @@
 """Tekrarlanan masaüstü bileşenleri, kapak eşleme ve düzen yardımcıları."""
 from pathlib import Path
 import shutil, re, unicodedata
-from PySide6.QtCore import Qt, QSize, Signal, QEvent
+from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QIntValidator
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QLineEdit, QGridLayout, QSizePolicy, QLayout
 from tema import MUTED, AMBER
@@ -333,6 +333,7 @@ class OrderCardGrid(QWidget):
         super().__init__(parent)
         self.cards = []
         self.columns = 0
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.grid = QGridLayout(self)
         self.grid.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.grid.setContentsMargins(3,3,3,3)
@@ -344,6 +345,8 @@ class OrderCardGrid(QWidget):
         if columns == self.columns and self.grid.count() == len(self.cards):
             return
         self.columns = columns
+        rows = (len(self.cards) + columns - 1) // columns
+        self.setMinimumHeight(6 + rows * EDIT_CARD_HEIGHT + max(0, rows-1)*8)
         while self.grid.count():
             self.grid.takeAt(0)
         for index, card in enumerate(self.cards):
