@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QFileDialog, QTabWidget, QTabBar, QPushButton, QSizePolicy, QApplication, QPlainTextEdit, QProgressDialog
 )
 from widgets import (text, button, cover_label, scrollable, clear_layout, error, confirm,
-                     order_edit_card, EDIT_CARD_WIDTH)
+                     order_edit_card, OrderCardGrid)
 from kart_siparis import ProgressCover, set_boxed_card_style
 from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
@@ -1065,13 +1065,11 @@ class SiparisEditor(QDialog):
         top.addWidget(add_rnk)
         self.body_lay.addLayout(top)
 
-        rows = QWidget(); rows.setObjectName('OrderEditBooks')
-        self.rows_lay = QGridLayout(rows)
-        self.rows_lay.setContentsMargins(2, 2, 5, 2)
-        self.rows_lay.setSpacing(8)
-        self.rows_lay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        rows = OrderCardGrid(); rows.setObjectName('OrderEditBooks')
+        self.edit_grid = rows
+        self.rows_lay = rows.grid
         self.qty_inputs = {}
-        self._edit_cards = []
+        self._edit_cards = rows.cards
         self._edit_columns = 0
         self.edit_scroll = scrollable(rows)
         self.edit_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1172,15 +1170,8 @@ class SiparisEditor(QDialog):
     def _reflow_edit_cards(self):
         if getattr(self, 'edit_scroll', None) is None:
             return
-        width = self.edit_scroll.viewport().width()
-        columns = max(1, (width - 7 + 8) // (EDIT_CARD_WIDTH + 8))
-        if columns == self._edit_columns and self.rows_lay.count() == len(self._edit_cards):
-            return
-        self._edit_columns = columns
-        while self.rows_lay.count():
-            self.rows_lay.takeAt(0)
-        for index, card in enumerate(self._edit_cards):
-            self.rows_lay.addWidget(card, index // columns, index % columns, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.edit_grid.reflow()
+        self._edit_columns = self.edit_grid.columns
 
     def add_book_row(self, code, reflow=True):
         code = str(code)
@@ -1197,7 +1188,7 @@ class SiparisEditor(QDialog):
         group, fields = order_edit_card(book, self.covers, variants, editable=editable)
         for kind, field in fields.items():
             self.qty_inputs[code, kind] = field
-        self._edit_cards.append(group)
+        self.edit_grid.add_card(group)
         if reflow:
             self._reflow_edit_cards()
 
