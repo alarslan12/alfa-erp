@@ -709,6 +709,16 @@ def theme_styles(name):
         QListView#OrderBookSuggestions::item:selected,QListView#OrderBookSuggestions::item:hover {background:#c8dfea;color:#17394f;}
         QFrame#OrderEditBookRow QSpinBox#OrderEditQty {background:#fffaf3;color:#23384f;border-color:#7d9bb1;}
         QFrame#OrderEditBookRow QLineEdit#OrderEditQtyText {color:#23384f;}
+        QFrame#EditPortraitCard {background:#fbf7ef;border-color:#c6b8a4;}
+        QLabel#EditPortraitName {color:#23384f;}
+        QLabel#EditPortraitPages {color:#48627c;}
+        QLabel#EditPortraitPdf {background:#e7eef3;color:#23384f;border-color:#9eb3c5;}
+        QFrame#EditCountSB {background:#ddd4ee;}
+        QFrame#EditCountRNK {background:#edd0b8;}
+        QLabel#EditCountTag {color:#283e55;}
+        QFrame#EditPortraitCard QLabel#EditQuantityField {background:#fffaf3;color:#23384f;border-color:#7d9bb1;selection-background-color:#c8dfea;selection-color:#17394f;}
+        QFrame#EditPortraitCard QLabel#EditQuantityField:disabled {background:#eee6da;color:#605e58;}
+        QPushButton#EditPortraitRemove {background:#f3dce0;color:#762d43;border-color:#ce9eaa;}
         QSpinBox#OrderEditQty {color:#23384f;background:#fffaf3;}
         QLineEdit#OrderBookSearch {color:#23384f;background:#fffaf3;border-color:#7d9bb1;}
         QLineEdit#OrderEditQtyText {color:#23384f;background:transparent;border:0;padding:0;margin:0;min-height:0;}

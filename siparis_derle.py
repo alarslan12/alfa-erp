@@ -39,13 +39,21 @@ def _zip_entry(name):
 def _add_file(archive, source, name, cancel):
     """Stream raw bytes directly to ZIP, no rasterization or compression overhead."""
     _check_cancel(cancel)
-    with open(source, 'rb') as input_file, archive.open(_zip_entry(name), 'w', force_zip64=True) as output:
+    entry = _zip_entry(name)
+    entry.file_size = source.stat().st_size
+    expected_size = entry.file_size
+    copied = 0
+    # Standard ZIP for small PDFs; ZIP64 only when the actual size requires it.
+    with open(source, 'rb') as input_file, archive.open(entry, 'w') as output:
         while True:
             _check_cancel(cancel)
             data = input_file.read(1024 * 1024)
             if not data:
                 break
             output.write(data)
+            copied += len(data)
+    if copied != expected_size or source.stat().st_size != copied:
+        raise DerlemeHatasi('PDF derleme sırasında değişti; tekrar deneyin.')
 
 
 def _random_alias(seen):
@@ -189,20 +197,28 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
                              '\r\n'.join(note).encode('utf-8-sig'))
         _check_cancel(cancel)
 
-        # Never overwrite a previous bundle.
+        # Check the central directory and every expected entry without a
+        # second full multi-GB read. Never expose an empty reservation as ZIP.
+        with ZipFile(temp_zip, 'r') as check:
+            expected_names = {'Siyah/', 'Renkli/', 'BASKI_TALIMATI.txt'} | {name for _, name, _ in entries}
+            if set(check.namelist()) != expected_names or len(check.infolist()) != len(expected_names):
+                raise DerlemeHatasi('ZIP dosya listesi doğrulanamadı.')
+            if any(check.getinfo(name).file_size <= 0 for _, name, _ in entries):
+                raise DerlemeHatasi('ZIP içinde boş PDF bulundu.')
+            if check.read('BASKI_TALIMATI.txt') != '\r\n'.join(note).encode('utf-8-sig'):
+                raise DerlemeHatasi('ZIP baskı talimatı doğrulanamadı.')
+        _check_cancel(cancel)
+
+        # Publish the fully closed archive atomically and without overwriting
+        # older bundles. Windows rename fails if the target already exists.
         for i in range(1, 10000):
             destination = desktop / (base + ('' if i == 1 else ' (' + str(i) + ')') + '.zip')
             try:
-                fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                os.close(fd)
-                break
+                if os.name == 'nt':
+                    os.rename(temp_zip, destination)
+                else:
+                    os.link(temp_zip, destination)
+                return destination
             except FileExistsError:
                 continue
-        else:
-            raise DerlemeHatasi('Masaüstünde yeni dosya adı oluşturulamadı.')
-        try:
-            os.replace(temp_zip, destination)
-        except Exception:
-            destination.unlink(missing_ok=True)
-            raise
-        return destination
+        raise DerlemeHatasi('Masaüstünde yeni dosya adı oluşturulamadı.')

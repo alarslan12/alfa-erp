@@ -1836,3 +1836,22 @@ QFrame#OrderEditBookRow QSpinBox#OrderEditQty {background:#112338;color:#ffffff;
 QFrame#OrderEditBookRow QLineEdit#OrderEditQtyText {background:transparent;color:#ffffff;border:0;padding:0;margin:0;}
 QFrame#OrderEditBookRow QPushButton#OrderEditQtyStep {padding:0;margin:0;min-width:0;min-height:0;}
 """
+
+# Scope to order editing; the existing catalog and tracking cards are unchanged.
+QSS += """
+QFrame#EditPortraitCard {background:#192737;border:1px solid #405770;border-radius:7px;}
+QLabel#EditPortraitName {color:#f3f7ff;font-size:12px;font-weight:800;padding:0;margin:0;}
+QLabel#EditPortraitPages {color:#bdcfe3;font-size:11px;padding:0;margin:0;}
+QLabel#EditPortraitPdf {background:#21374c;color:#e6f1ff;font-size:24px;font-weight:800;border:1px solid #58748d;border-radius:5px;}
+QFrame#EditCountSB {background:#453a69;border:0;border-radius:6px;}
+QFrame#EditCountRNK {background:#925238;border:0;border-radius:6px;}
+QLabel#EditCountTag {background:transparent;color:#fff;font-size:11px;font-weight:800;padding:0;margin:0;}
+QFrame#EditPortraitCard QLabel#EditQuantityField {background:#122237;color:#fff;border:1px solid #7387a3;border-radius:4px;padding:0;margin:0;font-size:13px;font-weight:800;}
+QFrame#EditPortraitCard QLabel#EditQuantityField:focus {border:1px solid #8bd0ff;}
+QFrame#EditPortraitCard QLabel#EditQuantityField:disabled {background:#263246;color:#d2dfed;}
+QFrame#EditPortraitCard QPushButton#OrderEditQtyStep {background:#536384;color:white;border:0;border-radius:4px;padding:0;margin:0;min-height:0;max-height:30px;min-width:0;font-size:15px;font-weight:800;}
+QFrame#EditCountRNK QPushButton#OrderEditQtyStep {background:#b87654;}
+QFrame#EditPortraitCard QPushButton#OrderEditQtyStep:hover {background:#628db1;}
+QFrame#EditPortraitCard QPushButton#OrderEditQtyStep:disabled {background:#333d4a;color:#9da9b8;}
+QPushButton#EditPortraitRemove {color:#ffdce1;background:#542e3a;border:1px solid #915264;border-radius:4px;padding:0;margin:0;min-height:0;max-height:24px;font-size:11px;}
+"""
