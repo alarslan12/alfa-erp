@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
     QHeaderView, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QVBoxLayout, QWidget, QPlainTextEdit,
     QButtonGroup, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox,
-    QAbstractSpinBox, QFormLayout)
+    QAbstractSpinBox, QFormLayout, QCheckBox)
 
 from pdf_kitap import PdfKutuphane
 from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
@@ -33,9 +33,10 @@ def _cost_breakdown(total):
     if total['eksik_kitap']:
         return (f"{_number(total['eksik_kitap'])} kitapta sayfa sayısı eksik; "
                 "kesin maliyet ve kâr hesaplanamıyor.")
+    mode = (f" · {total['yarim_siparis']} yarım baskı · {_number(total['baski_sayfa'])} baskı yüzü / {_number(total['sayfa'])} orijinal sayfa" if total['yarim_siparis'] else '')
     return (f"SB baskı: {_money(total['sb_maliyet_kurus'])} · "
             f"RNK baskı: {_money(total['rnk_maliyet_kurus'])} · "
-            f"Spiral: {_money(total['spiral_kurus'])}")
+            f"Spiral: {_money(total['spiral_kurus'])}" + mode)
 
 
 _TARIFF_TEXT = (f'SB {_money(SB_PAGE_KURUS)}/sayfa · RNK {_money(RNK_PAGE_KURUS)}/sayfa · '
@@ -147,6 +148,9 @@ class ExternalOrderDialog(QDialog):
         form.addRow('Sipariş kodu', self.reference)
         form.addRow('Ciro', self.price)
         form.addRow('Not', self.note)
+        self.half = QCheckBox('Sayfa sayısını yarım hesapla (2 sayfa / 1 yüz)')
+        self.half.toggled.connect(self.update_summary)
+        form.addRow(self.half)
         root.addLayout(form)
         controls = QHBoxLayout()
         self.add_btn = button('PDF dosyaları seç', 'Accent')
@@ -231,9 +235,9 @@ class ExternalOrderDialog(QDialog):
 
     def update_summary(self, *_):
         items = [dict(tur=x['tur'], adet=x['adet'], sayfa_birim=x['pages']) for x in self.values()]
-        total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items)])
+        total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
         self.summary.setText(f"{_number(total['kitap'])} kitap · SB {_number(total['sb_sayfa'])} / "
-            f"RNK {_number(total['rnk_sayfa'])} sayfa · Maliyet {_money(total['maliyet_kurus'])} · "
+            f"RNK {_number(total['rnk_sayfa'])} baskı yüzü · Maliyet {_money(total['maliyet_kurus'])} · "
             f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
         self.save_btn.setEnabled(bool(items) and self.worker is None)
 
@@ -244,11 +248,11 @@ class ExternalOrderDialog(QDialog):
             return error(self, 'Sipariş kodunu girin.')
         if not self.files:
             return error(self, 'En az bir PDF seçin.')
-        info = dict(kod=self.reference.text(), ciro=self.price.value(), order_note=self.note.toPlainText())
+        info = dict(kod=self.reference.text(), ciro=self.price.value(), order_note=self.note.toPlainText(), yarim_baski=self.half.isChecked())
         worker = _ExternalImport(self.store, info, self.values(), self)
         self.worker = worker
         self.result_data = None
-        for w in (self.reference, self.price, self.note, self.table, self.add_btn, self.remove_btn, self.save_btn):
+        for w in (self.reference, self.price, self.note, self.half, self.table, self.add_btn, self.remove_btn, self.save_btn):
             w.setEnabled(False)
         self.cancel_btn.setText('Yüklemeyi iptal et')
         self.status.setText('PDF dosyaları yerel arşive kopyalanıyor...')
@@ -274,7 +278,7 @@ class ExternalOrderDialog(QDialog):
         if sid is not None:
             self.accept()
             return
-        for w in (self.reference, self.price, self.note, self.table, self.add_btn, self.remove_btn):
+        for w in (self.reference, self.price, self.note, self.half, self.table, self.add_btn, self.remove_btn):
             w.setEnabled(True)
         self.cancel_btn.setText('İptal')
         self.status.setText(message)
@@ -330,6 +334,10 @@ class LocalDerlemeDialog(QDialog):
             form.addRow('Referans', self.reference)
             form.addRow('Ciro', self.price)
             form.addRow('Sipariş notu', self.note)
+            self.half = QCheckBox('Sayfa sayısını yarım hesapla (2 sayfa / 1 yüz)')
+            self.half.setChecked(bool(order.get('yarim_baski')))
+            self.half.toggled.connect(self.update_summary)
+            form.addRow(self.half)
             layout.addLayout(form)
             if order['completed_at']:
                 layout.addWidget(_plain('Bitmiş sipariş düzenleniyor. Durumu değişmez; kitap veya not değişirse yeni ZIP derleyin.', wrap=True))
@@ -495,7 +503,7 @@ class LocalDerlemeDialog(QDialog):
                 if spin.value():
                     items.append(dict(kod=code, tur=kind, adet=spin.value()))
         return dict(kod=self.reference.text(), ciro=self.price.value(),
-                    order_note=self.note.toPlainText()), items
+                    order_note=self.note.toPlainText(), yarim_baski=self.half.isChecked()), items
 
     def update_summary(self, *_):
         if not self.editing:
@@ -508,10 +516,10 @@ class LocalDerlemeDialog(QDialog):
                         continue
                     page = row['variants'].get(kind, {}).get('sayfa_birim', row['book'].get('sayfa', 0))
                     items.append(dict(tur=kind, adet=spin.value(), sayfa_birim=max(0, int(page or 0))))
-            total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items)])
+            total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
         self.summary.setText(f"{local_label(self.order['id'])} · {_money(total['ciro_kurus'])} · "
                              f"{_number(total['kitap'])} kitap · {_number(total['sayfa'])} sayfa")
-        self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} sayfa · "
+        self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} baskı yüzü · "
                                   f"Maliyet {_money(total['maliyet_kurus'])} · "
                                   f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
         self.cost_detail.setText(_cost_breakdown(total))
@@ -559,7 +567,7 @@ class DerlemeHavuzuView(QWidget):
         self.metrics = {}
         for index, (key, name) in enumerate((
             ('siparis', 'TOPLAM SİPARİŞ'), ('kitap', 'TOPLAM KİTAP'),
-            ('sayfa', 'TOPLAM SAYFA'), ('sb_rnk', 'SB / RNK SAYFA'),
+            ('sayfa', 'ORİJİNAL SAYFA'), ('sb_rnk', 'SB / RNK BASKI YÜZÜ'),
             ('ciro_kurus', 'TOPLAM CİRO'), ('maliyet_kurus', 'FASON MALİYETİ'),
             ('kar_kurus', 'BRÜT KÂR'), ('kar_marji', 'BRÜT KÂR MARJI'))):
             row, col = divmod(index, 4)
@@ -599,8 +607,8 @@ class DerlemeHavuzuView(QWidget):
         self.table = QTableWidget(0, 12)
         self.table.setObjectName('LocalDerlemeTable')
         self.table.setHorizontalHeaderLabels([
-            'Yerel No', 'Referans', 'Oluşturuldu', 'Kitap', 'SB sayfa', 'RNK sayfa',
-            'Toplam sayfa', 'Ciro', 'Fason maliyeti', 'Brüt kâr', 'Son ZIP', 'Bitiş onayı'])
+            'Yerel No', 'Referans', 'Oluşturuldu', 'Kitap', 'SB yüz', 'RNK yüz',
+            'Orijinal sayfa', 'Ciro', 'Fason maliyeti', 'Brüt kâr', 'Son ZIP', 'Bitiş onayı'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -669,7 +677,7 @@ class DerlemeHavuzuView(QWidget):
         self.table.setRowCount(len(rows))
         for i, order in enumerate(rows):
             total = fason_totals([order])
-            values = (local_label(order['id']), order['kod'] or '—', _date(order['created_at']),
+            values = (local_label(order['id']), (order['kod'] or '—') + (' · ½ baskı' if order.get('yarim_baski') else ''), _date(order['created_at']),
                       _number(total['kitap']), _number(total['sb_sayfa']), _number(total['rnk_sayfa']),
                       _number(total['sayfa']), _money(total['ciro_kurus']), _money(total['maliyet_kurus']),
                       _money(total['kar_kurus']), _date(order['last_zip_at']), _date(order['completed_at']))
