@@ -1,3 +1,12 @@
+## [v2.4.0] — 2026-11-30
+
+- Personel ve Yönetici sipariş düzenleyicisinde kompakt kitap kartları, okunabilir adet kontrolleri ve anlık kitap arama önerileri; desteklenmeyen RNK seçeneği gizlenir, mevcut renkli sipariş satırları korunur.
+- Personel için yeni bekleyen sipariş revizyonlarında ayrı sesli uyarı: Windows Türkçe TTS veya iki tonlu yedek uyarı. Mevcut yeni sipariş Ozan kayıtları korunur.
+- Yönetici Yerel Derlemeler bölümünde dışarıdan PDF siparişi yükleme; sipariş kodu, ciro, not, SB/RNK, adet ve gerçek PDF sayfa sayısı. Dosyalar yerel arşive kopyalanır.
+- Yerel sipariş oluşturma ve düzenlemede 'Sayfa sayısını yarım hesapla' kutusu: her kitap nüshasında (sayfa + 1) // 2 baskı yüzü üzerinden baskı ve spiral maliyeti, brüt kâr ve marj hesaplanır.
+- Orijinal sayfa sayısı ve PDF baytları korunur. Eski siparişlerde yarım baskı varsayılan olarak kapalıdır; yeni ZIP baskı talimatında 2 sayfa/1 yüz bilgisi yer alır.
+- ERP PR #51 kapsam ve Windows regresyon testleri başarılı. Gerçek kullanıcı bilgisayarında manuel ekran, ses ve büyük PDF testi yapılmadı. Firebase Rules/Hosting ve diğer Suite uygulamalarının iş mantığı değiştirilmedi.
+
 ## [v2.3.0] — 2026-11-28
 
 - Yönetici Yerel Derlemeler tablosunda toplam kitap, SB/RNK sayfa, toplam sayfa, ciro, fason maliyeti ve brüt kâr.
