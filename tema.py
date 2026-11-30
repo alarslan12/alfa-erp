@@ -1832,7 +1832,7 @@ QSS += """
 QListView#OrderBookSuggestions {background:#142538;color:#f2f7ff;border:1px solid #54799c;border-radius:6px;padding:3px;outline:0;font-size:12px;selection-background-color:#2d5e88;selection-color:#ffffff;}
 QListView#OrderBookSuggestions::item {background:#142538;color:#f2f7ff;min-height:26px;padding:3px 8px;}
 QListView#OrderBookSuggestions::item:selected,QListView#OrderBookSuggestions::item:hover {background:#2d5e88;color:#ffffff;}
-QFrame#OrderEditBookRow QSpinBox#OrderEditQty {background:#112338;color:#ffffff;border:1px solid #6b8daf;padding:0;margin:0;font-size:13px;font-weight:800;}
+QFrame#OrderEditBookRow QSpinBox#OrderEditQty {background:#112338;color:#ffffff;border:1px solid #6b8daf;padding:0;margin:0;min-height:28px;max-height:28px;font-size:13px;font-weight:800;}
 QFrame#OrderEditBookRow QLineEdit#OrderEditQtyText {background:transparent;color:#ffffff;border:0;padding:0;margin:0;}
 QFrame#OrderEditBookRow QPushButton#OrderEditQtyStep {padding:0;margin:0;min-width:0;min-height:0;}
 """
