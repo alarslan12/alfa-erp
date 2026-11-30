@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
 from pdf_kitap import PdfKutuphane
 from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
     SB_PAGE_KURUS, RNK_PAGE_KURUS, pdf_page_count)
-from widgets import button, confirm, error, text, cover_label, scrollable
+from widgets import button, confirm, error, text, cover_label, scrollable, order_edit_card, OrderCardGrid
 from utils import metin_eslesiyor_mu
 
 
@@ -307,7 +307,7 @@ class LocalDerlemeDialog(QDialog):
         self.editing = editing
         self.rows = {}
         self.setWindowTitle(local_label(order['id']) + (' · Düzenle' if editing else ' · Sipariş ayrıntısı'))
-        self.resize(900, 650)
+        self.resize(1000, 740)
         layout = QVBoxLayout(self)
         layout.setSpacing(9)
         self.summary = _plain('', 'PageTitle')
@@ -330,7 +330,7 @@ class LocalDerlemeDialog(QDialog):
             self.price.setSuffix(' TL')
             self.note = QPlainTextEdit(order['order_note'])
             self.note.setObjectName('OrderNoteInput')
-            self.note.setFixedHeight(68)
+            self.note.setFixedHeight(48)
             form.addRow('Referans', self.reference)
             form.addRow('Ciro', self.price)
             form.addRow('Sipariş notu', self.note)
@@ -364,11 +364,13 @@ class LocalDerlemeDialog(QDialog):
                 note.setReadOnly(True)
                 note.setFixedHeight(76)
                 layout.addWidget(note)
-        content = QWidget()
-        self.book_layout = QVBoxLayout(content)
-        self.book_layout.setContentsMargins(3, 3, 6, 3)
-        self.book_layout.setSpacing(6)
-        self.book_layout.addStretch()
+        self.card_grid = OrderCardGrid() if editing else None
+        content = self.card_grid if editing else QWidget()
+        if not editing:
+            self.book_layout = QVBoxLayout(content)
+            self.book_layout.setContentsMargins(3, 3, 6, 3)
+            self.book_layout.setSpacing(6)
+            self.book_layout.addStretch()
         area = scrollable(content)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(area, 1)
@@ -395,7 +397,7 @@ class LocalDerlemeDialog(QDialog):
         if exact in self.catalog:
             book = self.catalog[exact]
             self.matches.addItem(f"#{exact} · {book.get('isim', exact)}", exact)
-        elif len(query) >= 6:
+        elif len(query) >= 2:
             for code, book in self.catalog.items():
                 if metin_eslesiyor_mu(query, dict(book, kod=str(code))):
                     self.matches.addItem(f"#{code} · {book.get('isim', code)}", str(code))
@@ -409,8 +411,8 @@ class LocalDerlemeDialog(QDialog):
             return
         if code in self.rows:
             row = self.rows[code]
-            spin = row['spins']['SB']
-            if spin.isEnabled():
+            spin = row['spins'].get('SB')
+            if spin is not None and spin.isEnabled():
                 spin.setValue(max(1, spin.value()))
                 spin.setFocus()
         else:
@@ -426,6 +428,20 @@ class LocalDerlemeDialog(QDialog):
         if external:
             book['sayfa'] = saved['sayfa_birim']
         page = int(saved.get('sayfa_birim', book.get('sayfa', 0)) or 0)
+        if self.editing:
+            available = {}
+            for kind in ('SB','RNK'):
+                if external or kind in variants or (code in self.catalog and
+                        (kind == 'SB' or bool(book.get('renkli_opsiyon')))):
+                    available[kind] = variants.get(kind, {}).get('adet', 0 if variants or kind == 'RNK' else 1)
+            display_book = dict(book, sayfa=page)
+            card, fields = order_edit_card(display_book, self.covers, available, external=external,
+                remove=lambda _=False,c=code:self.remove_row(c))
+            self.rows[code] = dict(card=card, variants=variants, page=page, book=book, spins=fields)
+            for field in fields.values():
+                field.valueChanged.connect(self.update_summary)
+            self.card_grid.add_card(card)
+            return
         card = QFrame()
         card.setObjectName('PoolOverviewBook')
         card.setMinimumHeight(84)
@@ -448,52 +464,16 @@ class LocalDerlemeDialog(QDialog):
         self.rows[code] = row
         for kind in ('SB', 'RNK'):
             qty = variants.get(kind, {}).get('adet', 0)
-            if self.editing:
-                allowed = external or kind in variants or (code in self.catalog and
-                          (kind == 'SB' or bool(book.get('renkli_opsiyon'))))
-                if not allowed:
-                    continue
-                controls = QHBoxLayout()
-                controls.setSpacing(3)
-                controls.addWidget(_plain(kind, 'Title'))
-                spin = QSpinBox()
-                spin.setObjectName('OrderEditQty')
-                spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-                spin.lineEdit().setObjectName('OrderEditQtyText')
-                spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                spin.setFixedSize(72, 36)
-                spin.setRange(0, 100000)
-                spin.setValue(qty if variants else (1 if kind == 'SB' else 0))
-                minus = button('−', 'OrderEditQtyStep')
-                plus = button('+', 'OrderEditQtyStep')
-                for control in (minus, plus):
-                    control.setFixedSize(30, 36)
-                    control.setEnabled(allowed)
-                spin.setEnabled(allowed)
-                minus.clicked.connect(spin.stepDown)
-                plus.clicked.connect(spin.stepUp)
-                spin.valueChanged.connect(self.update_summary)
-                controls.addWidget(minus)
-                controls.addWidget(spin)
-                controls.addWidget(plus)
-                row['spins'][kind] = spin
-                line.addLayout(controls)
-            elif qty:
+            if qty:
                 line.addWidget(_plain(f'{kind}  × {qty}', 'LocalDerlemeCounts'))
-        if self.editing:
-            remove = button('Kaldır', 'PoolDeleteAction')
-            remove.clicked.connect(lambda _=False, c=code: self.remove_row(c))
-            line.addWidget(remove)
-        else:
-            total = sum(i['adet'] for i in variants.values())
-            pages = sum(i['adet'] * i['sayfa_birim'] for i in variants.values())
-            line.addWidget(_plain(f'{total} kitap · {_number(pages)} sayfa', 'Muted'))
+        total = sum(i['adet'] for i in variants.values())
+        pages = sum(i['adet'] * i['sayfa_birim'] for i in variants.values())
+        line.addWidget(_plain(f'{total} kitap · {_number(pages)} sayfa', 'Muted'))
         self.book_layout.insertWidget(self.book_layout.count()-1, card)
 
     def remove_row(self, code):
         row = self.rows.pop(code)
-        self.book_layout.removeWidget(row['card'])
-        row['card'].deleteLater()
+        self.card_grid.remove_card(row['card'])
         self.update_summary()
 
     def values(self):
