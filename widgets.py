@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil, re, unicodedata
 from PySide6.QtCore import Qt, QSize, Signal, QEvent
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QIntValidator
-from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QLineEdit, QGridLayout, QSizePolicy
+from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QLineEdit, QGridLayout, QSizePolicy, QLayout
 from tema import MUTED, AMBER
 
 IMAGE_SUFFIXES = ('.jpg','.jpeg','.png','.webp','.bmp')
@@ -218,7 +218,7 @@ def confirm(parent,question):return QMessageBox.question(parent,'ALFA ERP',quest
 # Shared by the two order editors only. Unlike a QSpinBox, the count
 # has no nested editor/subcontrol that can be clipped by global QSS.
 EDIT_CARD_WIDTH = 180
-EDIT_CARD_HEIGHT = 333
+EDIT_CARD_HEIGHT = 350
 
 
 class OrderQuantityField(QLineEdit):
@@ -334,6 +334,7 @@ class OrderCardGrid(QWidget):
         self.cards = []
         self.columns = 0
         self.grid = QGridLayout(self)
+        self.grid.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.grid.setContentsMargins(3,3,3,3)
         self.grid.setSpacing(8)
         self.grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
