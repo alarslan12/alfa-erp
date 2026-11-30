@@ -8,7 +8,13 @@
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Dış PDF'lerden yerel sipariş oluşturma
+## Son iş: Sipariş bazlı yarım sayfa maliyet hesabı
+- Kullanıcının son kararı: serbest notlardan otomatik tahmin yapılmaz; Yönetici yerel siparişinde açık onay kutusu kullanılır. Katalog yerel kayıt, dış PDF oluşturma ve yerel düzenleme ekranlarında aynı seçenek.
+- SQLite yarim_baski kolonu eski kayıtlarda 0 varsayılanıyla eklenir; eski PDF sayfaları, arşivler ve sipariş ID'leri değişmez. Her kitap nüshası için (sayfa+1)//2 baskı yüzü; SB/RNK ve spiral dilimi bu değerden hesaplanır. Toplam orijinal sayfa ayrıca gösterilir. Değişiklik eski ZIP göstergesini geçersiz kılar; yeni ZIP talimatında 2 sayfa/1 yüz ve baskı yüzü sayısı yazılır, PDF baytları değişmez.
+- Önceki Windows testindeki yanlış kart sırası varsayımı kaldırıldı; adet düğmelerinin erişilebilir adıyla doğru kitap/variant tıklanır. Yeni testler yuvarlama, spiral, eski veritabanı geçişi, ZIP ve canlı PDF önizlemesi.
+- Aynı PR #51 ile tüm ERP revizyonları birlikte test edilir; hedef merkezi Suite v2.4.0. Gerçek Windows ekran/ses ve büyük PDF testi yapılmadı; yeni Ozan kaydı yok, yerel Türkçe Windows TTS veya iki ton fallback kullanılır.
+
+## Aynı PR: Dış PDF'lerden yerel sipariş oluşturma
 - Aynı ERP PR #51 (`integration/erp-editor-update-alert-20261130`) genişletildi; başka iş akışı PR'ı yok. Önceki PR'ın Windows testinde 30px adet kutusu 21px'e düşüyordu; kapsamı sınırlı QSS min/max yüksekliği düzeltildi.
 - `ekran_derleme_havuzu.py`: Yerel Derlemeler iç sekmelerinin yanında Dışarıdan sipariş yükle; birden çok PDF, sipariş kodu (zorunlu), ciro, not, her PDF için SB/RNK/adet, gerçek PDF sayfa sayısı ve anlık maliyet/kâr önizlemesi. Her PDF bir kitap kabul edilir. Kopyalama QThread üzerinde, iptal edilebilir; detayda dış PDF adı ve sayfası, düzenlemede baskı türü ve adet değiştirilebilir. Yeni dış PDF ekleme yalnız yeni sipariş penceresindedir.
 - `siparis_derleme_havuzu.py`: UUID kimlikli dosyalar `owner_derleme/external_pdfs` içine byte-byte kopyalanır, kopyadan sayfa sayısı doğrulanır; orijinaller değişmez. Kaydetme hatasında/iptalde yeni dosyalar temizlenir, mevcut kayıtlar korunur. SQLite şeması değişmez, JSON kitap snapshot'ında dış PDF işareti bulunur. Sipariş silindiğinde dosyalar korunur. Yerel arşiv yedeği için SQLite ile birlikte external_pdfs klasörü de saklanmalı.
