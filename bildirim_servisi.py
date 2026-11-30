@@ -11,11 +11,11 @@ from PySide6.QtWidgets import QApplication,QSystemTrayIcon,QMenu,QDialog,QVBoxLa
 from PySide6.QtGui import QPixmap,QIcon,QPainter,QColor,QFont,QAction
 from cihaz_sifreleme import DATA
 from alfa_rtdb import Workstation
-from bildirim_sesleri import configured_sound,play_order_sound
+from bildirim_sesleri import configured_sound,play_order_sound,play_update_sound
 from alfa_hatalar import install_reporter,record_error,connect_device
 from bulut_canli import RtdbWatch
 from ayar_yonetimi import UserSettings
-from bildirim_durumu import classify_new_orders
+from bildirim_durumu import classify_new_orders,classify_order_updates
 
 STATE=DATA/'alfa_bildirim_durumu.json'
 
@@ -42,10 +42,10 @@ class Reader(QThread):
 
 
 class Popup(QDialog):
-    def __init__(self,numbers):
+    def __init__(self,numbers,updated=False):
         super().__init__()
         self.setObjectName('OrderArrivedPopup')
-        self.setWindowTitle('ALFA ERP · Yeni Sipariş')
+        self.setWindowTitle('ALFA ERP · Sipariş Düzenlemesi' if updated else 'ALFA ERP · Yeni Sipariş')
         self.setWindowFlags(Qt.WindowType.Tool|Qt.WindowType.WindowStaysOnTopHint)
         self.resize(370,175)
         theme=UserSettings(DATA).get('tema','koyu')
@@ -67,7 +67,7 @@ class Popup(QDialog):
         """)
         layout=QVBoxLayout(self)
         layout.setContentsMargins(17,16,17,14)
-        title=QLabel('Yeni sipariş geldi!')
+        title=QLabel('Sipariş düzenlemesi var!' if updated else 'Yeni sipariş geldi!')
         title.setObjectName('OrderArrivedTitle')
         layout.addWidget(title)
         content=QLabel(numbers)
@@ -119,6 +119,8 @@ class Service(QObject):
             'last_order_number':max(0,int(state.get('last_order_number') or 0)),
             'epoch':str(state.get('epoch') or '')
         }
+        if isinstance(state.get('update_revisions'),dict):
+            self.state['update_revisions']=state['update_revisions']
         self.seen=set(state['seen']) if isinstance(state.get('seen'),list) else None
         self.worker=None
         self.popup=None
@@ -195,6 +197,8 @@ class Service(QObject):
             fresh,new_state=classify_new_orders(
                 self.state,rows,str(self.last_revision.get("epoch") or ""),
                 legacy_seen=self.seen)
+            updates,revisions=classify_order_updates(self.state,rows,str(self.last_revision.get('epoch') or ''))
+            new_state['update_revisions']=revisions
             # Preserve the legacy migration and repair missing state, but
             # avoid rewriting an unchanged watermark on routine refreshes.
             if new_state!=self.state or self.seen is not None or not STATE.is_file():
@@ -205,7 +209,13 @@ class Service(QObject):
             self.state=new_state
             self.seen=None
             self.tray.setToolTip('ALFA ERP · Firebase bildirimleri aktif')
-            if fresh:
+            if updates:
+                numbers=[str(x.get('order_number')) for x in updates]
+                caption=f'{len(updates)} kontrol edilmesi gereken düzenleme · '+', '.join('#'+n for n in numbers[:5])
+                if fresh:
+                    caption+=f' · {len(fresh)} yeni sipariş'
+                self.notify_update(caption)
+            elif fresh:
                 numbers=[str(x.get("order_number")) for x in fresh]
                 self.notify(', '.join('#'+n for n in numbers[:5]),len(fresh))
         except (OSError,TypeError,ValueError,KeyError):
@@ -232,6 +242,15 @@ class Service(QObject):
         if self.popup:
             self.popup.close()
         self.popup=Popup(caption)
+        self.popup.show()
+
+    def notify_update(self,caption):
+        self.tray.showMessage('ALFA ERP · Sipariş düzenlemesi',caption,
+                              QSystemTrayIcon.MessageIcon.Warning,12000)
+        play_update_sound(DATA)
+        if self.popup:
+            self.popup.close()
+        self.popup=Popup(caption,updated=True)
         self.popup.show()
 
 
