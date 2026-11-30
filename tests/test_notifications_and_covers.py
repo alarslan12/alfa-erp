@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from utils import format_kargo_kodu
-from bildirim_durumu import classify_new_orders
+from bildirim_durumu import classify_new_orders, classify_order_updates
 from bildirim_dogal_ses import ANNOUNCEMENTS, announcement_asset
 
 
@@ -67,6 +67,26 @@ class NotificationStateTests(unittest.TestCase):
             [{"id":"same","order_number":4},{"id":"same","order_number":4}],
             "test")
         self.assertEqual(len(fresh),1)
+
+
+    def test_order_updates_alert_once_per_pending_revision(self):
+        row={"id":"one","order_number":1,"update_revision":"a","update_pending":True}
+        fresh,revs=classify_order_updates({"epoch":"e"},[row],"e")
+        self.assertEqual(fresh,[])
+        state={"epoch":"e","update_revisions":revs}
+        next_row=dict(row,update_revision="b")
+        fresh,revs=classify_order_updates(state,[next_row,next_row],"e")
+        self.assertEqual(fresh,[next_row])
+        saved={"epoch":"e","update_revisions":revs}
+        self.assertEqual(classify_order_updates(saved,[next_row],"e")[0],[])
+        self.assertEqual(classify_order_updates(saved,[dict(next_row,update_pending=False)],"e")[0],[])
+        self.assertEqual(classify_order_updates(saved,[dict(next_row,update_revision="c")],"new-epoch")[0],[])
+        self.assertEqual(classify_order_updates(saved,[{"id":"new","order_number":2}],"e")[0],[])
+
+    def test_update_announcement_is_distinct_from_new_order(self):
+        from bildirim_sesleri import UPDATE_ANNOUNCEMENT
+        self.assertIn("sipariş düzenlemesi",UPDATE_ANNOUNCEMENT)
+        self.assertNotIn(UPDATE_ANNOUNCEMENT,ANNOUNCEMENTS)
 
 
 class CoverOrientationTests(unittest.TestCase):
