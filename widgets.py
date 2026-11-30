@@ -222,33 +222,70 @@ EDIT_CARD_HEIGHT = 350
 
 
 class OrderQuantityField(QLabel):
-    """Same native label counter as the catalog; no nested input or clipping."""
+    """A fixed-size catalog counter with its own rendered digit image.
+
+    The visible number does not depend on native text subcontrols or inherited
+    stylesheet padding. The same integer drives display, buttons and saving.
+    """
     valueChanged = Signal(int)
 
     def __init__(self, value=0, parent=None):
         super().__init__(parent)
         self.setObjectName('EditQuantityField')
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setFixedHeight(30)
-        self.setMinimumWidth(58)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedSize(76, 30)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip('Adet: −/+ veya çift tıklayarak sayı girin.')
+        self.setStyleSheet('QLabel {background:transparent;border:0;padding:0;margin:0;}')
         self._value = 0
         self.setValue(value)
 
     def value(self):
         return self._value
 
+    def text(self):
+        return str(self._value)
+
+    def _refresh_number(self):
+        # Rasterize a small, DPI-aware number with an explicit pixel font.
+        # The label paints only this pixmap; no native text layout can crop it.
+        scale = max(1.0, self.devicePixelRatioF())
+        pix = QPixmap(round(76*scale), round(30*scale))
+        pix.setDevicePixelRatio(scale)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        app = QApplication.instance()
+        light = bool(app and app.property('alfa_theme') == 'acik')
+        p.setPen(QColor('#7d9bb1' if light else '#7387a3'))
+        p.setBrush(QColor('#fffaf3' if light else '#122237'))
+        p.drawRoundedRect(0,0,75,29,4,4)
+        font = QFont('Segoe UI')
+        font.setPixelSize(15)
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(QColor('#23384f' if light else '#ffffff'))
+        from PySide6.QtCore import QRect
+        p.drawText(QRect(2,1,72,28), Qt.AlignmentFlag.AlignCenter, self.text())
+        p.end()
+        self.setPixmap(pix)
+        self.setAccessibleDescription(self.text() + ' adet')
+
     def setValue(self, value):
         value = max(0, min(100000, int(value)))
         changed = value != self._value
         self._value = value
-        self.setText(str(value))
-        self.update()
+        self._refresh_number()
         if changed:
             self.valueChanged.emit(value)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        from PySide6.QtCore import QEvent
+        if hasattr(self, '_value') and event.type() in (
+                QEvent.Type.StyleChange, QEvent.Type.PaletteChange):
+            self._refresh_number()
 
     def stepUp(self):
         self.setValue(self.value()+1)
@@ -317,12 +354,12 @@ def order_edit_card(book, covers, variants, *, editable=True, external=False, re
             continue
         pill = QFrame()
         pill.setObjectName('EditCountSB' if kind == 'SB' else 'EditCountRNK')
-        pill.setFixedHeight(30)
+        pill.setFixedSize(168, 30)
         line = QHBoxLayout(pill)
         line.setContentsMargins(3, 0, 3, 0)
         line.setSpacing(2)
         tag = text(kind, 'EditCountTag')
-        tag.setFixedWidth(30)
+        tag.setFixedWidth(26)
         tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         field = OrderQuantityField(variants[kind], pill)
         code = str(book.get('kod',''))
@@ -330,7 +367,7 @@ def order_edit_card(book, covers, variants, *, editable=True, external=False, re
         field.setEnabled(editable)
         minus, plus = button('−', 'OrderEditQtyStep'), button('+', 'OrderEditQtyStep')
         for control, action in ((minus, 'azalt'), (plus, 'artır')):
-            control.setFixedSize(27,30)
+            control.setFixedSize(25,30)
             control.setAutoDefault(False)
             control.setEnabled(editable)
             control.setAccessibleName(f'#{code} {kind} {action}')
@@ -338,7 +375,7 @@ def order_edit_card(book, covers, variants, *, editable=True, external=False, re
         plus.clicked.connect(field.stepUp)
         for widget in (tag,minus,field,plus):
             line.addWidget(widget, 1 if widget is field else 0)
-        root.addWidget(pill)
+        root.addWidget(pill,0,Qt.AlignmentFlag.AlignHCenter)
         inputs[kind] = field
     if remove is not None:
         remove_btn = button('Kaldır', 'EditPortraitRemove')
