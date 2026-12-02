@@ -15,6 +15,7 @@ from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
 from siparis_uyari import pending_notice, revision, initial_note_notice
 from siparis_uyari_ui import plain
+from siparis_baski_filtresi import print_matches, filtered_group, print_filter_combo
 
 
 def ciro_metinini_sayiya_cevir(raw):
@@ -91,6 +92,9 @@ class SiparisEditor(QDialog):
             # A QDialog embedded in QTabWidget must behave like a QWidget.
             self.setWindowFlags(Qt.WindowType.Widget)
         self._track_columns = None
+        self.print_filter = None
+        self._print_kind = 'all'
+        self._pending_mode = None
         self._track_layout_signature = None
         self._bulk_toolbar_layout_mode = None
         self._track_cards = []
@@ -141,6 +145,7 @@ class SiparisEditor(QDialog):
         # Reset references to widgets before scheduling their destruction.
         self.track_scroll=None
         self.edit_scroll=None
+        self.print_filter=None
         if hasattr(self, '_book_completer'):
             self._book_completer.popup().hide()
         self.track_variant_widgets={}
@@ -206,6 +211,11 @@ class SiparisEditor(QDialog):
             self.body_lay.addWidget(warning)
             self.body_lay.addStretch()
             return
+        if self.mode != 'edit':
+            self.print_filter = print_filter_combo(self.db,self,'detail_print_kind')
+            self._print_kind = self.print_filter.currentData() or 'all'
+            self.print_filter.currentIndexChanged.connect(self._print_filter_changed)
+            self.body_lay.addWidget(self.print_filter,0,Qt.AlignmentFlag.AlignLeft)
         if self.mode == 'edit':
             self.build_edit()
         elif self.db.siparis_durumu(order) == 'tamamlandi':
@@ -214,6 +224,28 @@ class SiparisEditor(QDialog):
             self.build_pool_overview()
         else:
             self.build_track()
+
+    def _print_filter_changed(self,*_):
+        self._print_kind = self.print_filter.currentData() or 'all'
+        if self.track_scroll is not None:
+            self.refresh_progress_labels()
+        else:
+            self.build_ui()
+
+    def _filtered_groups(self, order):
+        return [g for group in self.db.siparis_gruplari(order)
+                if (g:=filtered_group(group,self._print_kind))['adet']>0]
+
+    def _variant_matches(self, item):
+        return print_matches(item,self._print_kind,self._pending_mode)
+
+    def _selected_variants(self):
+        order=self.current() or {}
+        return {(str(item.get('kod')),str(item.get('tur','SB')).upper())
+                for item in order.get('kitaplar',[])
+                if str(item.get('kod')) in self.code_checks
+                and self.code_checks[str(item.get('kod'))].isChecked()
+                and self._variant_matches(item)}
 
     def build_pool_overview(self):
         """Havuzdaki kitapları baskı işlemleri olmadan grup grup göster."""
@@ -224,7 +256,7 @@ class SiparisEditor(QDialog):
         heading = text('SİPARİŞ HAVUZU · KİTAP LİSTESİ', 'OrderEditSection')
         self.body_lay.addWidget(heading)
         groups = {}
-        for entry in self.db.siparis_gruplari(order):
+        for entry in self._filtered_groups(order):
             group_name = str(entry.get('kitap_grubu') or 'Diğer')
             groups.setdefault(group_name, []).append(entry)
         view = QWidget(); outer = QVBoxLayout(view)
@@ -246,7 +278,8 @@ class SiparisEditor(QDialog):
                 title=text(entry['isim'],'TrackBookName',wrap=True)
                 info.addWidget(title)
                 info.addWidget(text(f"#{code} · {entry.get('sayfa_birim',0)} sayfa",'Muted'))
-                info.addWidget(text(f"SB {entry.get('sb',0)}  ·  RNK {entry.get('rnk',0)}",'PoolOverviewCounts'))
+                for kind,label in (('sb','⚫ SİYAH-BEYAZ'),('rnk','🎨 RENKLİ')):
+                    if entry.get(kind):info.addWidget(text(f'{label} · {entry[kind]} adet','TrackVariantTitleSB' if kind=='sb' else 'TrackVariantTitleRNK'))
                 info.addStretch()
                 lay.addLayout(info,1)
                 if self._can_compile():
@@ -284,7 +317,7 @@ class SiparisEditor(QDialog):
         content = QWidget(); grid = QGridLayout(content)
         grid.setContentsMargins(4,4,6,8)
         grid.setHorizontalSpacing(10); grid.setVerticalSpacing(10)
-        groups = self.db.siparis_gruplari(order)
+        groups = self._filtered_groups(order)
         for i, group in enumerate(groups):
             code = str(group['kod'])
             book = self.db.katalog.get(code, {'kod':code,'isim':group['isim']})
@@ -298,7 +331,8 @@ class SiparisEditor(QDialog):
             name = text(group['isim'],'TrackBookName',wrap=True)
             info.addWidget(name)
             info.addWidget(text(f"#{code} · {group['sayfa_birim']} sayfa",'Muted'))
-            info.addWidget(text(f"SB {group.get('sb',0)}  ·  RNK {group.get('rnk',0)}",'Muted'))
+            for kind,label in (('sb','⚫ SİYAH-BEYAZ'),('rnk','🎨 RENKLİ')):
+                if group.get(kind):info.addWidget(text(f'{label} · {group[kind]} adet','TrackVariantTitleSB' if kind=='sb' else 'TrackVariantTitleRNK'))
             info.addWidget(text(f"{group.get('adet',0)} kitap · {group.get('sayfa',group.get('adet',0)*group.get('sayfa_birim',0))} sayfa",'Muted'))
             info.addStretch()
             row.addLayout(info,1)
@@ -347,8 +381,9 @@ class SiparisEditor(QDialog):
         if not order:
             return
         active = self.db.siparis_durumu(order) == 'aktif'
+        variants = {(str(item.get('kod')),str(item.get('tur','SB')).upper()):item for item in order.get('kitaplar',[])}
         for (code, kind), controls in self.track_variant_widgets.items():
-            item = self._find_variant(code, kind)
+            item = variants.get((code,kind))
             if not item:
                 continue
             amount = int(item['adet'])
@@ -358,7 +393,7 @@ class SiparisEditor(QDialog):
             controls['koli'].setText(f'{boxed}/{amount}')
             for (field, delta), enabled in buton_durumlari(amount, ready, boxed, active).items():
                 controls['buttons'][(field, delta)].setEnabled(enabled)
-        groups = {str(g['kod']): g for g in self.db.siparis_gruplari(order)}
+        groups = {str(g['kod']): filtered_group(g,self._print_kind) for g in self.db.siparis_gruplari(order)}
         for code, cover in self.track_covers.items():
             if code in groups:
                 cover.set_progress(groups[code], active=active)
@@ -422,6 +457,12 @@ class SiparisEditor(QDialog):
         self.only_unboxed.toggled.connect(self.toggle_unboxed)
         pending_row.addWidget(self.only_unprepared, 1)
         pending_row.addWidget(self.only_unboxed, 1)
+        self.only_unprepared.blockSignals(True)
+        self.only_unboxed.blockSignals(True)
+        self.only_unprepared.setChecked(self._pending_mode=='hazir')
+        self.only_unboxed.setChecked(self._pending_mode=='koli')
+        self.only_unprepared.blockSignals(False)
+        self.only_unboxed.blockSignals(False)
 
         segments=[]
         for title,positive,negative,operation,role in (
@@ -489,6 +530,7 @@ class SiparisEditor(QDialog):
         self.track_grid.addWidget(self.track_inner, 0, Qt.AlignmentFlag.AlignTop)
         self.track_grid.addStretch(1)
         self._track_cards = []
+        self._build_variants={(str(i.get('kod')),str(i.get('tur','SB')).upper()):i for i in order.get('kitaplar',[])}
         for group in self.db.siparis_gruplari(order):
             card = self.make_track_card(group, status)
             self._track_cards.append(card)
@@ -514,7 +556,7 @@ class SiparisEditor(QDialog):
         book = self.db.katalog.get(code, {'kod': code, 'isim': group['isim']})
         card = QFrame()
         card.setObjectName('TrackBookCard')
-        card.setMinimumWidth(292)
+        card.setMinimumWidth(310)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         card.setProperty('trackRecent', code == self._recent_code)
         set_boxed_card_style(card, group, status in ('aktif','tamamlandi'))
@@ -575,7 +617,7 @@ class SiparisEditor(QDialog):
         top.addWidget(text('BASKI KONTROLÜ', 'TrackControlsCaption'))
         controls.addLayout(top)
         for kind in ('SB', 'RNK'):
-            item = self._find_variant(code, kind)
+            item = self._build_variants.get((code,kind))
             if item:
                 controls.addWidget(self.variant_panel(code, kind, item, status))
         pdf = button('▣  PDF Aç', 'TrackPdfButton')
@@ -653,6 +695,7 @@ class SiparisEditor(QDialog):
             self.only_unboxed.setChecked(False)
             self.only_unboxed.blockSignals(False)
             self.only_unboxed.setText('◯  Kolilenmeyenler')
+        self._pending_mode = 'hazir' if enabled else ('koli' if self.only_unboxed.isChecked() else None)
         self.only_unprepared.setText(
             '●  Hazırlanmayanlar' if enabled else '◯  Hazırlanmayanlar')
         self.reflow_track()
@@ -663,16 +706,15 @@ class SiparisEditor(QDialog):
             self.only_unprepared.setChecked(False)
             self.only_unprepared.blockSignals(False)
             self.only_unprepared.setText('◯  Hazırlanmayanlar')
+        self._pending_mode = 'koli' if enabled else ('hazir' if self.only_unprepared.isChecked() else None)
         self.only_unboxed.setText(
             '●  Kolilenmeyenler' if enabled else '◯  Kolilenmeyenler')
         self.reflow_track()
 
     def _visible_track_codes(self):
-        if getattr(self, 'only_unprepared', None) and self.only_unprepared.isChecked():
-            return tuple(c for c in self.track_cards_by_code if self._needs_preparation(c))
-        if getattr(self, 'only_unboxed', None) and self.only_unboxed.isChecked():
-            return tuple(c for c in self.track_cards_by_code if self._needs_boxing(c))
-        return tuple(self.track_cards_by_code)
+        matched={str(i.get('kod')) for i in (self.current() or {}).get('kitaplar',[])
+                 if self._variant_matches(i)}
+        return tuple(c for c in self.track_cards_by_code if c in matched)
 
     def _sync_select_all(self):
         if not getattr(self,'select_all',None) or not getattr(self,'code_checks',None):
@@ -691,7 +733,10 @@ class SiparisEditor(QDialog):
         width=self.track_scroll.viewport().width()
         cols=4 if width>=1480 else 3 if width>=1010 else 2 if width>=630 else 1
         visible_codes=self._visible_track_codes()
-        signature=(cols,visible_codes)
+        matched={(str(i.get('kod')),str(i.get('tur','SB')).upper()) for i in (self.current() or {}).get('kitaplar',[]) if self._variant_matches(i)}
+        for key,entry in self.track_variant_widgets.items():
+            entry['frame'].setVisible(key in matched)
+        signature=(cols,visible_codes,self._print_kind,self._pending_mode)
         if signature==self._track_layout_signature:
             self._sync_select_all()
             return
@@ -731,18 +776,19 @@ class SiparisEditor(QDialog):
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(4)
-        header.addWidget(text(kind, 'TrackVariantTitleSB' if kind == 'SB' else 'TrackVariantTitleRNK'))
+        heading=text('⚫ SİYAH-BEYAZ' if kind=='SB' else '🎨 RENKLİ', 'TrackVariantTitleSB' if kind=='SB' else 'TrackVariantTitleRNK',wrap=True)
+        header.addWidget(heading,1)
         header.addStretch()
         header.addWidget(text(f'{amount} ad.', 'TrackVariantAmount'))
         layout.addLayout(header)
 
-        entry = {'buttons': {}}
+        entry = {'buttons': {}, 'frame':frame}
         for label, field, count in (('Hazır', 'hazir', ready), ('Koli', 'koli', boxed)):
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(4)
             tag = text(label, 'TrackStepLabel')
-            tag.setFixedWidth(30)
+            tag.setFixedWidth(40)
             row.addWidget(tag)
             count_label = text(f'{count}/{amount}', 'TrackStepCount')
             count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -750,14 +796,14 @@ class SiparisEditor(QDialog):
             row.addWidget(count_label)
             row.addStretch(1)
             minus = button('−', 'TrackStep')
-            minus.setFixedSize(20, 20)
+            minus.setFixedSize(24, 24)
             minus.setToolTip(f'{kind} · ' + ('Hazır' if field == 'hazir' else 'Koli') + ' azalt')
             minus.clicked.connect(lambda checked=False, c=code, k=kind, f=field:
                                   self.step_progress(c, k, f, -1))
             entry['buttons'][(field, -1)] = minus
             row.addWidget(minus)
             plus = button('+', 'TrackStep')
-            plus.setFixedSize(20, 20)
+            plus.setFixedSize(24, 24)
             plus.setToolTip(f'{kind} · ' + ('Hazır' if field == 'hazir' else 'Koli') + ' artır' + (' (önce hazırlanmalı)' if field == 'koli' else ''))
             plus.clicked.connect(lambda checked=False, c=code, k=kind, f=field:
                                  self.step_progress(c, k, f, 1))
@@ -825,7 +871,8 @@ class SiparisEditor(QDialog):
             'id': order.get('id'),
             'kod': order.get('kod'),
             'order_note': order.get('order_note'),
-            'kitaplar': [dict(row) for row in order.get('kitaplar', [])],
+            'kitaplar': [dict(row) for row in order.get('kitaplar', [])
+                         if codes is None or print_matches(row,self._print_kind)],
         }
         catalog = {str(code): dict(book) for code, book in self.db.katalog.items()}
         worker = _DerlemeIsParcacigi(
@@ -896,7 +943,7 @@ class SiparisEditor(QDialog):
         if not codes:
             return error(self, 'Önce kitapları seç.')
         try:
-            self.db.siparis_toplu_ilerlet(self.current(), codes, target)
+            self.db.siparis_toplu_ilerlet(self.current(), codes, target, variants=self._selected_variants())
         except Exception as exc:
             return error(self, exc)
         self._recent_code = str(codes[0])
@@ -915,7 +962,7 @@ class SiparisEditor(QDialog):
         if pending_notice(order):
             return error(self,'Önce sipariş güncellemesini okuyup onaylayın.')
         chosen = [item for item in order.get('kitaplar', [])
-                  if str(item.get('kod')) in codes]
+                  if str(item.get('kod')) in codes and self._variant_matches(item)]
         originals = [(item, int(item.get('hazir',0)), int(item.get('koli',0)))
                      for item in chosen]
         try:
