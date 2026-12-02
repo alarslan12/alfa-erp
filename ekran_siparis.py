@@ -17,6 +17,7 @@ from temali_combo import AlfaTemaliCombo
 from siparis_uyari import pending_notice, revision
 from siparis_uyari_ui import OrderNoticeDialog
 from siparis_uretim_ozeti import production_summary, count_text, money_text
+from siparis_baski_filtresi import order_date
 
 
 class SiparisView(QWidget):
@@ -79,6 +80,15 @@ class SiparisView(QWidget):
         self.day.currentIndexChanged.connect(self.on_day_changed)
         self.day.setToolTip('Sadece sipariş bulunan tarihleri gösterir')
         segment.addWidget(self.day)
+        self.date_mode=AlfaTemaliCombo()
+        self.date_mode.setObjectName('OrderFilter')
+        self.date_mode.addItem('Kayıt tarihi','created')
+        self.date_mode.addItem('Tamamlanma tarihi','completed')
+        self.date_mode.setCurrentIndex(1)
+        self.date_mode.setFixedSize(150,36)
+        self.date_mode.hide()
+        self.date_mode.currentIndexChanged.connect(self._date_mode_changed)
+        segment.addWidget(self.date_mode)
         self.calendar_btn = button('▦  Takvim', 'CalendarTrigger')
         self.calendar_btn.setFixedSize(94, 36)
         self.calendar_btn.setToolTip('Bir gün seç; Shift ile tarih aralığı seç')
@@ -344,15 +354,17 @@ class SiparisView(QWidget):
         self.refresh(reset_date=True)
         self.rows_scroll.verticalScrollBar().setValue(0)
 
+    def _date_mode_changed(self,*_):
+        self.from_date=self.to_date=None
+        self.calendar_btn.setText('▦  Takvim')
+        self.refresh(reset_date=True)
+
+    def _date_key(self,order):
+        return order_date(order,self.date_mode.currentData() if self.status=='tamamlandi' else 'created')
+
     def dates(self):
-        if self.status == 'tamamlandi':
-            source = self._completed_source()
-            # Tamamlanma gününü değil, filtrelemede kullanılan eklenme
-            # tarihini göster; arşivde seçilen tarih gerçekten eşleşir.
-        else:
-            source = self.current()
-        return sorted({str(o.get('tarih',''))[:10] for o in source
-                       if len(str(o.get('tarih',''))) >= 10}, reverse=True)
+        source=self._completed_source() if self.status=='tamamlandi' else self.current()
+        return sorted({day for order in source if len(day:=self._date_key(order))==10},reverse=True)
 
     def toggle_archive(self):
         if self.status != 'tamamlandi' or self._returns_open or self._shipping_mode()!='all':
@@ -448,7 +460,8 @@ class SiparisView(QWidget):
         else:
             source = self.current()
         for order in source:
-            date = str(order.get('tarih',''))[:10]
+            date = self._date_key(order)
+            if (day or self.from_date or self.to_date) and not date:continue
             if day and date != day:
                 continue
             if self.from_date and date < self.from_date:
@@ -467,8 +480,7 @@ class SiparisView(QWidget):
         elif kind in ('adet','sayfa'):
             result.sort(key=lambda o:self.db.siparis_ozeti(o)[kind], reverse=reverse)
         elif self.status == 'tamamlandi':
-            # Arşiv tarih sırasını gerçekten tamamlanma gününe göre yap.
-            result.sort(key=lambda o:str((o.get('iade_tarihi') if self._returns_open else None) or o.get('tamamlanma_tarihi') or o.get('tarih','')), reverse=reverse)
+            result.sort(key=self._date_key,reverse=reverse)
         else:
             result.sort(key=lambda o:str(o.get('tarih','')), reverse=reverse)
         self._archive_count = len(result) if self.status == 'tamamlandi' else 0
@@ -508,7 +520,7 @@ class SiparisView(QWidget):
         for sid in list(self._row_cache):
             # Arşiv sayfaları arasında widget biriktirme: yalnızca gerçekten
             # görünen kartlar önbellekte tutulur. Verilerde değişiklik yok.
-            if sid not in existing_ids or (self.status == 'tamamlandi' and sid not in rendered_ids):
+            if sid not in existing_ids or sid not in rendered_ids:
                 old = self._row_cache.pop(sid)
                 old.hide();old.deleteLater()
                 self._row_signatures.pop(sid, None)
@@ -556,6 +568,7 @@ class SiparisView(QWidget):
         )
         completed = self.status == 'tamamlandi'
         self.archive_header.setVisible(completed)
+        self.date_mode.setVisible(completed)
         self.shipping_filter_bar.setVisible(completed and self.admin_mode)
         if completed:
             recent, archived = self._completed_partitions()
