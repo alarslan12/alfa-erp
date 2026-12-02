@@ -37,14 +37,21 @@ def print_filter_combo(db, parent, key):
     from pathlib import Path
     from PySide6.QtCore import QSettings
     from temali_combo import AlfaTemaliCombo
-    settings = QSettings(str(Path(db.sepet_dosyasi).parent/'erp_view_preferences.ini'), QSettings.Format.IniFormat)
-    combo = AlfaTemaliCombo(parent)
-    combo.setObjectName('OrderFilter')
-    for label, value in PRINT_LABELS:
-        combo.addItem(label,value)
-    combo.setCurrentIndex(max(0,combo.findData(settings.value(key,'all'))))
-    def remember(_):
-        settings.setValue(key,combo.currentData())
-        settings.sync()
-    combo.currentIndexChanged.connect(remember)
-    return combo
+
+    class PrintFilterCombo(AlfaTemaliCombo):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self._settings=QSettings(str(Path(db.sepet_dosyasi).parent/'erp_view_preferences.ini'),
+                                     QSettings.Format.IniFormat,self)
+            self._settings_key=key
+            self.setObjectName('OrderFilter')
+            for label,value in PRINT_LABELS:
+                self.addItem(label,value)
+            self.setCurrentIndex(max(0,self.findData(self._settings.value(key,'all'))))
+            self.currentIndexChanged.connect(self._remember)
+
+        def _remember(self, _):
+            self._settings.setValue(self._settings_key,self.currentData())
+            self._settings.sync()
+
+    return PrintFilterCombo(parent)
