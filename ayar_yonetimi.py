@@ -569,8 +569,10 @@ def theme_styles(name):
         QLabel#TrackBookName {color:#30465d;}
         QLabel#TrackBookInfo {color:#6e7984;}
         QLabel#TrackCode {background:#efe5d5; color:#976b36; border:1px solid #d1b998;}
-        QLabel#TrackVariantTitleSB {color:#71579a;}
-        QLabel#TrackVariantTitleRNK {color:#a5663c;}
+        QLabel#TrackVariantTitleSB {color:#242930;}
+        QFrame#TrackVariantSB,QFrame#PoolVariantSB {background:#e4e7eb;border:1px solid #8e98a2;}
+        QLabel#TrackVariantTitleRNK {color:#8a4c20;}
+        QFrame#TrackVariantRNK,QFrame#PoolVariantRNK {background:#f8e7d3;border:1px solid #c39361;}
         QLabel#TrackVariantAmount, QLabel#TrackStepLabel {color:#425a72;}
         QLabel#TrackStepCount {background:#fffaf2; color:#29445d; border:1px solid #c9b69a;}
         QPushButton#TrackStep {background:#e5d8c5; color:#29465e; border:1px solid #c9b397;}
@@ -687,8 +689,8 @@ def theme_styles(name):
         QLabel#PoolBookName {color:#243a51;}
         QLabel#PoolBookInfo {color:#53677b;}
         QLabel#PoolQuantityPill {color:#704e1c;background:#f4e4c5;border:1px solid #d0ae74;}
-        QFrame#PoolVariantSB {background:#eee7f5;border:1px solid #b8abd1;}
-        QFrame#PoolVariantRNK {background:#f8e9dd;border:1px solid #d0af94;}
+        QFrame#PoolVariantSB {background:#e4e7eb;border:1px solid #8e98a2;}
+        QFrame#PoolVariantRNK {background:#f8e7d3;border:1px solid #c39361;}
         QLabel#PoolVariantTitle {color:#2b4058;}
         QLabel#PoolVariantCount {color:#334961;}
         QLabel#PoolMiniLabel {color:#4e647b;}
