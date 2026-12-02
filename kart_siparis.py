@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QVBoxLayout, QLabel, QWidget, QProgressBar,
     QCheckBox, QApplication, QToolButton, QMenu, QGridLayout, QSizePolicy
 )
-from widgets import text, cover_label, button, fallback_cover_pixmap
+from widgets import text, cover_label, button, fallback_cover_pixmap, cached_cover_pixmap
 from siparis_uyari import pending_notice, initial_note_notice
 from ayar_yonetimi import colorblind_enabled
 from siparis_arsivi import shipping_fee_entered, is_returned
@@ -22,13 +22,8 @@ def readable_date(value):
         return str(value or '')[:16]
 
 
-@lru_cache(maxsize=950)
 def _scaled_cover(path, stamp, w, h):
-    pix = QPixmap(path)
-    if pix.isNull():
-        return QPixmap()
-    return pix.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio,
-                      Qt.TransformationMode.SmoothTransformation)
+    return cached_cover_pixmap(path,stamp,w,h)
 
 
 def fully_boxed(group, active=True):
@@ -244,8 +239,8 @@ class OrderMiniCover(ProgressCover):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         colors = {
-            'sb': (QColor(68, 52, 118, 240), QColor('#f1e9ff')),
-            'rnk': (QColor(153, 80, 53, 240), QColor('#fff2e9')),
+            'sb': (QColor(30, 34, 41, 245), QColor('#ffffff')),
+            'rnk': (QColor(153, 80, 53, 245), QColor('#fff2e9')),
         }
         font = QFont('Segoe UI')
         font.setWeight(QFont.Weight.Bold)
