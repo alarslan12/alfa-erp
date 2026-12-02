@@ -2,8 +2,11 @@
 def print_matches(item, kind='all', pending=None):
     if kind != 'all' and str(item.get('tur','SB')).upper() != kind:
         return False
-    amount = int(item.get('adet',0) or 0)
-    return amount > 0 and (pending is None or int(item.get(pending,0) or 0) < amount)
+    try:
+        amount = int(item.get('adet',0) or 0)
+        return amount > 0 and (pending is None or int(item.get(pending,0) or 0) < amount)
+    except (TypeError,ValueError):
+        return False
 
 
 def filtered_group(group, kind='all'):
@@ -40,5 +43,8 @@ def print_filter_combo(db, parent, key):
     for label, value in PRINT_LABELS:
         combo.addItem(label,value)
     combo.setCurrentIndex(max(0,combo.findData(settings.value(key,'all'))))
-    combo.currentIndexChanged.connect(lambda _:settings.setValue(key,combo.currentData()))
+    def remember(_):
+        settings.setValue(key,combo.currentData())
+        settings.sync()
+    combo.currentIndexChanged.connect(remember)
     return combo
