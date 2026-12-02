@@ -228,6 +228,11 @@ class SiparisEditor(QDialog):
     def _print_filter_changed(self,*_):
         self._print_kind = self.print_filter.currentData() or 'all'
         if self.track_scroll is not None:
+            for check in self.code_checks.values():
+                check.blockSignals(True)
+                check.setChecked(False)
+                check.blockSignals(False)
+            for code in self.code_checks:self._set_track_selected(code,False)
             self.refresh_progress_labels()
         else:
             self.build_ui()
@@ -463,6 +468,8 @@ class SiparisEditor(QDialog):
         self.only_unboxed.setChecked(self._pending_mode=='koli')
         self.only_unprepared.blockSignals(False)
         self.only_unboxed.blockSignals(False)
+        self.only_unprepared.setText(('●' if self._pending_mode=='hazir' else '◯')+'  Hazırlanmayanlar')
+        self.only_unboxed.setText(('●' if self._pending_mode=='koli' else '◯')+'  Kolilenmeyenler')
 
         segments=[]
         for title,positive,negative,operation,role in (
@@ -644,6 +651,7 @@ class SiparisEditor(QDialog):
 
     def _update_card_styles(self):
         for code, card in self.track_cards_by_code.items():
+            if card.property('trackRecent') == (code == self._recent_code):continue
             card.setProperty('trackRecent', code == self._recent_code)
             card.style().unpolish(card)
             card.style().polish(card)
@@ -935,7 +943,14 @@ class SiparisEditor(QDialog):
     def select_everything(self, state):
         # Only visible books are selected. Filtered-out books are not changed.
         for code in self._visible_track_codes():
-            self.code_checks[code].setChecked(bool(state))
+            check=self.code_checks[code]
+            check.blockSignals(True)
+            check.setChecked(bool(state))
+            check.blockSignals(False)
+            card=self.track_cards_by_code[code]
+            if card.property('trackSelected')!=bool(state):
+                card.setProperty('trackSelected',bool(state))
+                card.style().unpolish(card);card.style().polish(card);card.update()
         self._sync_select_all()
 
     def bulk(self, target):
