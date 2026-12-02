@@ -416,5 +416,108 @@ class WindowsGuiTests(unittest.TestCase):
                 app.processEvents()
 
 
+    def test_print_filters_scope_mixed_variant_progress_and_remember(self):
+        os.environ['QT_QPA_PLATFORM']='offscreen'
+        from pathlib import Path
+        from PySide6.QtWidgets import QApplication
+        from database import ERPDatabase
+        from widgets import Covers
+        from editor_siparis import SiparisEditor
+        from ekran_kitap_havuzu import SiparisKitapHavuzu
+        root=Path(__file__).resolve().parents[1]
+        app=QApplication.instance() or QApplication(['alfa-variant-ci'])
+        with tempfile.TemporaryDirectory(prefix='alfa_variant_') as data:
+            db=ERPDatabase(root/'KİTAPS.xlsx',data_dir=data)
+            code=next(c for c,b in db.katalog.items() if b.get('renkli_opsiyon'))
+            order=db.yeni_siparis_olustur(
+                {'kod':'CI-MIX','platform':'Manuel','ciro':50,'siparis_turu':''},
+                [{'kod':code,'tur':k,'adet':2,'hazir':0,'koli':0} for k in ('SB','RNK')])
+            db.siparis_durumunu_degistir(order,'aktif')
+            covers=Covers(db,root)
+            editor=SiparisEditor(db,covers,order['id'],lambda:None,mode='track')
+            pool=None
+            again=None
+            try:
+                editor.show()
+                app.processEvents()
+                editor.print_filter.setCurrentIndex(editor.print_filter.findData('RNK'))
+                editor.only_unprepared.setChecked(True)
+                editor.select_everything(True)
+                self.assertEqual(editor._selected_variants(),{(code,'RNK')})
+                self.assertTrue(editor.track_variant_widgets[(code,'SB')]['frame'].isHidden())
+                self.assertFalse(editor.track_variant_widgets[(code,'RNK')]['frame'].isHidden())
+                editor.bulk('hazir')
+                items={i['tur']:i for i in order['kitaplar']}
+                self.assertEqual(items['RNK']['hazir'],2)
+                self.assertEqual(items['SB']['hazir'],0)
+                self.assertEqual(editor._visible_track_codes(),())
+                editor.only_unboxed.setChecked(True)
+                self.assertEqual(editor._visible_track_codes(),(code,))
+                editor.select_everything(True)
+                editor.bulk('koli')
+                self.assertEqual(items['RNK']['koli'],2)
+                self.assertEqual(items['SB']['koli'],0)
+                again=SiparisEditor(db,covers,order['id'],lambda:None,mode='track')
+                self.assertEqual(again.print_filter.currentData(),'RNK')
+                editor.only_unboxed.setChecked(False)
+                editor.print_filter.setCurrentIndex(editor.print_filter.findData('all'))
+                self.assertFalse(editor.track_variant_widgets[(code,'SB')]['frame'].isHidden())
+                self.assertFalse(editor.track_variant_widgets[(code,'RNK')]['frame'].isHidden())
+                pool=SiparisKitapHavuzu(db,covers,lambda _:None)
+                self.assertEqual(pool.rows_data[0]['sb'],2)
+                self.assertEqual(pool.rows_data[0]['rnk'],2)
+                pool.print_filter.setCurrentIndex(pool.print_filter.findData('RNK'))
+                self.assertEqual(pool.rows_data[0]['sb'],0)
+                self.assertEqual(pool.rows_data[0]['rnk'],2)
+                self.assertEqual(set(pool._card_states[code]['variants']),{'rnk'})
+                card=pool._card_states[code]['card']
+                pool.refresh()
+                self.assertIs(pool._card_states[code]['card'],card)
+                pool.print_filter.setCurrentIndex(pool.print_filter.findData('all'))
+                self.assertEqual(set(pool._card_states[code]['variants']),{'sb','rnk'})
+            finally:
+                if pool:pool.close()
+                if again:again.close()
+                editor.close()
+                app.processEvents()
+
+    def test_completed_date_filter_uses_selected_date_field(self):
+        os.environ['QT_QPA_PLATFORM']='offscreen'
+        from pathlib import Path
+        from datetime import date, timedelta
+        from PySide6.QtWidgets import QApplication
+        from database import ERPDatabase
+        from widgets import Covers
+        from ekran_siparis import SiparisView
+        root=Path(__file__).resolve().parents[1]
+        app=QApplication.instance() or QApplication(['alfa-dates-ci'])
+        with tempfile.TemporaryDirectory(prefix='alfa_dates_') as data:
+            db=ERPDatabase(root/'KİTAPS.xlsx',data_dir=data)
+            code=next(iter(db.katalog))
+            order=db.yeni_siparis_olustur(
+                {'kod':'CI-DATE','platform':'Manuel','ciro':50,'siparis_turu':''},
+                [{'kod':code,'tur':'SB','adet':1,'hazir':0,'koli':0}])
+            created=(date.today()-timedelta(days=5)).isoformat()
+            completed=date.today().isoformat()
+            order.update(durum='tamamlandi',tarih=created+'T08:00:00',
+                         tamamlanma_tarihi=completed+'T11:00:00')
+            view=SiparisView(db,Covers(db,root),admin_mode=True)
+            try:
+                view.change_status('tamamlandi')
+                view.date_mode.setCurrentIndex(view.date_mode.findData('completed'))
+                self.assertIn(completed,view.dates())
+                view.set_range(completed,completed)
+                self.assertEqual([o['id'] for o in view.filtered()],[order['id']])
+                view.date_mode.setCurrentIndex(view.date_mode.findData('created'))
+                self.assertIn(created,view.dates())
+                view.set_range(completed,completed)
+                self.assertEqual(view.filtered(),[])
+                view.set_range(created,created)
+                self.assertEqual([o['id'] for o in view.filtered()],[order['id']])
+            finally:
+                view.close()
+                app.processEvents()
+
+
 if __name__=='__main__':
     unittest.main()
