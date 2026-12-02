@@ -420,6 +420,7 @@ class WindowsGuiTests(unittest.TestCase):
         os.environ['QT_QPA_PLATFORM']='offscreen'
         from pathlib import Path
         from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import QCoreApplication, QEvent
         from database import ERPDatabase
         from widgets import Covers
         from editor_siparis import SiparisEditor
@@ -476,9 +477,11 @@ class WindowsGuiTests(unittest.TestCase):
                 pool.print_filter.setCurrentIndex(pool.print_filter.findData('all'))
                 self.assertEqual(set(pool._card_states[code]['variants']),{'sb','rnk'})
             finally:
-                if pool:pool.close()
-                if again:again.close()
-                editor.close()
+                for window in (pool,again,editor):
+                    if window is None:continue
+                    window.close()
+                    window.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
                 app.processEvents()
 
     def test_completed_date_filter_uses_selected_date_field(self):
@@ -486,6 +489,7 @@ class WindowsGuiTests(unittest.TestCase):
         from pathlib import Path
         from datetime import date, timedelta
         from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import QCoreApplication, QEvent
         from database import ERPDatabase
         from widgets import Covers
         from ekran_siparis import SiparisView
@@ -516,6 +520,8 @@ class WindowsGuiTests(unittest.TestCase):
                 self.assertEqual([o['id'] for o in view.filtered()],[order['id']])
             finally:
                 view.close()
+                view.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
                 app.processEvents()
 
 
