@@ -413,18 +413,17 @@ class SiparisView(QWidget):
         if reset_date:self._completed_page=0
         selected_date = None if reset_date else self.day.currentData()
         available=self.dates()
+        self.day.blockSignals(True)
         if getattr(self,'_date_options',None)!=available:
             self._date_options=available
-            self.day.blockSignals(True)
             self.day.clear()
             self.day.addItem('Tarih seç', None)
-        for value in available if self.day.count()==1 else []:
-            try:
-                label = datetime.fromisoformat(value).strftime('%d.%m.%Y')
-            except ValueError:
-                label = value
-            self.day.addItem(label, value)
-        self.day.blockSignals(True)
+            for value in available:
+                try:
+                    label=datetime.fromisoformat(value).strftime('%d.%m.%Y')
+                except ValueError:
+                    label=value
+                self.day.addItem(label,value)
         self.day.setCurrentIndex(max(0, self.day.findData(selected_date)))
         self.day.blockSignals(False)
         self.refresh_rows()
