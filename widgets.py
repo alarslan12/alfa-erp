@@ -127,8 +127,10 @@ def fallback_cover_pixmap(book, w, h):
 
 
 @lru_cache(maxsize=384)
-def cached_cover_pixmap(path, stamp, w, h):
-    """Bound memory and decode at thumbnail size when the image plugin supports it."""
+def _cached_cover_image(path, stamp, w, h):
+    """Cache CPU-backed QImages, never application-owned QPixmaps.
+    QImages may safely outlive QApplication during Windows shutdown.
+    """
     reader=QImageReader(path)
     size=reader.size()
     if size.isValid() and size.width()>0 and size.height()>0:
@@ -136,10 +138,15 @@ def cached_cover_pixmap(path, stamp, w, h):
         reader.setScaledSize(size)
     image=reader.read()
     if image.isNull():
-        return QPixmap()
-    pix=QPixmap.fromImage(image)
-    return pix.scaled(max(1,w),max(1,h),Qt.AspectRatioMode.KeepAspectRatio,
-                      Qt.TransformationMode.SmoothTransformation)
+        return image
+    return image.scaled(max(1,w),max(1,h),Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
+
+
+def cached_cover_pixmap(path, stamp, w, h):
+    image=_cached_cover_image(path,stamp,w,h)
+    # The widget owns the converted GUI resource. No module-global pixmaps.
+    return QPixmap.fromImage(image) if not image.isNull() else QPixmap()
 
 
 class ThemedCoverLabel(QLabel):
