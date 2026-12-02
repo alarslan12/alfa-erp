@@ -283,7 +283,7 @@ class AlfaMain(QMainWindow):
         self._cloud_catalog_dirty=False
         self._cloud_refresh_timer=QTimer(self)
         self._cloud_refresh_timer.setSingleShot(True)
-        self._cloud_refresh_timer.setInterval(180)
+        self._cloud_refresh_timer.setInterval(300)
         self._cloud_refresh_timer.timeout.connect(self._apply_cloud_changes)
         self.live.changed.connect(self._cloud_orders_changed)
         self.live.status.connect(self._cloud_status)

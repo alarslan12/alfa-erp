@@ -11,6 +11,7 @@ from widgets import button, text, cover_label, scrollable, clear_layout
 from utils import metin_eslesiyor_mu
 from temali_combo import AlfaTemaliCombo
 from kart_siparis import ProgressCover, pool_cover_group, set_boxed_card_style
+from siparis_baski_filtresi import print_filter_combo, print_matches
 
 
 class SiparisKitapHavuzu(QDialog):
@@ -81,6 +82,9 @@ class SiparisKitapHavuzu(QDialog):
             self.progress_filter.addItem(label,key)
         self.progress_filter.setFixedSize(165,36)
         filters.addWidget(self.progress_filter)
+        self.print_filter=print_filter_combo(db,self,'overview_print_kind')
+        self.print_filter.setMinimumWidth(145)
+        filters.addWidget(self.print_filter)
         self.sort = AlfaTemaliCombo();self.sort.setObjectName('OrderFilter')
         for name,key in (('Kalan baskı ↓','remaining'),('Toplam adet ↓','total'),
                          ('Kitap adı A–Z','name'),('Kod ↑','code')):
@@ -112,6 +116,7 @@ class SiparisKitapHavuzu(QDialog):
         self.search.textChanged.connect(lambda *_:self.timer.start())
         self.group.currentIndexChanged.connect(self.apply_filters)
         self.progress_filter.currentIndexChanged.connect(self.apply_filters)
+        self.print_filter.currentIndexChanged.connect(self._print_changed)
         self.sort.currentIndexChanged.connect(self.apply_filters)
         self.refresh()
 
@@ -145,13 +150,18 @@ class SiparisKitapHavuzu(QDialog):
         if self._column_count() != self._layout_columns:
             self.render()
 
+    def _print_changed(self,*_):
+        self.refresh(reset=True)
+
     def _aggregate(self):
         all_items = {}
+        print_kind=self.print_filter.currentData() or 'all'
         for order in self.db.siparisler:
             status = self.db.siparis_durumu(order)
             if status != 'aktif':
                 continue
             for item in order.get('kitaplar',[]):
+                if not print_matches(item,print_kind):continue
                 code = str(item.get('kod','')).strip()
                 if not code:
                     continue
@@ -193,8 +203,10 @@ class SiparisKitapHavuzu(QDialog):
                 }
         return list(all_items.values())
 
-    def refresh(self,*_):
-        self.rows_data = self._aggregate()
+    def refresh(self,*_,reset=False):
+        updated=self._aggregate()
+        if not reset and updated==self.rows_data and hasattr(self,'filtered_data'):return
+        self.rows_data = updated
         old_group = self.group.currentData()
         self.group.blockSignals(True)
         self.group.clear()
@@ -203,7 +215,7 @@ class SiparisKitapHavuzu(QDialog):
             self.group.addItem(name,name)
         self.group.setCurrentIndex(max(0,self.group.findData(old_group)))
         self.group.blockSignals(False)
-        self.apply_filters()
+        self.apply_filters(preserve=not reset)
 
     def _matches(self,row):
         query = self.search.text().strip()
@@ -221,7 +233,8 @@ class SiparisKitapHavuzu(QDialog):
         if kind=='boxed' and boxed<total:return False
         return True
 
-    def apply_filters(self,*_):
+    def apply_filters(self,*_,preserve=False):
+        previous=self.area.verticalScrollBar().value()
         data = [r for r in self.rows_data if self._matches(r)]
         key = self.sort.currentData()
         if key == 'name':
@@ -233,12 +246,18 @@ class SiparisKitapHavuzu(QDialog):
         else:
             data.sort(key=lambda r:r['sb']+r['rnk']-r['sb_ready']-r['rnk_ready'],reverse=True)
         self.filtered_data = data
-        self.visible_limit = 48
+        if not preserve:self.visible_limit = 48
         self.render()
-        self.area.verticalScrollBar().setValue(0)
+        self.area.verticalScrollBar().setValue(previous if preserve else 0)
 
     def render(self):
-        clear_layout(self.container_layout)
+        old_states=self._card_states
+        while self.container_layout.count():
+            item=self.container_layout.takeAt(0)
+            widget=item.widget()
+            if widget:
+                widget.hide()
+                if widget.objectName()!='PoolBookRow':widget.deleteLater()
         self._card_states = {}
         display = self.filtered_data[:self.visible_limit]
         total = sum(r['sb']+r['rnk'] for r in self.filtered_data)
@@ -257,7 +276,17 @@ class SiparisKitapHavuzu(QDialog):
         self._layout_columns = columns
         self._card_count = len(display)
         for i,row in enumerate(display):
-            self.container_layout.addWidget(self.make_row(row), i//columns, i%columns)
+            code=str(row['kod'])
+            old=old_states.pop(code,None)
+            if old is not None and old.get('snapshot')==row:
+                self._card_states[code]=old
+                card=old['card']
+            else:
+                if old:old['card'].deleteLater()
+                card=self.make_row(row)
+            self.container_layout.addWidget(card,i//columns,i%columns)
+            card.show()
+        for state in old_states.values():state['card'].deleteLater()
         if not display:
             self.container_layout.addWidget(text('Aktif siparişlerde bu filtreye uygun kitap yok.','Muted'),0,0)
         for col in range(4):
@@ -363,10 +392,12 @@ class SiparisKitapHavuzu(QDialog):
             card.style().unpolish(card)
             card.style().polish(card)
             card.update()
-        total=sum(r['sb']+r['rnk'] for r in self.rows_data)
-        ready=sum(r['sb_ready']+r['rnk_ready'] for r in self.rows_data)
-        boxed=sum(r['sb_boxed']+r['rnk_boxed'] for r in self.rows_data)
-        self.metrics.setText(f'{len(self.rows_data)} çeşit · {total} kitap · {total-ready} baskı bekliyor · {boxed} kolilendi')
+        # Re-evaluate progress membership and ordering without losing scroll.
+        self.apply_filters(preserve=True)
+        total=sum(r['sb']+r['rnk'] for r in self.filtered_data)
+        ready=sum(r['sb_ready']+r['rnk_ready'] for r in self.filtered_data)
+        boxed=sum(r['sb_boxed']+r['rnk_boxed'] for r in self.filtered_data)
+        self.metrics.setText(f'{len(self.filtered_data)} çeşit · {total} kitap · {total-ready} baskı bekliyor · {boxed} kolilendi')
         self.result_note.setText(f'#{code} güncellendi. Aktif siparişlerin yeni Hazır/Koli durumu kaydedildi.')
 
     @staticmethod
@@ -379,7 +410,7 @@ class SiparisKitapHavuzu(QDialog):
         """Üst solda kapak/bilgi, sağda SB/RNK; altta sipariş bağlantıları ve PDF."""
         frame = QFrame()
         frame.setObjectName('PoolBookRow')
-        state = {'card':frame,'variants':{}}
+        state = {'card':frame,'variants':{},'snapshot':row}
         self._card_states[str(row['kod'])] = state
         frame.setProperty('poolRecent', str(row['kod']) == self._recent_code)
         progress=pool_cover_group(row)
@@ -423,8 +454,8 @@ class SiparisKitapHavuzu(QDialog):
         quantity.setToolTip('Yalnızca aktif siparişlerdeki toplam kitap ve bekleyen baskı adedi.')
         state['quantity'] = quantity
         right.addWidget(quantity)
-        for key, label, role in (('sb','SB · Siyah Beyaz','PoolVariantSB'),
-                                 ('rnk','RNK · Renkli','PoolVariantRNK')):
+        for key, label, role in (('sb','⚫ SİYAH-BEYAZ','PoolVariantSB'),
+                                 ('rnk','🎨 RENKLİ','PoolVariantRNK')):
             amount = row[key]
             if not amount:
                 continue
@@ -433,7 +464,7 @@ class SiparisKitapHavuzu(QDialog):
             v.setContentsMargins(8, 7, 8, 7)
             v.setSpacing(6)
             heading = QHBoxLayout()
-            heading.addWidget(text(label,'PoolVariantTitle'))
+            heading.addWidget(text(label,'TrackVariantTitleSB' if key=='sb' else 'TrackVariantTitleRNK',wrap=True),1)
             heading.addStretch()
             amount_label=text(str(amount) + ' adet', 'PoolVariantCount')
             heading.addWidget(amount_label)

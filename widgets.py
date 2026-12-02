@@ -1,8 +1,9 @@
 """Tekrarlanan masaüstü bileşenleri, kapak eşleme ve düzen yardımcıları."""
 from pathlib import Path
+from functools import lru_cache
 import shutil, re, unicodedata
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QImageReader
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QInputDialog, QGridLayout, QSizePolicy, QLayout
 from tema import MUTED, AMBER
 
@@ -18,6 +19,7 @@ class Covers:
         self.user.mkdir(exist_ok=True,parents=True)
         self.refresh()
     def refresh(self):
+        self._path_cache={}
         self.manual_index={}
         self.auto_index={}
         manual_dirs=(self.root/'assets'/'kapaklar',self.root/'kapaklar',self.user)
@@ -37,6 +39,12 @@ class Covers:
     def path(self,book):
         code=str(book['kod'])
         title=normal(book['isim'])
+        cache_key=(code,title)
+        if cache_key not in self._path_cache:
+            self._path_cache[cache_key]=self._find_path(code,title)
+        return self._path_cache[cache_key]
+
+    def _find_path(self,code,title):
         # Manual overrides have priority EVEN if named after the book
         # rather than its numeric code. Auto renders are a fallback only.
         for index in (self.manual_index,self.auto_index):
@@ -118,6 +126,29 @@ def fallback_cover_pixmap(book, w, h):
     return pix
 
 
+@lru_cache(maxsize=384)
+def _cached_cover_image(path, stamp, w, h):
+    """Cache CPU-backed QImages, never application-owned QPixmaps.
+    QImages may safely outlive QApplication during Windows shutdown.
+    """
+    reader=QImageReader(path)
+    size=reader.size()
+    if size.isValid() and size.width()>0 and size.height()>0:
+        size.scale(max(1,w),max(1,h),Qt.AspectRatioMode.KeepAspectRatio)
+        reader.setScaledSize(size)
+    image=reader.read()
+    if image.isNull():
+        return image
+    return image.scaled(max(1,w),max(1,h),Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
+
+
+def cached_cover_pixmap(path, stamp, w, h):
+    image=_cached_cover_image(path,stamp,w,h)
+    # The widget owns the converted GUI resource. No module-global pixmaps.
+    return QPixmap.fromImage(image) if not image.isNull() else QPixmap()
+
+
 class ThemedCoverLabel(QLabel):
     """Katalog/arayüz kapak placeholder'ını tema değiştiğinde günceller."""
     def __init__(self, book, covers, w, h):
@@ -144,12 +175,13 @@ class ThemedCoverLabel(QLabel):
             return
         file = self.covers_ref.path(self.book) if self.book and self.covers_ref else None
         if file:
-            image = QPixmap(str(file))
+            try:
+                image = cached_cover_pixmap(str(file),Path(file).stat().st_mtime_ns,self.cover_w-2,self.cover_h-2)
+            except OSError:
+                image=QPixmap()
             if not image.isNull():
                 self._is_placeholder = False
-                self.setPixmap(image.scaled(self.cover_w - 2, self.cover_h - 2,
-                                           Qt.AspectRatioMode.KeepAspectRatio,
-                                           Qt.TransformationMode.SmoothTransformation))
+                self.setPixmap(image)
                 return
         self.setPixmap(fallback_cover_pixmap(self.book, self.cover_w, self.cover_h))
 

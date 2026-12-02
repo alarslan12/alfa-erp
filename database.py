@@ -1159,7 +1159,7 @@ class ERPDatabase:
             item["hazir"], item["koli"] = onceki
             raise
 
-    def siparis_toplu_ilerlet(self, siparis, kitap_kodlari, hedef):
+    def siparis_toplu_ilerlet(self, siparis, kitap_kodlari, hedef, *, variants=None):
         """Seçili kitap kodlarının SB/RNK varyantlarını tek kayıtla ilerletir.
 
         Kolilemede daha önce hazırlanmış olmayan kopya otomatik hazırlanmaz;
@@ -1177,7 +1177,8 @@ class ERPDatabase:
         if not kodlar:
             raise ValueError('En az bir kitap seçilmelidir.')
         hedefler = [x for x in siparis.get('kitaplar', [])
-                    if str(x.get('kod')) in kodlar]
+                    if str(x.get('kod')) in kodlar and (variants is None or
+                    (str(x.get('kod')), str(x.get('tur','SB')).upper()) in variants)]
         if not hedefler:
             raise ValueError('Seçilen kitaplar siparişte bulunamadı.')
         if hedef == 'koli' and any(int(x.get('hazir', 0)) != int(x.get('adet', 0))

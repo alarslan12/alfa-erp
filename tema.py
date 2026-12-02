@@ -1855,3 +1855,16 @@ QFrame#EditPortraitCard QPushButton#OrderEditQtyStep:hover {background:#628db1;}
 QFrame#EditPortraitCard QPushButton#OrderEditQtyStep:disabled {background:#333d4a;color:#9da9b8;}
 QPushButton#EditPortraitRemove {color:#ffdce1;background:#542e3a;border:1px solid #915264;border-radius:4px;padding:0;margin:0;min-height:0;max-height:24px;font-size:11px;}
 """
+
+# Larger, distinguishable labels for the ERP print-tracking panels only.
+QSS += """
+QFrame#TrackVariantSB, QFrame#PoolVariantSB {background:#292d34;border:1px solid #84909d;border-radius:7px;}
+QFrame#TrackVariantRNK, QFrame#PoolVariantRNK {background:#443025;border:1px solid #cf9257;border-radius:7px;}
+QLabel#TrackVariantTitleSB {color:#f2f4f7;font-size:13px;font-weight:850;}
+QLabel#TrackVariantTitleRNK {color:#ffe1a9;font-size:13px;font-weight:850;}
+QLabel#TrackBookName, QLabel#PoolBookName {font-size:14px;font-weight:850;}
+QLabel#TrackBookInfo, QLabel#PoolBookInfo, QLabel#TrackVariantAmount, QLabel#PoolVariantCount {font-size:12px;}
+QLabel#TrackStepLabel, QLabel#PoolMiniLabel {font-size:12px;font-weight:750;}
+QLabel#TrackStepCount, QLabel#PoolMiniValue {font-size:13px;font-weight:850;padding:1px 3px;}
+QPushButton#TrackStep, QPushButton#PoolMiniStep {padding:0;min-height:0;min-width:0;font-size:14px;font-weight:850;}
+"""

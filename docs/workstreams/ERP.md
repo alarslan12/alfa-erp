@@ -2,13 +2,22 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.4.0 (30.11.2026). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.4.1 (03.12.2026 kontrolü). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Katalog tipi düzenleme kartları ve yeniden ZIP derleme
+## Son iş: Baskı türü filtreleri, tarih modu ve ERP arayüz yükü
+- PR #56 ilk Windows çalışması 46980420344: 203 unittest başarılı (OK), ancak Python çıkış kodu sıfır olmadığı için iş başarısız. Kesin native kapanış nedeni logda yok. GUI kaynağı ömrü riskini azaltmak için thumbnail cache QPixmap yerine CPU QImage saklar, QSettings filtre bileşenine parent edilir ve sinyal closure döngüsü kaldırılır. Yeni GUI fixture'ları DeferredDelete ile kapatılır. Hiçbir test atlanmadı; yeni CI beklenir.
+- Dal: `integration/erp-print-type-filters-20261203`; başlangıç üretim SHA 7ffd577c78a9fa2e37e19c3676eb6630e8667c81, açık diğer PR yok. Suite sürümüne dokunulmadı. İlk PR #55 kapsam kontrolü database.py ortak dosyasını integration olarak sınıflandırdı; aynı değişiklikler entegrasyon dalına taşındı. Kapsam kontrolü ve test kuralları değiştirilmedi. Hedef merkezi v2.5.0.
+- `editor_siparis.py`, `ekran_kitap_havuzu.py`, `siparis_baski_filtresi.py`: Tümü / ⚫ SİYAH-BEYAZ / 🎨 RENKLİ. Genel bakışta adet, ilerleme ve sipariş bağlantıları seçilen varyanttan; detayda kartlar ve varyant panelleri aynı filtreye göre gizlenir. Hazırlanmayan/kolilenmeyen filtreleriyle kesişim; bu iki ilerleme filtresi eskisi gibi birbirine alternatif. Seçim görünüm başına yerel INI dosyasında hatırlanır. `database.py`: toplu işlemler yalnız görünür seçili varyantlar; önceki API çağrıları değişmez. Filtreyle seçili kitap derlemesinde tür korunur; tüm sipariş derleme tüm PDF'leri alır.
+- `ekran_siparis.py`: tamamlanan siparişlerde kayıt ve tamamlanma tarihi seçimi; tarih listesi ve takvim aynı alanı kullanır. Son üç gün/arşiv ve iade/kargo kapsamı korunur. Bilinmeyen tamamlanma tarihleri için kayıt tarihi modu kullanılabilir.
+- `tema.py`, `ayar_yonetimi.py`, `kart_siparis.py`: daha büyük okunabilir takip etiketleri, nötr SB ve sıcak RNK tonları. Çok küçük liste kapaklarında mevcut kısa SB/RNK rozetleri korunur.
+- Performans: `widgets.py` sınırlı ortak thumbnail cache ve kapak yolunu memoize etme; `ekran_siparis.py` yalnız değişen ilerlemeyi güncelleme, liste sırası aynıysa layout söküp takmama, görünmeyen sipariş kartlarını silme, tarih seçenekleri aynıysa yeniden üretmeme; `ekran_kitap_havuzu.py` değişmeyen kartları tekrar kullanma ve scroll koruma; detayda tek varyant indeksi ve gereksiz seçim/style taramalarını azaltma; `main.py` cloud UI coalescing 300 ms. Senkron veri yazımı, durable outbox, Firebase Rules/Hosting ve Print Surveillance kodu değiştirilmedi. Gerçek spool yükünde profil/Windows fiziksel test yapılmadı, donmaların tamamen giderildiği iddia edilmez.
+- Karma varyant, güvenli toplu hazırlama/kolileme, filtre hatırlama, genel bakış kart reuse ve tamamlanan tarih modu için GUI regresyonları eklendi. CI ve yayın ayrı doğrulanacak.
+
+## Önceki iş: Katalog tipi düzenleme kartları ve yeniden ZIP derleme
 - Dal: `fix/erp-catalog-style-edit-cards-20261130`; hedef merkezi patch v2.4.1.
 - `widgets.py`, `editor_siparis.py`, `ekran_derleme_havuzu.py`: normal ve yerel düzenleyicilerde aynı sabit boyutlu kapak kartı, üstte başlık/sayfa, altta SB/RNK renkli adet şeritleri; sayıyı gizleyen iç içe QSpinBox yerine katalog tipi QLabel üzerinde yazı tipi ve Qt metin yerleşiminden bağımsız 5×7 rakam deseniyle oluşturulan sayı görseli, sabit genişlikli pill, çift tıklamayla sayısal giriş ve +/-; eski RNK satırları korunur, desteklenmeyen yeni RNK gizlenir. Yerel salt okunur ayrıntı şeritleri, katalog ve takip ekranı değişmez. Dış PDF kartları PDF etiketi kullanır. Grid yeniden boyutlanırken değerler korunur.
 - `tema.py`, `ayar_yonetimi.py`: yalnız yeni kart/alan seçicilerinde tema kontrastı ve padding; mevcut katalog görünümü korunur.
