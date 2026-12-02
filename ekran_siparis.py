@@ -34,6 +34,8 @@ class SiparisView(QWidget):
         self.on_open_pool = on_open_pool
         self._row_cache = {}
         self._row_signatures = {}
+        self._row_progress_signatures = {}
+        self._rendered_order_ids = ()
         self._empty_row = None
         self._recent_sid = None
         # Tamamlananlar: yalnızca son 3 günlük kartları otomatik oluştur.
@@ -410,15 +412,19 @@ class SiparisView(QWidget):
     def refresh(self, reset_date=False):
         if reset_date:self._completed_page=0
         selected_date = None if reset_date else self.day.currentData()
-        self.day.blockSignals(True)
-        self.day.clear()
-        self.day.addItem('Tarih seç', None)
-        for value in self.dates():
+        available=self.dates()
+        if getattr(self,'_date_options',None)!=available:
+            self._date_options=available
+            self.day.blockSignals(True)
+            self.day.clear()
+            self.day.addItem('Tarih seç', None)
+        for value in available if self.day.count()==1 else []:
             try:
                 label = datetime.fromisoformat(value).strftime('%d.%m.%Y')
             except ValueError:
                 label = value
             self.day.addItem(label, value)
+        self.day.blockSignals(True)
         self.day.setCurrentIndex(max(0, self.day.findData(selected_date)))
         self.day.blockSignals(False)
         self.refresh_rows()
@@ -506,31 +512,38 @@ class SiparisView(QWidget):
         orders = self.filtered()
         totals = {'adet':0,'sayfa':0}
         revenue = 0
-        # Mevcut widget'ları yerinde tut; sil-yeniden çiz döngüsünü önle.
-        while self.rows_lay.count():
-            item = self.rows_lay.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.hide()
-                if widget is self._empty_row:
-                    widget.deleteLater()
-                    self._empty_row = None
-        existing_ids = {str(o['id']) for o in self.db.siparisler}
-        rendered_ids = {str(o['id']) for o in orders}
+        # Do not detach/reinsert every widget on a progress-only refresh.
+        ordered_ids=tuple(str(o['id']) for o in orders)
+        signatures={str(o['id']):self._signature(o) for o in orders}
+        relayout=(ordered_ids!=self._rendered_order_ids or not orders or
+                  any(sid not in self._row_cache or self._row_signatures.get(sid)!=sig
+                      for sid,sig in signatures.items()))
+        if relayout:
+            while self.rows_lay.count():
+                item=self.rows_lay.takeAt(0)
+                widget=item.widget()
+                if widget:
+                    widget.hide()
+                    if widget is self._empty_row:
+                        widget.deleteLater()
+                        self._empty_row=None
+        rendered_ids=set(ordered_ids)
         for sid in list(self._row_cache):
             # Arşiv sayfaları arasında widget biriktirme: yalnızca gerçekten
             # görünen kartlar önbellekte tutulur. Verilerde değişiklik yok.
-            if sid not in existing_ids or sid not in rendered_ids:
+            if sid not in rendered_ids:
                 old = self._row_cache.pop(sid)
                 old.hide();old.deleteLater()
                 self._row_signatures.pop(sid, None)
+                self._row_progress_signatures.pop(sid,None)
         for order in orders:
             sid = str(order['id'])
             overview = self.db.siparis_ozeti(order)
             totals['adet'] += overview['adet']
             totals['sayfa'] += overview['sayfa']
             if not is_returned(order):revenue += float(order.get('ciro',0) or 0)
-            signature = self._signature(order)
+            signature = signatures[sid]
+            progress=tuple((str(i.get('kod','')),str(i.get('tur','SB')),int(i.get('hazir',0) or 0),int(i.get('koli',0) or 0)) for i in order.get('kitaplar',[]))
             if sid not in self._row_cache or self._row_signatures.get(sid) != signature:
                 old = self._row_cache.pop(sid, None)
                 if old is not None:
@@ -543,13 +556,16 @@ class SiparisView(QWidget):
                 )
                 self._row_signatures[sid] = signature
             else:
-                self._row_cache[sid].refresh_progress(self.db, order)
+                if self._row_progress_signatures.get(sid)!=progress:
+                    self._row_cache[sid].refresh_progress(self.db, order)
                 self._row_cache[sid].set_selected(sid in self.selected)
+            self._row_progress_signatures[sid]=progress
             widget = self._row_cache[sid]
             widget.set_compact_mode(self.rows_scroll.viewport().width()<1080)
             self._update_recent_style(widget, sid)
-            self.rows_lay.addWidget(widget)
-            widget.show()
+            if relayout:
+                self.rows_lay.addWidget(widget)
+                widget.show()
         if not orders:
             if self._returns_open or self._shipping_mode()!='all':
                 empty_note='Bu iade/kargo filtresine uygun sipariş yok.'
@@ -561,7 +577,8 @@ class SiparisView(QWidget):
                 empty_note = 'Bu filtreye uygun sipariş yok. Arama veya tarih seçimini temizleyebilirsiniz.'
             self._empty_row = text(empty_note, 'Muted')
             self.rows_lay.addWidget(self._empty_row)
-        self.rows_lay.addStretch()
+        if relayout:self.rows_lay.addStretch()
+        self._rendered_order_ids=ordered_ids
         self.metrics.setText(
             f"{len(orders)} sipariş    ·    {totals['adet']} kitap    ·    "
             f"{totals['sayfa']:,} sayfa    ·    {revenue:,.2f} TL"
