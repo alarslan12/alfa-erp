@@ -232,7 +232,10 @@ class SiparisEditor(QDialog):
                 check.blockSignals(True)
                 check.setChecked(False)
                 check.blockSignals(False)
-            for code in self.code_checks:self._set_track_selected(code,False)
+            for code,card in self.track_cards_by_code.items():
+                if card.property('trackSelected'):
+                    card.setProperty('trackSelected',False)
+                    card.style().unpolish(card);card.style().polish(card);card.update()
             self.refresh_progress_labels()
         else:
             self.build_ui()
@@ -739,7 +742,7 @@ class SiparisEditor(QDialog):
         if not self.track_scroll or not hasattr(self,'track_cards_grid'):
             return
         width=self.track_scroll.viewport().width()
-        cols=4 if width>=1480 else 3 if width>=1010 else 2 if width>=630 else 1
+        cols=4 if width>=1480 else 3 if width>=1010 else 2 if width>=650 else 1
         visible_codes=self._visible_track_codes()
         matched={(str(i.get('kod')),str(i.get('tur','SB')).upper()) for i in (self.current() or {}).get('kitaplar',[]) if self._variant_matches(i)}
         for key,entry in self.track_variant_widgets.items():
@@ -754,7 +757,12 @@ class SiparisEditor(QDialog):
         # subsequent bulk command or PDF operation.
         hidden=set(self.track_cards_by_code)-set(visible_codes)
         for code in hidden:
-            self.code_checks[code].setChecked(False)
+            check=self.code_checks[code]
+            if check.isChecked():
+                check.blockSignals(True);check.setChecked(False);check.blockSignals(False)
+                card=self.track_cards_by_code[code]
+                card.setProperty('trackSelected',False)
+                card.style().unpolish(card);card.style().polish(card);card.update()
         while self.track_cards_grid.count():
             self.track_cards_grid.takeAt(0)
         for code,card in self.track_cards_by_code.items():
@@ -786,7 +794,6 @@ class SiparisEditor(QDialog):
         header.setSpacing(4)
         heading=text('⚫ SİYAH-BEYAZ' if kind=='SB' else '🎨 RENKLİ', 'TrackVariantTitleSB' if kind=='SB' else 'TrackVariantTitleRNK',wrap=True)
         header.addWidget(heading,1)
-        header.addStretch()
         header.addWidget(text(f'{amount} ad.', 'TrackVariantAmount'))
         layout.addLayout(header)
 
