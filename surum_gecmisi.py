@@ -6,6 +6,13 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.5.0", "Baskı türü filtreleri ve sipariş ekranı performansı", [
+        "Sipariş detayında ve genel bakışta ⚫ SİYAH-BEYAZ / 🎨 RENKLİ belirteçleri ve daha okunabilir etiketler.",
+        "Baskı türü filtreleri yerelde hatırlanır; hazırlanmayan ve kolilenmeyen filtreleriyle birlikte çalışır. Toplu ilerleme işlemleri seçili görünür baskı türleriyle sınırlıdır.",
+        "Tamamlanan siparişlerde kayıt tarihi veya tamamlanma tarihi seçilebilir.",
+        "Sınırlı QImage kapak önbelleği, değişmeyen kartların yeniden kullanımı, gereksiz arayüz yenilemelerinin azaltılması ve bulut güncellemelerinin birleştirilmesi. Qt kaynaklarının kapanış yaşam döngüsü düzeltildi.",
+        "ERP PR #56 kapsam ve Windows regresyon testleri başarılı. Gerçek spooling yükünde stres testi yapılmadı. Firebase Rules/Hosting, kalıcı sipariş kayıtları ve diğer uygulamaların iş mantığı değiştirilmedi.",
+    ]),
     ("2.4.1", "Sipariş kartları, adet sayaçları ve ZIP güvenliği", [
         "Normal sipariş ve Yerel Derlemeler düzenleyicilerinde katalog tarzı yan yana kapak kartları, sabit boyutlu SB/RNK adet sayaçları, artı/eksi ve çift tıklamayla adet girişi. Rakamlar yazı tipi ve tema metin yerleşiminden bağımsız çizilir.",
         "Katalogda renkli baskısı olmayan kitaplarda RNK seçeneği gizlenir; mevcut eski renkli satırlar korunur.",
