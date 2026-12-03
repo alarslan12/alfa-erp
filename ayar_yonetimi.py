@@ -666,7 +666,9 @@ def theme_styles(name):
         QPushButton#AccountingDay[selectedDay="true"][accountState="done"] {border:3px solid #8d671f;}
         QPushButton#AccountingDay[selectedDay="true"][accountState="paid"] {border:3px solid #4678a6;}
         QPushButton#AccountingDay[selectedDay="true"][accountState="active"] {border:3px solid #8c6f46;}
-        QPushButton#AccountingDay[selectedDay="true"][accountState="review"] {border:3px solid #b37f3a;}
+        QPushButton#AccountingDay[accountState="review"],QPushButton#AccountingDay[selectedDay="true"][accountState="review"] {border:3px dashed #946122;}
+        QPushButton#AccountingAdjustmentCard {background:#fff0d8;color:#3e3529;border:2px solid #a77b43;}
+        QPushButton#AccountingAdjustmentCard:hover {background:#f2dfbf;border-color:#785323;}
         QPushButton#DetailAction:pressed, QToolButton#MoreActions:pressed,
         QPushButton#SmallAction:pressed, QPushButton#CalendarArrow:pressed {
             background:#dcc9b2;

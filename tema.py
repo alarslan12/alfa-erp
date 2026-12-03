@@ -1876,3 +1876,9 @@ QPushButton#TrackPrintFilter:checked {background:#315d86;color:#fff;border:2px s
 QPushButton#TrackPrintFilter:focus {border:2px solid #fff;}
 QPushButton#TrackSelectAllToggle {padding:0 3px;min-width:0;font-size:11px;}
 """
+
+QSS += """
+QPushButton#AccountingDay[accountState="review"], QPushButton#AccountingDay[accountState="review"][selectedDay="true"] {border:3px dashed #ffcf70;font-weight:900;}
+QPushButton#AccountingAdjustmentCard {background:#28364b;color:#f4f8ff;border:2px solid #c9a36c;border-radius:8px;padding:8px;text-align:left;font-weight:750;}
+QPushButton#AccountingAdjustmentCard:hover {background:#394b63;border-color:#ffe0a7;}
+"""
