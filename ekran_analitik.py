@@ -798,9 +798,9 @@ class AnalitikView(QWidget):
              "Tamamlanan siparişlerin iade düşülmüş satış tutarı"),
             ("İade ve kargo sonrası ciro",money(m["after_shipping"]),"#65d4fc",
              "İade sonrası cirodan kayıtlı kargo giderleri çıkarılmış"),
-            ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(paid_revenue)+(" +" if unknown else "")),"#bba1ff",
+            ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(paid_revenue)+(" · kısmi" if unknown else "")),"#bba1ff",
              "Son onaylanan tahsilat tutarı; sonraki farklar hariç"),
-            ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(unpaid_revenue)+(" +" if unknown else "")),"#f7c77c",
+            ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(unpaid_revenue)+(" · kısmi" if unknown else "")),"#f7c77c",
              "Yeni ödenmemiş günler ve önceki ödemelerden kalan işaretli fark"),
         ]
         revenue_columns=self._revenue_columns()
