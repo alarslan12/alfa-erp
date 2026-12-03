@@ -556,5 +556,63 @@ class WindowsGuiTests(unittest.TestCase):
                 app.processEvents()
 
 
+    def test_accounting_report_renders_daily_table_with_refund_and_unknown(self):
+        os.environ['QT_QPA_PLATFORM']='offscreen'
+        from pathlib import Path
+        from datetime import date, timedelta
+        from PySide6.QtWidgets import QApplication, QTableWidget, QPushButton
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from database import ERPDatabase
+        from ekran_analitik import AnalitikView
+        from muhasebe_veri import financial_rows, completion_fingerprints
+        app=QApplication.instance() or QApplication(['alfa-accounting-report-ci'])
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(prefix='alfa_accounting_ci_') as data:
+            db=ERPDatabase(root/'KİTAPS.xlsx',data_dir=data)
+            code=next(iter(db.katalog))
+            day=date.today()-timedelta(days=1)
+            day_key=day.isoformat()
+            today=date.today().isoformat()
+            orders=[]
+            for label,amount,key in (('REFUND',565,day_key),('OTHER',36042,day_key),('LEGACY',100,today)):
+                o=db.yeni_siparis_olustur(
+                    {'kod':'CI-'+label,'platform':'Manuel','ciro':amount,'siparis_turu':''},
+                    [{'kod':code,'tur':'SB','adet':1,'hazir':1,'koli':1}])
+                o.update(durum='tamamlandi',tamamlanma_tarihi=key+'T11:00:00')
+                orders.append(o)
+            opened=[]
+            view=AnalitikView(db,opened.append,owner_edition=True)
+            try:
+                view.payments.set_paid([day_key],True,completion_fingerprints(db),financial_rows(db.siparisler))
+                view.payments.set_paid([today],True,{today:'old-unknown-signature'})
+                orders[0]['iade_tarihi']=today+'T12:00:00'
+                view.start=day
+                view.end=date.today()
+                view._refresh_normal_now()
+                view._report_timer.stop()
+                # Call synchronously so exceptions fail unittest rather than
+                # being swallowed by a Qt timer callback or sys.excepthook.
+                view._render_report()
+                tables=[t for t in view.result_content.findChildren(QTableWidget)
+                        if t.columnCount()==7 and t.horizontalHeaderItem(6).text()=='Açık fark']
+                self.assertEqual(len(tables),1)
+                table=tables[0]
+                actual={table.item(i,0).text(): (table.item(i,5).text(),table.item(i,6).text())
+                        for i in range(table.rowCount())}
+                self.assertEqual(actual[day_key][0],'FARK VAR')
+                self.assertIn('-565',actual[day_key][1])
+                self.assertEqual(actual[today],('ÖNCEKİ TUTAR ?','—'))
+                cards=[w for w in view.result_content.findChildren(QPushButton)
+                       if w.objectName()=='AccountingAdjustmentCard' and 'İade edildi' in w.text()]
+                self.assertEqual(len(cards),1)
+                cards[0].click()
+                self.assertEqual(opened,[orders[0]['id']])
+            finally:
+                view.close()
+                view.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
+                app.processEvents()
+
+
 if __name__=='__main__':
     unittest.main()
