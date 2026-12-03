@@ -99,3 +99,47 @@ class CloudPaymentTests(unittest.TestCase):
             with self.assertRaises(DeviceError):
                 _payment(client,[DAY],True,{DAY:'new'},current,old)
         self.assertEqual(client.writes,0)
+
+
+class LegacyRecoveryTests(unittest.TestCase):
+    def test_verified_return_and_shipping_history_reconstructs_original(self):
+        from muhasebe_veri import recover_legacy_snapshot, completion_fingerprints
+        initial=[order('a',565,bulut_id='a',kitaplar=[]),
+                 order('b',36042,bulut_id='b',kitaplar=[],platform='Açık adres')]
+        class DB:
+            siparisler=initial
+            @staticmethod
+            def siparis_durumu(row):return row['durum']
+        signature=completion_fingerprints(DB())[DAY]
+        later=copy.deepcopy(initial)
+        later[0]['iade_tarihi']=DAY+'T14:00:00+00:00'
+        later[1].update(kargo_ucreti=111.0,kargo_turu='acik_adres')
+        approved=DAY+'T13:00:00+00:00'
+        source={
+            'a':{'completed_at':DAY+'T12:00:00+00:00','event_log':{
+                'r':{'action':'order_return','created_at':DAY+'T14:00:00+00:00',
+                     'details':{'before':None,'after':later[0]['iade_tarihi']}}}},
+            'b':{'completed_at':DAY+'T12:00:00+00:00','event_log':{
+                's':{'action':'shipping_fee_edit','created_at':DAY+'T15:00:00+00:00',
+                     'details':{'before':None,'after':111.0}}}}}
+        restored=recover_legacy_snapshot(DAY,signature,approved,later,source)
+        self.assertEqual(snapshot_net(restored),3660700)
+        self.assertEqual(snapshot_net(financial_rows(later)[DAY])-snapshot_net(restored),-67600)
+        self.assertEqual(later[1]['kargo_ucreti'],111.0)
+        self.assertIsNone(recover_legacy_snapshot(DAY,'wrong',approved,later,source))
+        source['b']['event_log'].clear()
+        self.assertIsNone(recover_legacy_snapshot(DAY,signature,approved,later,source))
+
+    def test_unknown_html_totals_not_reported_as_zero(self):
+        from muhasebe_veri import completed_summary,html_report
+        class DB:
+            katalog={}
+            siparisler=[order('a',700,kitaplar=[])]
+            @staticmethod
+            def siparis_durumu(row):return row['durum']
+        data=completed_summary(DB(),DAY,DAY)
+        balance={DAY:{'paid':None,'delta':None,'unknown':True,'review':True,'changes':{}}}
+        report=html_report(data,set(),{DAY},balance)
+        self.assertIn('Ödenen ciro · iade/kargo sonrası</small><strong>—',report)
+        self.assertIn('Ödenmeyen ciro · iade/kargo sonrası</small><strong>—',report)
+        self.assertIn('ÖNCEKİ TUTAR BİLİNMİYOR',report)
