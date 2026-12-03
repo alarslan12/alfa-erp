@@ -330,9 +330,9 @@ def _acquire_product(client,product_id,quantity,unit_cost):
     raise DeviceError("Stok başka bilgisayarda değişti; yeniden deneyin",409)
 
 
-def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_baselines=None):
+def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_baselines=None,legacy_recovery=None):
     from datetime import date
-    from muhasebe_veri import financial_rows,snapshot_net
+    from muhasebe_veri import financial_rows,snapshot_net,recover_legacy_snapshot
     from mobil_siparis_donusum import _timestamp
     if not isinstance(days,list) or not days or len(days)>366:
         raise DeviceError("Geçersiz muhasebe dönemi",422)
@@ -350,6 +350,8 @@ def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_b
         raise DeviceError("Muhasebe önizlemesi geçersiz",422)
     if legacy_baselines is not None and (not isinstance(legacy_baselines,dict) or set(legacy_baselines)!=set(days)):
         raise DeviceError("Eski ödeme tutarı geçersiz",422)
+    if legacy_recovery is not None and (not isinstance(legacy_recovery,list) or len(days)!=1 or legacy_baselines is not None):
+        raise DeviceError('Geçmiş ödeme doğrulaması geçersiz',422)
     # Check the actual financial snapshot against the owner preview, not the
     # historical fingerprint. No catalog/progress data is needed for money.
     source=client._get("orders") or {}
@@ -375,7 +377,16 @@ def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_b
         before,etag,_=client._request("GET",path,etag=True)
         if before!=previous or not etag:
             raise DeviceError("Muhasebe başka cihazda değişti; yeniden kontrol edin.",409)
-        if legacy_baselines is not None:
+        if legacy_recovery is not None:
+            if not previous or not previous.get('paid') or isinstance(previous.get('settled_net_cents'),int):
+                raise DeviceError('Eski ödeme kaydı değişmiş; yeniden kontrol edin.',409)
+            if financial_rows(legacy_recovery).get(day,{})!=actual.get(day,{}):
+                raise DeviceError('Güncel sipariş görünümü değişmiş.',409)
+            recovered=recover_legacy_snapshot(day,previous.get('completion_fingerprint'),previous.get('paid_at'),legacy_recovery,source)
+            if recovered is None:
+                raise DeviceError('Geçmiş ödeme tutarı kayıtlarla kesin doğrulanamadı. Gerçek önceki ödenen tutarı girin.',409)
+            row={**previous,'settled_net_cents':snapshot_net(recovered),'settled_orders':recovered,'updated_at':now}
+        elif legacy_baselines is not None:
             amount=legacy_baselines[day]
             if not previous or not previous.get("paid") or isinstance(previous.get("settled_net_cents"),int):
                 raise DeviceError("Eski ödeme kaydı değişmiş; yeniden kontrol edin.",409)
@@ -582,7 +593,7 @@ def admin_request(cloud,action,timeout=None,**kwargs):
     if action=="admin_payment":
         return _payment(client,kwargs.get("days") or [],kwargs.get("paid"),
                         kwargs.get("fingerprints") or {},kwargs.get("financial"),
-                        kwargs.get("expected"),kwargs.get("legacy_baselines"))
+                        kwargs.get("expected"),kwargs.get("legacy_baselines"),kwargs.get("legacy_recovery"))
     if action=="admin_setup_code":
         raise DeviceError(
             "Firebase'de kurulum kodu gerekmez. Personel uygulamasını kurup "

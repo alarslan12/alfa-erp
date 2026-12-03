@@ -2,13 +2,21 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.1 (03.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.2 (03.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Ödenmiş günlerin tutar farkı muhasebesi
+## Son iş: Eski ödeme farkı doğrulama ve hata görünürlüğü
+- CI 47134374008: 210/211 test başarılı. Yeni senkron rapor testi önceden seçili tarih aralığıyla ilk refresh sırasında takvim ay/yıl alanlarının henüz kurulmadığını ortaya çıkardı. AnalitikView constructor içinde ay/yıl başlatıldı; test değiştirilmedi. Yeni CI bekleniyor.
+- Dal: `integration/erp-accounting-recovery-20261203`; üretim tabanı 5cedabdc1088ea066ac374f792574f70f89d29ab; v2.5.2. Kullanıcı 20 Kasım için 35.931 TL güncel net, eski ödeme bilinmediğinden iki sıfır toplam ve AttributeError ekranı bildirdi.
+- `muhasebe_veri.py`, `rtdb_owner_admin.py`: kullanıcı tarafından tetiklenen geçmiş doğrulaması; onay sonrası kaydedilmiş iade/kargo değişikliklerini tersine alır, yalnız eski tam fingerprint eşleşirse önceki net ve sipariş bazını ETag kontrollü saklar. Eksik geçmiş, başka değişiklik veya imza uyuşmazlığında hiçbir tahmin/kayıt yok; gerçek tutar girişi korunur. Ek RTDB okuması yalnız doğrulama tıklamasında.
+- `ekran_analitik.py`: bilinmeyen toplamlar —, karma dönemlerde kısmi ibaresi; bilinmeyen tutarda iki ödeme düğmesi devre dışı; geçmiş doğrulama düğmesi. Erken Qt viewport olayında eksik alan kontrolü. HTML aynı ayrımı gösterir.
+- `main.py`: hata kutusu ve last_error.txt gerçek satır sonları. Kullanıcının 03.12.2026 14:55:06 kaydı v2.5.2 ekran_analitik.py:730 _render_report → :960 _build_report. Kesin neden: period sözlüğü özet başlığı için metinle eziliyor, sonra period.get çağrısı AttributeError veriyor. period_balances ve period_caption ayrı değişkenler yapıldı. Windows GUI testi raporu senkron çizerek gerçek günlük tabloyu, negatif iade farkını, bilinmeyen günü ve sipariş kartı bağlantısını doğrular. Yeni CI beklenir.
+- Testler: hash doğrulamalı geçmiş kurtarma, eksik/uyuşmayan geçmişte ret, belirsiz HTML tutarı. CI bekleniyor; canlı Firebase kayıtları, Rules/Hosting ve diğer uygulamalar değiştirilmedi.
+
+## Önceki iş: Ödenmiş günlerin tutar farkı muhasebesi
 - Dal: `integration/erp-accounting-adjustments-20261203`; üretim tabanı 24df88f1e34e2677f0ed12822a39a0e804654690, açık PR yok. rtdb_owner_admin.py entegrasyon sahipliği gerektirdiğinden integration dalı. Suite sürümü değişmedi.
 - `muhasebe_veri.py`: onaylanan net tutar kuruş bazında ve sipariş başı mali görünüm saklanır. Güncel net eksi son onaylanan net, işaretli açık fark; iade ve sonradan kargo ücretinde negatif, yeni siparişte pozitif. Görsel gün durumu değişiklikte yeniden ödenmemiş/fark olarak gösterilir; eski tahsilat korunur. Denge: onaylanan net + açık fark = güncel net. Tamamen ödeme onayını kaldırma ayrı kullanıcı teyidi gerektirir.
 - `rtdb_owner_admin.py`: eski fingerprint ile yeni fingerprint uyuşmazlığını tek başına ret nedeni yapma; onay sırasında gerçek RTDB siparişlerinin mali görünümünü, önceki muhasebe kaydını ve satır ETag'ini doğrula. Çok günlük yazımlarda ön doğrulama; eşzamanlı değişimde kısmi kayıt açıkça bildirilir. Firebase Rules/Hosting ve sipariş verileri değişmez. Canlı veri üzerinde test yapılmadı. Mevcut yetkili Yönetici cihazlarının aynı yeni sürüme geçirilmesi gerekir; eski istemci yeni alanları bilmez.

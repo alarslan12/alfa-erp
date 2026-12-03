@@ -286,6 +286,8 @@ class AnalitikView(QWidget):
         self.start=None
         self.end=None
         self.anchor=None
+        today=date.today()
+        self.year,self.month=today.year,today.month
         self.latest=None
         self.day_buttons=[]
         root=QVBoxLayout(self)
@@ -400,6 +402,10 @@ class AnalitikView(QWidget):
         self.legacy_btn.clicked.connect(self.enter_legacy_amount)
         self.legacy_btn.hide()
         calendar_layout.addWidget(self.legacy_btn)
+        self.recover_btn=button('Geçmiş kayıtlardan doğrula','AccountingQuick')
+        self.recover_btn.clicked.connect(self.recover_legacy_amount)
+        self.recover_btn.hide()
+        calendar_layout.addWidget(self.recover_btn)
         self.payment_note=QLabel('Ödeme işareti seçili tamamlanma günlerine uygulanır.')
         self.payment_note.setObjectName('AccountingHelp')
         self.payment_note.setWordWrap(True)
@@ -454,7 +460,9 @@ class AnalitikView(QWidget):
         # Qt can deliver a final event while the scroll area is being
         # destroyed. Never dereference a deleted C++ widget at shutdown.
         try:
-            viewport=self.results_scroll.viewport()
+            area=getattr(self,'results_scroll',None)
+            if area is None:return super().eventFilter(watched,event)
+            viewport=area.viewport()
             if watched is viewport and event.type()==QEvent.Type.Resize:
                 if hasattr(self,'_reflow_timer'):
                     self._reflow_timer.start()
@@ -605,10 +613,11 @@ class AnalitikView(QWidget):
         period=self._period_balances() if start else {}
         unknown=[d for d,v in period.items() if v['unknown']]
         self.legacy_btn.setVisible(len(unknown)==1 and not self.end)
+        self.recover_btn.setVisible(len(unknown)==1 and not self.end and self.db.cloud_required and bool(self.cloud_admin_request))
         self.paid_btn.setEnabled(bool(available or self._selected_marked_keys()) and not unknown)
-        self.unpaid_btn.setEnabled(bool(available or self._selected_marked_keys()))
+        self.unpaid_btn.setEnabled(bool(available or self._selected_marked_keys()) and not unknown)
         if unknown:
-            self.payment_note.setText('Eski ödeme tutarı bilinmeyen günleri tek tek seçip önceki ödenen tutarı girin.')
+            self.payment_note.setText('Eski ödeme için önce geçmiş kayıtlardan doğrulamayı deneyin. Doğrulanamazsa gerçek önceki ödenen tutarı girin.')
         elif available:
             paid=sum(d in self._paid_days for d in available)
             legacy_paid=any(day in self._paid_days and day not in self.payments.baselines for day in available)
@@ -627,7 +636,7 @@ class AnalitikView(QWidget):
         end=self.end or self.start
         return sorted(key for key in self.completed_days if self.start<=date.fromisoformat(key)<=end)
 
-    def _save_payment(self,days,paid,legacy=None):
+    def _save_payment(self,days,paid,legacy=None,recovery=None):
         if self.db.cloud_required:
             if not self.cloud_admin_request:
                 raise RuntimeError('Yetkili Yönetici bağlantısı gerekli.')
@@ -637,7 +646,7 @@ class AnalitikView(QWidget):
                 fingerprints={key:self._fingerprints.get(key,'') for key in days},
                 financial={key:self._financial.get(key,{}) for key in days},
                 expected={key:self.payments.cloud_rows.get(key) for key in days},
-                legacy_baselines=legacy)
+                legacy_baselines=legacy,legacy_recovery=recovery)
             self.payments.apply_cloud(result.get('accounting_days',[]))
             self.db.cloud_accounting_rows=result.get('accounting_days',[])
             self.db.cloud_accounting_loaded=True
@@ -646,6 +655,24 @@ class AnalitikView(QWidget):
             changed=self.payments.set_paid(days,paid,self._fingerprints,self._financial,legacy)
         self._update_balances()
         return changed
+
+    def recover_legacy_amount(self):
+        unknown=[day for day,v in self._period_balances().items() if v['unknown']]
+        if len(unknown)!=1 or not self.db.cloud_required:return
+        day=unknown[0]
+        rows=[{k:o[k] for k in ('bulut_id','durum','tamamlanma_tarihi','ciro',
+                'kargo_turu','kargo_ucreti','kitaplar','iade_tarihi','platform','siparis_turu') if k in o}
+              for o in self.db.siparisler
+              if self.db.siparis_durumu(o)=='tamamlandi' and str(o.get('tamamlanma_tarihi',''))[:10]==day]
+        try:
+            self._save_payment([day],True,recovery=rows)
+            self.db.audit.record_action('muhasebe','Geçmiş ödeme doğrulandı',day,
+                                        metadata={'gun':day})
+        except Exception as exc:
+            QMessageBox.warning(self,'Geçmiş ödeme doğrulanamadı',str(exc))
+            return
+        self.paint_calendar()
+        self.show_report()
 
     def enter_legacy_amount(self):
         unknown=[day for day,v in self._period_balances().items() if v['unknown']]
@@ -745,10 +772,10 @@ class AnalitikView(QWidget):
                 clear_layout(item.layout())
         title=text('TAMAMLANAN SİPARİŞLER · MUHASEBE ÖZETİ','AnalyticsSection')
         self.result_layout.addWidget(title)
-        period=self._period_balances()
-        paid_revenue=sum(v['paid'] or 0 for v in period.values())/100
-        unpaid_revenue=sum(v['delta'] or 0 for v in period.values())/100
-        unknown=sum(v['unknown'] for v in period.values())
+        period_balances=self._period_balances()
+        paid_revenue=sum(v['paid'] or 0 for v in period_balances.values())/100
+        unpaid_revenue=sum(v['delta'] or 0 for v in period_balances.values())/100
+        unknown=sum(v['unknown'] for v in period_balances.values())
         paid_days_count=sum(1 for d in self.latest['daily'] if d['orders'] and d['date'] in self._paid_days)
         total_work_days=max(0,int(m.get('working_days',0)))
         # The four amounts people look for first have their OWN visual group.
@@ -773,9 +800,9 @@ class AnalitikView(QWidget):
              "Tamamlanan siparişlerin iade düşülmüş satış tutarı"),
             ("İade ve kargo sonrası ciro",money(m["after_shipping"]),"#65d4fc",
              "İade sonrası cirodan kayıtlı kargo giderleri çıkarılmış"),
-            ("Ödenen ciro",money(paid_revenue),"#bba1ff",
+            ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period_balances.values()) else money(paid_revenue)+(" · kısmi" if unknown else "")),"#bba1ff",
              "Son onaylanan tahsilat tutarı; sonraki farklar hariç"),
-            ("Ödenmeyen ciro",money(unpaid_revenue),"#f7c77c",
+            ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period_balances.values()) else money(unpaid_revenue)+(" · kısmi" if unknown else "")),"#f7c77c",
              "Yeni ödenmemiş günler ve önceki ödemelerden kalan işaretli fark"),
         ]
         revenue_columns=self._revenue_columns()
@@ -798,9 +825,9 @@ class AnalitikView(QWidget):
         hero.addWidget(note)
         self.result_layout.addWidget(finance)
         if unknown:
-            unresolved=sum(sum(x['gross']-x['shipping'] for x in self._financial.get(day,{}).values()) for day,v in period.items() if v['unknown'])/100
+            unresolved=sum(sum(x['gross']-x['shipping'] for x in self._financial.get(day,{}).values()) for day,v in period_balances.items() if v['unknown'])/100
             self.result_layout.addWidget(text(f'{unknown} günün önceki ödeme tutarı bilinmiyor. Güncel net {money(unresolved)} ödenen/ödenmeyen toplamlara dahil edilmedi.','AccountingHelp',wrap=True))
-        self._add_adjustment_cards(period)
+        self._add_adjustment_cards(period_balances)
 
         # Secondary figures intentionally use the existing, quieter StatPill
         # design. Similar averages live together, away from key money figures.
@@ -915,8 +942,8 @@ class AnalitikView(QWidget):
         summary_layout=QVBoxLayout(summary_panel)
         summary_layout.setContentsMargins(12,12,12,12)
         summary_layout.setSpacing(10)
-        period=f'{self.start:%d.%m} – {(self.end or self.start):%d.%m}'
-        summary_heading=QLabel('ÖZET GÖSTERGELER · '+period)
+        period_caption=f'{self.start:%d.%m} – {(self.end or self.start):%d.%m}'
+        summary_heading=QLabel('ÖZET GÖSTERGELER · '+period_caption)
         summary_heading.setObjectName('AnalyticsGroupTitle')
         summary_layout.addWidget(summary_heading)
         summary_grid=QGridLayout()
@@ -957,7 +984,7 @@ class AnalitikView(QWidget):
         self.result_layout.addWidget(text('GÜNLÜK MUHASEBE','AnalyticsSection'))
         rows=[]
         for item in reversed(daily):
-            v=period.get(item['date'])
+            v=period_balances.get(item['date'])
             if not item['orders'] and not v:continue
             paid='ÖNCEKİ TUTAR ?' if v and v['unknown'] else 'FARK VAR' if v and v['review'] else 'ÖDENDİ' if item['date'] in self._paid_days else 'ÖDENMEDİ'
             delta='—' if not v or v['unknown'] else money(v['delta']/100)

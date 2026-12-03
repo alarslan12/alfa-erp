@@ -210,6 +210,63 @@ def completion_fingerprints(db):
     return result
 
 
+def recover_legacy_snapshot(day, signature, paid_at, local_orders, remote_orders):
+    """Reverse recorded post-approval financial edits, then prove the old hash.
+    No approximation: missing history or nonmatching signatures return None.
+    """
+    import copy
+    def stamp(value):
+        try:
+            dt=datetime.fromisoformat(str(value).replace('Z','+00:00'))
+            return dt if dt.tzinfo is not None else None
+        except (ValueError,TypeError):
+            return None
+    approved=stamp(paid_at)
+    if not approved or not signature:return None
+    old=[]
+    for row in local_orders:
+        if row.get('durum')!='tamamlandi' or str(row.get('tamamlanma_tarihi',''))[:10]!=day:continue
+        uid=str(row.get('bulut_id') or '')
+        source=remote_orders.get(uid)
+        if not isinstance(source,dict) or source.get('deleted_at'):return None
+        done=stamp(source.get('completed_at') or source.get('created_at'))
+        if not done:return None
+        if done>approved:continue
+        reconstructed=copy.deepcopy(row)
+        changes=[]
+        for event in (source.get('event_log') or {}).values():
+            if not isinstance(event,dict):continue
+            when=stamp(event.get('created_at'))
+            action=event.get('action')
+            if action not in ('shipping_fee_edit','order_return','order_return_undo'):continue
+            if when is None:return None
+            if when>approved:changes.append((when,event))
+        for _,event in sorted(changes,key=lambda x:x[0],reverse=True):
+            detail=event.get('details') or {}
+            if 'before' not in detail or 'after' not in detail:return None
+            before=detail['before']
+            if event['action']=='shipping_fee_edit':
+                if reconstructed.get('kargo_ucreti')!=detail['after']:return None
+                if before is None:
+                    reconstructed.pop('kargo_ucreti',None)
+                    reconstructed.pop('kargo_turu',None)
+                else:
+                    reconstructed['kargo_ucreti']=float(before)
+                    kind=shipping_group(reconstructed)
+                    if kind:reconstructed['kargo_turu']=kind
+            else:
+                if (reconstructed.get('iade_tarihi') or None)!=(detail['after'] or None):return None
+                if before:reconstructed['iade_tarihi']=before
+                else:reconstructed.pop('iade_tarihi',None)
+        old.append(reconstructed)
+    class Historical:
+        siparisler=old
+        @staticmethod
+        def siparis_durumu(row):return row.get('durum')
+    if completion_fingerprints(Historical()).get(day)!=signature:return None
+    return financial_rows(old).get(day,{})
+
+
 def accounting_days(db):
     """Returns completion dates and *informational* active-only creation dates."""
     completed = Counter()
@@ -347,12 +404,15 @@ def html_report(data, paid_days, review_days=None, balances=None):
         paid_amount=sum(v['paid'] or 0 for v in balances.values())/100
         unpaid_amount=sum(v['delta'] or 0 for v in balances.values())/100
         unknown=sum(v['unknown'] for v in balances.values())
+    known=not unknown or any(not v['unknown'] for v in (balances or {}).values())
+    def balance_money(value):
+        return ('—' if not known else money(value)+(' · kısmi' if unknown else ''))
     rows=[('Tamamlanan sipariş',metric['orders']),('İade öncesi ciro',money(metric['gross_before_returns'])),
           ('İade tutarı',money(metric['returned_revenue'])),('İade sonrası ciro',money(metric['gross'])),
           ('İade edilen sipariş',metric['returned_orders']),('İade / sipariş',f"%{metric['return_order_ratio']:.1f}"),
           ('İade / ciro',f"%{metric['return_revenue_ratio']:.1f}"),
-          ('Ödenen ciro · iade/kargo sonrası',money(paid_amount)),
-          ('Ödenmeyen ciro · iade/kargo sonrası',money(unpaid_amount)),
+          ('Ödenen ciro · iade/kargo sonrası',balance_money(paid_amount)),
+          ('Ödenmeyen ciro · iade/kargo sonrası',balance_money(unpaid_amount)),
           ('Telafi kargo',money(metric['shipping_telafi'])),('Açık adres kargo',money(metric['shipping_acik_adres'])),
           ('Toplam kargo',money(metric['shipping_total'])),('İade ve kargo sonrası ciro',money(metric['after_shipping'])),
           ('Ortalama sipariş',money(metric['avg_order'])),('Toplam kitap',metric['books']),
