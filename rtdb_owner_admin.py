@@ -378,7 +378,7 @@ def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_b
         if before!=previous or not etag:
             raise DeviceError("Muhasebe başka cihazda değişti; yeniden kontrol edin.",409)
         if legacy_recovery is not None:
-            if not previous or not previous.get('paid') or isinstance(previous.get('settled_net_cents'),int):
+            if not previous or not previous.get('paid') or isinstance(previous.get('settled_orders'),dict):
                 raise DeviceError('Eski ödeme kaydı değişmiş; yeniden kontrol edin.',409)
             if financial_rows(legacy_recovery).get(day,{})!=actual.get(day,{}):
                 raise DeviceError('Güncel sipariş görünümü değişmiş.',409)
@@ -388,7 +388,7 @@ def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_b
             row={**previous,'settled_net_cents':snapshot_net(recovered),'settled_orders':recovered,'updated_at':now}
         elif legacy_baselines is not None:
             amount=legacy_baselines[day]
-            if not previous or not previous.get("paid") or isinstance(previous.get("settled_net_cents"),int):
+            if not previous or not previous.get("paid") or isinstance(previous.get("settled_orders"),dict):
                 raise DeviceError("Eski ödeme kaydı değişmiş; yeniden kontrol edin.",409)
             if type(amount) is not int or abs(amount)>100000000000000:
                 raise DeviceError("Eski ödeme tutarı geçersiz",422)
