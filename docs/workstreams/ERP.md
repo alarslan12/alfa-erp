@@ -9,6 +9,7 @@
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
 ## Son iş: Eski ödeme farkı doğrulama ve hata görünürlüğü
+- CI 47134374008: 210/211 test başarılı. Yeni senkron rapor testi önceden seçili tarih aralığıyla ilk refresh sırasında takvim ay/yıl alanlarının henüz kurulmadığını ortaya çıkardı. AnalitikView constructor içinde ay/yıl başlatıldı; test değiştirilmedi. Yeni CI bekleniyor.
 - Dal: `integration/erp-accounting-recovery-20261203`; üretim tabanı 5cedabdc1088ea066ac374f792574f70f89d29ab; v2.5.2. Kullanıcı 20 Kasım için 35.931 TL güncel net, eski ödeme bilinmediğinden iki sıfır toplam ve AttributeError ekranı bildirdi.
 - `muhasebe_veri.py`, `rtdb_owner_admin.py`: kullanıcı tarafından tetiklenen geçmiş doğrulaması; onay sonrası kaydedilmiş iade/kargo değişikliklerini tersine alır, yalnız eski tam fingerprint eşleşirse önceki net ve sipariş bazını ETag kontrollü saklar. Eksik geçmiş, başka değişiklik veya imza uyuşmazlığında hiçbir tahmin/kayıt yok; gerçek tutar girişi korunur. Ek RTDB okuması yalnız doğrulama tıklamasında.
 - `ekran_analitik.py`: bilinmeyen toplamlar —, karma dönemlerde kısmi ibaresi; bilinmeyen tutarda iki ödeme düğmesi devre dışı; geçmiş doğrulama düğmesi. Erken Qt viewport olayında eksik alan kontrolü. HTML aynı ayrımı gösterir.
