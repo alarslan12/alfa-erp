@@ -286,6 +286,8 @@ class AnalitikView(QWidget):
         self.start=None
         self.end=None
         self.anchor=None
+        today=date.today()
+        self.year,self.month=today.year,today.month
         self.latest=None
         self.day_buttons=[]
         root=QVBoxLayout(self)
