@@ -2,13 +2,21 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.0 (03.12.2026; Setup ve SHA256SUMS/RELEASE_NOTES yüklü). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.1 (03.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Sipariş takibinde nüsha ilerleme hapçıkları ve kompakt filtre
+## Son iş: Ödenmiş günlerin tutar farkı muhasebesi
+- Dal: `integration/erp-accounting-adjustments-20261203`; üretim tabanı 24df88f1e34e2677f0ed12822a39a0e804654690, açık PR yok. rtdb_owner_admin.py entegrasyon sahipliği gerektirdiğinden integration dalı. Suite sürümü değişmedi.
+- `muhasebe_veri.py`: onaylanan net tutar kuruş bazında ve sipariş başı mali görünüm saklanır. Güncel net eksi son onaylanan net, işaretli açık fark; iade ve sonradan kargo ücretinde negatif, yeni siparişte pozitif. Görsel gün durumu değişiklikte yeniden ödenmemiş/fark olarak gösterilir; eski tahsilat korunur. Denge: onaylanan net + açık fark = güncel net. Tamamen ödeme onayını kaldırma ayrı kullanıcı teyidi gerektirir.
+- `rtdb_owner_admin.py`: eski fingerprint ile yeni fingerprint uyuşmazlığını tek başına ret nedeni yapma; onay sırasında gerçek RTDB siparişlerinin mali görünümünü, önceki muhasebe kaydını ve satır ETag'ini doğrula. Çok günlük yazımlarda ön doğrulama; eşzamanlı değişimde kısmi kayıt açıkça bildirilir. Firebase Rules/Hosting ve sipariş verileri değişmez. Canlı veri üzerinde test yapılmadı. Mevcut yetkili Yönetici cihazlarının aynı yeni sürüme geçirilmesi gerekir; eski istemci yeni alanları bilmez.
+- Eski ödeme kayıtlarında net tutar bulunmuyorsa eşleşen eski fingerprint üzerinden güncel tutar doğrulanabilir, ÖDENDİ ile kalıcı baz alınır. Eşleşmeyen veya imzasız kayıtta önceki tahsilat tahmin edilmez; kullanıcı gerçek tutarı seçili gün için girer. Bu bilinmeyen günler açık/ödenmiş toplamlardan ayrılır. Eski sipariş başı baz bilinmediğinde iade/kargo kartları olası kontrol adaylarıdır, kesin fark kaynağı olarak sunulmaz.
+- `ekran_analitik.py`, `main.py`, `tema.py`, `ayar_yonetimi.py`: fark günü kesikli çerçeve ve ◇, fark tutarı tooltip, günlük tablo ve HTML raporu; iade, eksik/sonradan değişen kargo ve değişen sipariş kartları normal sipariş ekranına yönlendirir. Silinmiş sipariş kartı açılamaz. Renk dışında şekil ve metin kullanılır.
+- `tests/test_accounting_adjustments.py`: iade+kargo negatif fark, yeni sipariş pozitif fark, operasyonel değişiklikten etkilenmeme, yeniden onay, eski tutar girişi, eski fingerprint engelinin giderilmesi ve çakışma kontrolleri. CI beklenir. Fiziksel Windows ve canlı iki cihaz muhasebe testi yapılmadı.
+
+## Önceki iş: Sipariş takibinde nüsha ilerleme hapçıkları ve kompakt filtre
 - PR #58 Windows CI 47051581038: 202/203 test başarılı; eski kolileme özeti yalnız `adet`/`koli` içerdiğinden yeni durum çerçevesi yanlışlıkla boş kalıyordu. Kolilenmiş nüshalar hazırlık için alt sınır kabul edilir (yalnız görsel hesap; veri değişmez), mevcut normal koyu tema yeşili korunur. Kısmi kolileme için eski boş çerçeve beklentisi yeni kesikli çerçeve davranışıyla güncellendi; sıfır ilerleme ve canlı tema değişimi kontrolü korunur. Logdaki silinmiş QScrollArea/PrintFilterButtons/QLabel çağrıları için editor ve sipariş listesi layout/scroll zamanlayıcıları ilgili pencereye bağlandı; yeniden çizimde bekleyen layout iptal edilir. Yeni CI sonucu beklenir.
 - Dal: `feature/erp-track-progress-pills-20261203`; üretim tabanı e7fc19e224225b2314a952eef3cd3fa507f6831f, v2.5.0, başka açık PR yok.
 - `siparis_ilerleme_gostergesi.py`, `editor_siparis.py`: Hazır/Koli sayaçları ile −/+ arasında dolu/boş hapçıklar; alan yeterliyse 1–12 nüsha ayrı gösterilir, sığmayan adette oransal bar ve kesin x/y sayacı korunur. Tek widget/işlem satırı; ekstra per-copy widget yok. Mevcut hazırlama/kolileme mantığı değişmez.
