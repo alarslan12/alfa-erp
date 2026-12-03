@@ -2,13 +2,21 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.4.1 (03.12.2026 kontrolü). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.0 (03.12.2026; Setup ve SHA256SUMS/RELEASE_NOTES yüklü). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Baskı türü filtreleri, tarih modu ve ERP arayüz yükü
+## Son iş: Sipariş takibinde nüsha ilerleme hapçıkları ve kompakt filtre
+- PR #58 Windows CI 47051581038: 202/203 test başarılı; eski kolileme özeti yalnız `adet`/`koli` içerdiğinden yeni durum çerçevesi yanlışlıkla boş kalıyordu. Kolilenmiş nüshalar hazırlık için alt sınır kabul edilir (yalnız görsel hesap; veri değişmez), mevcut normal koyu tema yeşili korunur. Kısmi kolileme için eski boş çerçeve beklentisi yeni kesikli çerçeve davranışıyla güncellendi; sıfır ilerleme ve canlı tema değişimi kontrolü korunur. Logdaki silinmiş QScrollArea/PrintFilterButtons/QLabel çağrıları için editor ve sipariş listesi layout/scroll zamanlayıcıları ilgili pencereye bağlandı; yeniden çizimde bekleyen layout iptal edilir. Yeni CI sonucu beklenir.
+- Dal: `feature/erp-track-progress-pills-20261203`; üretim tabanı e7fc19e224225b2314a952eef3cd3fa507f6831f, v2.5.0, başka açık PR yok.
+- `siparis_ilerleme_gostergesi.py`, `editor_siparis.py`: Hazır/Koli sayaçları ile −/+ arasında dolu/boş hapçıklar; alan yeterliyse 1–12 nüsha ayrı gösterilir, sığmayan adette oransal bar ve kesin x/y sayacı korunur. Tek widget/işlem satırı; ekstra per-copy widget yok. Mevcut hazırlama/kolileme mantığı değişmez.
+- `kart_siparis.py`: yalnız aktif detay kartında 3 px kesikli (kısmi) veya düz (tam) durum çerçevesi ve hover vurgusu, normal mavi/yeşil, renk körü modunda sarı/camgöbeği. Canlı tema değişiminde gerçek ilerleme bilgisi korunur. Kapak dolum efekti ve seçim kutusu devam eder.
+- `siparis_baski_filtresi.py`, `tema.py`, `ayar_yonetimi.py`: aktif detayda Tümü / ⚫ Siyah-Beyaz / 🎨 Renkli tıklamalı butonlar, önceki yerel tercih anahtarı korunur; hazırlanmayan/kolilenmeyen ile kesişim. Hepsini seç 96 px; geniş pencerede tek satır, darda iki satır. Havuz ve arşiv detayında eski açılır filtre korunur.
+- GUI regresyonunda tıklama, tek seçim, mevcut karma varyant güvenliği, hapçık sayısı/oransal fallback, tam/kısmi çerçeve, canlı renk körü modu ve tercih kalıcılığı kontrolleri eklendi. CI henüz doğrulanmadı; fiziksel ekranda piksel/hover ve dar pencere ölçümü yapılmadı. Diğer uygulamalar, Firebase Rules/Hosting ve ortak sürüm değişmedi.
+
+## Önceki iş: Baskı türü filtreleri, tarih modu ve ERP arayüz yükü
 - PR #56 ilk Windows çalışması 46980420344: 203 unittest başarılı (OK), ancak Python çıkış kodu sıfır olmadığı için iş başarısız. Kesin native kapanış nedeni logda yok. GUI kaynağı ömrü riskini azaltmak için thumbnail cache QPixmap yerine CPU QImage saklar, QSettings filtre bileşenine parent edilir ve sinyal closure döngüsü kaldırılır. Yeni GUI fixture'ları DeferredDelete ile kapatılır. Hiçbir test atlanmadı; yeni CI beklenir.
 - Dal: `integration/erp-print-type-filters-20261203`; başlangıç üretim SHA 7ffd577c78a9fa2e37e19c3676eb6630e8667c81, açık diğer PR yok. Suite sürümüne dokunulmadı. İlk PR #55 kapsam kontrolü database.py ortak dosyasını integration olarak sınıflandırdı; aynı değişiklikler entegrasyon dalına taşındı. Kapsam kontrolü ve test kuralları değiştirilmedi. Hedef merkezi v2.5.0.
 - `editor_siparis.py`, `ekran_kitap_havuzu.py`, `siparis_baski_filtresi.py`: Tümü / ⚫ SİYAH-BEYAZ / 🎨 RENKLİ. Genel bakışta adet, ilerleme ve sipariş bağlantıları seçilen varyanttan; detayda kartlar ve varyant panelleri aynı filtreye göre gizlenir. Hazırlanmayan/kolilenmeyen filtreleriyle kesişim; bu iki ilerleme filtresi eskisi gibi birbirine alternatif. Seçim görünüm başına yerel INI dosyasında hatırlanır. `database.py`: toplu işlemler yalnız görünür seçili varyantlar; önceki API çağrıları değişmez. Filtreyle seçili kitap derlemesinde tür korunur; tüm sipariş derleme tüm PDF'leri alır.

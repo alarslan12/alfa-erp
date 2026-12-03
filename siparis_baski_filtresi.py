@@ -55,3 +55,61 @@ def print_filter_combo(db, parent, key):
             self._settings.sync()
 
     return PrintFilterCombo(parent)
+
+
+def print_filter_buttons(db, parent, key):
+    """Click-to-select filter, with the same selection API as the combo."""
+    from pathlib import Path
+    from PySide6.QtCore import QSettings, Signal
+    from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QButtonGroup
+
+    class PrintFilterButtons(QWidget):
+        currentIndexChanged=Signal(int)
+
+        def __init__(self,parent):
+            super().__init__(parent)
+            self.setObjectName('TrackPrintFilters')
+            self._settings=QSettings(str(Path(db.sepet_dosyasi).parent/'erp_view_preferences.ini'),
+                                     QSettings.Format.IniFormat,self)
+            self._key=key
+            self._index=max(0,self.findData(self._settings.value(key,'all')))
+            self.group=QButtonGroup(self)
+            self.group.setExclusive(True)
+            layout=QHBoxLayout(self)
+            layout.setContentsMargins(0,0,0,0)
+            layout.setSpacing(3)
+            self.buttons={}
+            for i,(label,value) in enumerate(PRINT_LABELS):
+                control=QPushButton(('Tümü','⚫ Siyah-Beyaz','🎨 Renkli')[i],self)
+                control.setObjectName('TrackPrintFilter')
+                control.setAccessibleName(label)
+                control.setToolTip(label)
+                control.setCheckable(True)
+                control.setFixedHeight(46)
+                self.buttons[value]=control
+                self.group.addButton(control,i)
+                layout.addWidget(control,1)
+            self.group.button(self._index).setChecked(True)
+            self.group.idClicked.connect(self.setCurrentIndex)
+
+        def findData(self,value):
+            return next((i for i,(_,kind) in enumerate(PRINT_LABELS) if kind==value),-1)
+
+        def currentData(self):
+            return PRINT_LABELS[self._index][1]
+
+        def currentIndex(self):
+            return self._index
+
+        def setCurrentIndex(self,index):
+            if not 0<=index<len(PRINT_LABELS):
+                return
+            self.group.button(index).setChecked(True)
+            if self._index==index:
+                return
+            self._index=index
+            self._settings.setValue(self._key,self.currentData())
+            self._settings.sync()
+            self.currentIndexChanged.emit(index)
+
+    return PrintFilterButtons(parent)

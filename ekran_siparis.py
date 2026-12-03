@@ -250,8 +250,12 @@ class SiparisView(QWidget):
         self._resize_timer.setSingleShot(True)
         self._resize_timer.setInterval(90)
         self._resize_timer.timeout.connect(self._adapt_cards)
+        self._scroll_restore_timer=QTimer(self)
+        self._scroll_restore_timer.setSingleShot(True)
+        self._scroll_restore_timer.timeout.connect(self._restore_scroll_position)
+        self._scroll_restore_position=0
         self.refresh()
-        QTimer.singleShot(0, self._adapt_cards)
+        self._resize_timer.start(0)
 
     def showEvent(self,event):
         super().showEvent(event)
@@ -384,7 +388,7 @@ class SiparisView(QWidget):
         self._completed_page=max(0,min(self._completed_pages-1,self._completed_page+delta))
         self.refresh_rows()
         self.rows_scroll.verticalScrollBar().setValue(0)
-        QTimer.singleShot(0,lambda:self.rows_scroll.verticalScrollBar().setValue(0))
+        self._schedule_scroll_restore(0)
 
     def change_status(self, status):
         if status not in ('havuz', 'aktif', 'tamamlandi'):
@@ -615,8 +619,14 @@ class SiparisView(QWidget):
         for widget in (self.all_cb, self.selected_label, self.print_btn, self.pool_btn):
             widget.setVisible(active)
         self._update_selected(orders)
-        QTimer.singleShot(0, lambda pos=0 if reset_position else old_pos:
-                          self.rows_scroll.verticalScrollBar().setValue(pos))
+        self._schedule_scroll_restore(0 if reset_position else old_pos)
+
+    def _schedule_scroll_restore(self,pos):
+        self._scroll_restore_position=pos
+        self._scroll_restore_timer.start(0)
+
+    def _restore_scroll_position(self):
+        self.rows_scroll.verticalScrollBar().setValue(self._scroll_restore_position)
 
     def _update_selected(self, orders=None):
         self.selected_label.setText(f'{len(self.selected)} seçili')

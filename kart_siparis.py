@@ -38,10 +38,56 @@ def pool_cover_group(row):
             'koli': int(row.get('sb_boxed', 0)) + int(row.get('rnk_boxed', 0))}
 
 
+def _track_progress_style(card,group,active):
+    """Give tracking cards a stable status outline independent of cover colors."""
+    total=max(0,int(group.get('adet',0) or 0))
+    boxed=min(total,max(0,int(group.get('koli',0) or 0))) if active else 0
+    # A boxed copy is necessarily prepared; older summaries may omit hazir.
+    ready=max(boxed,min(total,max(0,int(group.get('hazir',0) or 0)))) if active else 0
+    card._track_progress_group={'adet':total,'hazir':ready,'koli':boxed}
+    card._track_progress_active=active
+    accessible=colorblind_enabled()
+    app=QApplication.instance()
+    light=bool(app and app.property('alfa_theme')=='acik')
+    stage='boxed' if total and boxed==total else 'partial_boxed' if boxed else 'ready' if total and ready==total else 'partial_ready' if ready else 'none'
+    key=f'track:{stage}:{accessible}:{light}'
+    if card.property('packedStyleKey')==key:return
+    card.setProperty('packedStyleKey',key)
+    card.setProperty('bookFullyBoxed',stage=='boxed')
+    card.setProperty('trackProgressStage',stage)
+    if stage=='none':
+        card.setStyleSheet('')
+    else:
+        packing=stage in ('boxed','partial_boxed')
+        if accessible:
+            edge=('#007b98' if light else '#00dfff') if packing else ('#946800' if light else '#ffde2f')
+            tint='rgba(0,185,220,28)' if packing else 'rgba(255,205,35,24)'
+        else:
+            edge=('#137c49' if light else '#36a86e') if packing else ('#206bc3' if light else '#69b8ff')
+            tint='rgba(35,195,112,27)' if packing else 'rgba(65,145,230,25)'
+        hover=QColor(edge).darker(120).name() if light else QColor(edge).lighter(130).name()
+        style='solid' if stage in ('boxed','ready') else 'dashed'
+        base='QFrame#TrackBookCard'
+        card.setStyleSheet(
+            base+f' {{border:3px {style} {edge};border-radius:9px;background:{tint};}}'
+            +base+f':hover {{border:3px {style} {hover};background:{tint};}}'
+            +base+f'[trackSelected="true"] {{border:3px {style} {edge};background:rgba(150,115,210,44);}}'
+            +base+f'[trackSelected="true"]:hover {{border:3px {style} {hover};}}'
+            +base+f'[trackRecent="true"] {{border:3px {style} {edge};}}'
+            +base+f'[trackRecent="true"]:hover {{border:3px {style} {hover};}}'
+        )
+    card.style().unpolish(card)
+    card.style().polish(card)
+    card.update()
+
+
 def set_boxed_card_style(card, group, active=True):
     """Local QSS takes precedence over theme hover/recent/selection colors.
     Only fully boxed book cards get the tint; other cards keep their style.
     """
+    if card.objectName()=='TrackBookCard':
+        _track_progress_style(card,group,active)
+        return
     packed = fully_boxed(group, active)
     accessible=colorblind_enabled()
     app=QApplication.instance()
@@ -705,13 +751,16 @@ class SiparisKarti(QFrame):
 def refresh_accessible_order_widgets():
     app=QApplication.instance()
     if not app:return
+    from siparis_ilerleme_gostergesi import TrackProgressPills
     # Change existing cards in-place; don't rebuild the orders or lose scroll.
     for widget in app.allWidgets():
-        if isinstance(widget,ProgressCover):
+        if isinstance(widget,(ProgressCover,TrackProgressPills)):
             widget.update()
         elif isinstance(widget,SiparisKarti):
             if widget._notice_pending:widget._pulse_notice()
             widget.update()
+        elif isinstance(widget,QFrame) and hasattr(widget,'_track_progress_group'):
+            set_boxed_card_style(widget,widget._track_progress_group,widget._track_progress_active)
         elif isinstance(widget,QFrame) and widget.property('bookFullyBoxed') is not None:
             packed=bool(widget.property('bookFullyBoxed'))
             set_boxed_card_style(widget,{'adet':1,'koli':int(packed)})
