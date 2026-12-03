@@ -80,7 +80,7 @@ def print_filter_buttons(db, parent, key):
             layout.setSpacing(3)
             self.buttons={}
             for i,(label,value) in enumerate(PRINT_LABELS):
-                control=QPushButton(('Tümü','⚫ SB','🎨 Renkli')[i],self)
+                control=QPushButton(('Tümü','⚫ Siyah-Beyaz','🎨 Renkli')[i],self)
                 control.setObjectName('TrackPrintFilter')
                 control.setAccessibleName(label)
                 control.setToolTip(label)
