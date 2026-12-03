@@ -111,6 +111,12 @@ class SiparisEditor(QDialog):
         self._parent_refresh_timer.setSingleShot(True)
         self._parent_refresh_timer.setInterval(140)
         self._parent_refresh_timer.timeout.connect(self.on_updated)
+        self._track_layout_timer=QTimer(self)
+        self._track_layout_timer.setSingleShot(True)
+        self._track_layout_timer.timeout.connect(self._refresh_track_layout)
+        self._edit_layout_timer=QTimer(self)
+        self._edit_layout_timer.setSingleShot(True)
+        self._edit_layout_timer.timeout.connect(self._reflow_edit_cards)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         if mode == 'edit':
@@ -144,6 +150,9 @@ class SiparisEditor(QDialog):
         return next((x for x in self.db.siparisler if str(x.get('id')) == str(self.sid)), None)
 
     def build_ui(self):
+        # Cancel pending layouts before replacing their widgets.
+        self._track_layout_timer.stop()
+        self._edit_layout_timer.stop()
         # Reset references to widgets before scheduling their destruction.
         self.track_scroll=None
         self.edit_scroll=None
@@ -575,8 +584,8 @@ class SiparisEditor(QDialog):
         self._track_columns = None
         self._track_layout_signature = None
         self._bulk_toolbar_layout_mode = None
-        QTimer.singleShot(0, self._layout_bulk_toolbar)
-        QTimer.singleShot(0, self.refresh_progress_labels)
+        self.refresh_progress_labels()
+        self._track_layout_timer.start(0)
 
     def make_track_card(self, group, status):
         """Solda daha büyük kapak/bilgi, sağda SB/RNK/PDF işlemleri."""
@@ -685,6 +694,11 @@ class SiparisEditor(QDialog):
         divider.setFrameShape(QFrame.Shape.NoFrame)
         divider.setFixedWidth(1)
         return divider
+
+    def _refresh_track_layout(self):
+        if self.track_scroll is not None:
+            self._layout_bulk_toolbar()
+            self.reflow_track()
 
     def _layout_bulk_toolbar(self):
         if not getattr(self,'_bulk_action_rows',None) or self.track_scroll is None:
@@ -1260,12 +1274,11 @@ class SiparisEditor(QDialog):
     def eventFilter(self, watched, event):
         if (watched is getattr(self,'body',None) and event.type()==QEvent.Type.Resize
                 and getattr(self,'track_scroll',None) is not None):
-            QTimer.singleShot(0,self._layout_bulk_toolbar)
-            QTimer.singleShot(0,self.reflow_track)
+            self._track_layout_timer.start(0)
         if (getattr(self, 'edit_scroll', None) is not None
                 and watched is self.edit_scroll.viewport()
                 and event.type() == QEvent.Type.Resize):
-            QTimer.singleShot(0, self._reflow_edit_cards)
+            self._edit_layout_timer.start(0)
         return super().eventFilter(watched, event)
 
     def _reflow_edit_cards(self):
