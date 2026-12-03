@@ -8,7 +8,14 @@
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Eski ödeme farkı doğrulama ve hata görünürlüğü
+## Son iş: Brüt/net ciro, ödeme farkı ve sipariş yönlendirmesi
+- Dal: integration/erp-accounting-baseline-navigation-20261203; üretim v2.5.3, açık PR görülmedi.
+- Brüt ciro kesinti öncesi, net ciro iadeler ve kayıtlı kargo sonrası; net karta tıklanarak döküm açılır. İade istatistiğindeki tekrarlı brüt ciro kaldırılır.
+- Önceki net tahsilat yalnız toplam olarak biliniyorsa kargo farkı tahmin edilmez; geçmiş doğrulaması veya gerçek net tutarın açık kullanıcı düzeltmesi mümkündür. Kayıtlı sipariş bazlı onay korunur; ETag kontrolü devam eder. Önceden mahsup edilmiş kargo ikinci defa fark oluşturmaz. Canlı 20 Kasım tahsilatı doğrulanmadı; otomatik düzeltme yok.
+- Fark kartı ilgili tamamlanan/arşiv/iade listesindeki kesin sipariş numarasına gider; kitap popup'ı otomatik açılmaz. Kayıtlı iade tutarı ile doğrulanmış ödeme farkı ayrıdır.
+- Regresyon testleri eklendi; CI ve yayın ayrı doğrulanır. Firebase Rules/Hosting, diğer uygulamalar, Suite sürümü ve canlı veriler değiştirilmedi.
+
+## Önceki iş: Eski ödeme farkı doğrulama ve hata görünürlüğü
 - CI 47134374008: 210/211 test başarılı. Yeni senkron rapor testi önceden seçili tarih aralığıyla ilk refresh sırasında takvim ay/yıl alanlarının henüz kurulmadığını ortaya çıkardı. AnalitikView constructor içinde ay/yıl başlatıldı; test değiştirilmedi. Yeni CI bekleniyor.
 - Dal: `integration/erp-accounting-recovery-20261203`; üretim tabanı 5cedabdc1088ea066ac374f792574f70f89d29ab; v2.5.2. Kullanıcı 20 Kasım için 35.931 TL güncel net, eski ödeme bilinmediğinden iki sıfır toplam ve AttributeError ekranı bildirdi.
 - `muhasebe_veri.py`, `rtdb_owner_admin.py`: kullanıcı tarafından tetiklenen geçmiş doğrulaması; onay sonrası kaydedilmiş iade/kargo değişikliklerini tersine alır, yalnız eski tam fingerprint eşleşirse önceki net ve sipariş bazını ETag kontrollü saklar. Eksik geçmiş, başka değişiklik veya imza uyuşmazlığında hiçbir tahmin/kayıt yok; gerçek tutar girişi korunur. Ek RTDB okuması yalnız doğrulama tıklamasında.
