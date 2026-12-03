@@ -569,6 +569,10 @@ def theme_styles(name):
         QLabel#TrackBookName {color:#30465d;}
         QLabel#TrackBookInfo {color:#6e7984;}
         QLabel#TrackCode {background:#efe5d5; color:#976b36; border:1px solid #d1b998;}
+        QPushButton#TrackPrintFilter {background:#e9dfcf;color:#30465d;border:1px solid #b0a08c;}
+        QPushButton#TrackPrintFilter:hover {background:#d8c6ad;border-color:#8c765c;}
+        QPushButton#TrackPrintFilter:checked {background:#c4d9ed;color:#183f65;border:2px solid #497ba5;}
+        QPushButton#TrackPrintFilter:focus {border:2px solid #29445d;}
         QLabel#TrackVariantTitleSB {color:#242930;}
         QFrame#TrackVariantSB,QFrame#PoolVariantSB {background:#e4e7eb;border:1px solid #8e98a2;}
         QLabel#TrackVariantTitleRNK {color:#8a4c20;}
