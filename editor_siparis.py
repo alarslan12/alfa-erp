@@ -584,7 +584,7 @@ class SiparisEditor(QDialog):
         book = self.db.katalog.get(code, {'kod': code, 'isim': group['isim']})
         card = QFrame()
         card.setObjectName('TrackBookCard')
-        card.setMinimumWidth(342)
+        card.setMinimumWidth(356)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         card.setProperty('trackRecent', code == self._recent_code)
         set_boxed_card_style(card, group, status in ('aktif','tamamlandi'))
@@ -768,7 +768,7 @@ class SiparisEditor(QDialog):
         if not self.track_scroll or not hasattr(self,'track_cards_grid'):
             return
         width=self.track_scroll.viewport().width()
-        cols=4 if width>=1480 else 3 if width>=1060 else 2 if width>=710 else 1
+        cols=4 if width>=1480 else 3 if width>=1100 else 2 if width>=735 else 1
         visible_codes=self._visible_track_codes()
         matched={(str(i.get('kod')),str(i.get('tur','SB')).upper()) for i in (self.current() or {}).get('kitaplar',[]) if self._variant_matches(i)}
         for key,entry in self.track_variant_widgets.items():
