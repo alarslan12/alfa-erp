@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.5.0
+# ALFACOPYCENTER Suite v2.5.1
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,17 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_5_0.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_5_1.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.5.1 — Sipariş takibinde görünür ilerleme ve kompakt filtreler
+
+- Hazır ve Koli sayaçları yanında dolu/boş nüsha hapçıkları, büyük adetlerde oransal ilerleme çubuğu.
+- Kısmi ve tam ilerlemede kalın kesikli/düz durum çerçeveleri ve hover vurgusu; renk körü modunda sarı/camgöbeği.
+- Aktif sipariş detayında hatırlanan Tümü / Siyah-Beyaz / Renkli tıklamalı filtreleri ve kompakt Hepsini seç düğmesi. Dar pencerede araçlar iki satıra sığar.
+- Eski kolileme özetleriyle uyumluluk, pencereye bağlı gecikmeli yerleşim ve kaydırma zamanlayıcıları. Sipariş verileri ve iş kuralları korunur.
+- ERP PR #58 kapsam ve Windows regresyon testleri başarılı. Fiziksel ekran ve yoğun spooling yükü manuel doğrulanmadı. Firebase Rules/Hosting ve diğer uygulama iş mantığı değişmedi.
 
 ## v2.5.0 — Baskı türü filtreleri ve sipariş ekranı performansı
 
