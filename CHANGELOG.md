@@ -1,3 +1,11 @@
+## [v2.5.3] — 2026-12-03
+
+- Günlük muhasebe tablosunda tarih başlığı ile bakiye sözlüğü ayrıldı; AttributeError giderildi. Takvim ay/yıl alanları ilk rapordan önce başlatılır.
+- Eski ödeme tutarı, kayıtlı iade ve kargo değişiklikleri geriye alınarak yalnız özgün fingerprint (hash) kesin eşleşirse kurtarılır. Doğrulanamazsa gerçek önceki tutar manuel girilir; tahmin yapılmaz.
+- Belirsiz ödeme tutarları sıfır yerine — veya kısmi toplam olarak gösterilir; HTML raporu aynı ayrımı korur.
+- Hata kaydında gerçek satır sonları kullanılır. Tam analitik rapor, negatif iade farkı, bilinmeyen bakiye ve sipariş kartı bağlantısı regresyon testine dahil edildi.
+- ERP PR #62 kapsam ve Windows regresyon testleri başarılı. Canlı Firebase muhasebe yazımı ve iki cihazlı manuel test yapılmadı. Firebase Rules/Hosting, kullanıcı arşivleri ve diğer uygulama iş mantığı değiştirilmedi.
+
 ## [v2.5.2] — 2026-12-03
 
 - Ödenmiş günün son onaylanan net tutarı korunur; iade ve sonradan eklenen kargo gideri negatif fark, yeni satış pozitif fark olarak ödenmemiş bakiyeye yansır.
