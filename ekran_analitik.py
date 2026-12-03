@@ -553,7 +553,7 @@ class AnalitikView(QWidget):
         self._financial=financial_rows(self.db.siparisler)
         self._balances={day:payment_balance(self.payments,day,self._financial.get(day,{}),self._fingerprints.get(day))
                         for day in set(self._financial)|self.payments.paid}
-        self._paid_days=self.payments.effective_paid(self._fingerprints,self._financial)
+        self._paid_days={day for day in self.payments.paid if not self._balances[day]['review']}
 
     def _period_balances(self):
         start=self.start.isoformat()
@@ -611,7 +611,9 @@ class AnalitikView(QWidget):
             self.payment_note.setText('Eski ödeme tutarı bilinmeyen günleri tek tek seçip önceki ödenen tutarı girin.')
         elif available:
             paid=sum(d in self._paid_days for d in available)
-            self.payment_note.setText(f'{len(available)} tamamlanma günü · {paid} ödenmiş, {len(available)-paid} ödenmemiş')
+            legacy_paid=any(day in self._paid_days and day not in self.payments.baselines for day in available)
+            self.payment_note.setText(f'{len(available)} tamamlanma günü · {paid} ödenmiş, {len(available)-paid} ödenmemiş'+
+                (' · Eski onayları tutar bazlı korumaya almak için ÖDENDİ’ye tekrar basın.' if legacy_paid else ''))
         else:
             self.payment_note.setText('Tamamlanma yok. Varsa önceki ödeme işaretini ÖDENMEDİ ile kaldırabilirsiniz.')
 
@@ -796,7 +798,8 @@ class AnalitikView(QWidget):
         hero.addWidget(note)
         self.result_layout.addWidget(finance)
         if unknown:
-            self.result_layout.addWidget(text(f'{unknown} günün önceki ödeme tutarı bilinmiyor; bu günler ödenen/ödenmeyen toplamlara dahil edilmedi.','AccountingHelp',wrap=True))
+            unresolved=sum(sum(x['gross']-x['shipping'] for x in self._financial.get(day,{}).values()) for day,v in period.items() if v['unknown'])/100
+            self.result_layout.addWidget(text(f'{unknown} günün önceki ödeme tutarı bilinmiyor. Güncel net {money(unresolved)} ödenen/ödenmeyen toplamlara dahil edilmedi.','AccountingHelp',wrap=True))
         self._add_adjustment_cards(period)
 
         # Secondary figures intentionally use the existing, quieter StatPill
