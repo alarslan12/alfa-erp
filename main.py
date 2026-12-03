@@ -779,13 +779,13 @@ def _install_error_diagnostics():
                    'Exception: '+error_type.__name__,
                    *('  '+_Path(frame.filename).name+':'+str(frame.lineno)+
                      ' in '+frame.name for frame in trace[-20:])]
-            outfile.write_text('\\n'.join(lines)+'\\n',encoding='utf-8')
+            outfile.write_text('\n'.join(lines)+'\n',encoding='utf-8')
         except Exception:pass
         try:
             QMessageBox.critical(None,'ALFA ERP beklenmedik hata',
-                 'Uygulamada beklenmedik bir hata oluştu.\\n'
-                 'Hata türü: '+error_type.__name__+'\\n'
-                 'Kayıt: '+str(outfile)+'\\n'
+                 'Uygulamada beklenmedik bir hata oluştu.\n'
+                 'Hata türü: '+error_type.__name__+'\n'
+                 'Kayıt: '+str(outfile)+'\n'
                  'Cihazı yeniden yetkilendirmene gerek yok.')
         except Exception:pass
         # Do not allow the default PySide6 exception hook to abort the process.
