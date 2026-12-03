@@ -400,6 +400,10 @@ class AnalitikView(QWidget):
         self.legacy_btn.clicked.connect(self.enter_legacy_amount)
         self.legacy_btn.hide()
         calendar_layout.addWidget(self.legacy_btn)
+        self.recover_btn=button('Geçmiş kayıtlardan doğrula','AccountingQuick')
+        self.recover_btn.clicked.connect(self.recover_legacy_amount)
+        self.recover_btn.hide()
+        calendar_layout.addWidget(self.recover_btn)
         self.payment_note=QLabel('Ödeme işareti seçili tamamlanma günlerine uygulanır.')
         self.payment_note.setObjectName('AccountingHelp')
         self.payment_note.setWordWrap(True)
@@ -454,7 +458,9 @@ class AnalitikView(QWidget):
         # Qt can deliver a final event while the scroll area is being
         # destroyed. Never dereference a deleted C++ widget at shutdown.
         try:
-            viewport=self.results_scroll.viewport()
+            area=getattr(self,'results_scroll',None)
+            if area is None:return super().eventFilter(watched,event)
+            viewport=area.viewport()
             if watched is viewport and event.type()==QEvent.Type.Resize:
                 if hasattr(self,'_reflow_timer'):
                     self._reflow_timer.start()
@@ -605,10 +611,11 @@ class AnalitikView(QWidget):
         period=self._period_balances() if start else {}
         unknown=[d for d,v in period.items() if v['unknown']]
         self.legacy_btn.setVisible(len(unknown)==1 and not self.end)
+        self.recover_btn.setVisible(len(unknown)==1 and not self.end and self.db.cloud_required and bool(self.cloud_admin_request))
         self.paid_btn.setEnabled(bool(available or self._selected_marked_keys()) and not unknown)
-        self.unpaid_btn.setEnabled(bool(available or self._selected_marked_keys()))
+        self.unpaid_btn.setEnabled(bool(available or self._selected_marked_keys()) and not unknown)
         if unknown:
-            self.payment_note.setText('Eski ödeme tutarı bilinmeyen günleri tek tek seçip önceki ödenen tutarı girin.')
+            self.payment_note.setText('Eski ödeme için önce geçmiş kayıtlardan doğrulamayı deneyin. Doğrulanamazsa gerçek önceki ödenen tutarı girin.')
         elif available:
             paid=sum(d in self._paid_days for d in available)
             legacy_paid=any(day in self._paid_days and day not in self.payments.baselines for day in available)
@@ -627,7 +634,7 @@ class AnalitikView(QWidget):
         end=self.end or self.start
         return sorted(key for key in self.completed_days if self.start<=date.fromisoformat(key)<=end)
 
-    def _save_payment(self,days,paid,legacy=None):
+    def _save_payment(self,days,paid,legacy=None,recovery=None):
         if self.db.cloud_required:
             if not self.cloud_admin_request:
                 raise RuntimeError('Yetkili Yönetici bağlantısı gerekli.')
@@ -637,7 +644,7 @@ class AnalitikView(QWidget):
                 fingerprints={key:self._fingerprints.get(key,'') for key in days},
                 financial={key:self._financial.get(key,{}) for key in days},
                 expected={key:self.payments.cloud_rows.get(key) for key in days},
-                legacy_baselines=legacy)
+                legacy_baselines=legacy,legacy_recovery=recovery)
             self.payments.apply_cloud(result.get('accounting_days',[]))
             self.db.cloud_accounting_rows=result.get('accounting_days',[])
             self.db.cloud_accounting_loaded=True
@@ -646,6 +653,24 @@ class AnalitikView(QWidget):
             changed=self.payments.set_paid(days,paid,self._fingerprints,self._financial,legacy)
         self._update_balances()
         return changed
+
+    def recover_legacy_amount(self):
+        unknown=[day for day,v in self._period_balances().items() if v['unknown']]
+        if len(unknown)!=1 or not self.db.cloud_required:return
+        day=unknown[0]
+        rows=[{k:o[k] for k in ('bulut_id','durum','tamamlanma_tarihi','ciro',
+                'kargo_turu','kargo_ucreti','kitaplar','iade_tarihi','platform','siparis_turu') if k in o}
+              for o in self.db.siparisler
+              if self.db.siparis_durumu(o)=='tamamlandi' and str(o.get('tamamlanma_tarihi',''))[:10]==day]
+        try:
+            self._save_payment([day],True,recovery=rows)
+            self.db.audit.record_action('muhasebe','Geçmiş ödeme doğrulandı',day,
+                                        metadata={'gun':day})
+        except Exception as exc:
+            QMessageBox.warning(self,'Geçmiş ödeme doğrulanamadı',str(exc))
+            return
+        self.paint_calendar()
+        self.show_report()
 
     def enter_legacy_amount(self):
         unknown=[day for day,v in self._period_balances().items() if v['unknown']]
@@ -773,9 +798,9 @@ class AnalitikView(QWidget):
              "Tamamlanan siparişlerin iade düşülmüş satış tutarı"),
             ("İade ve kargo sonrası ciro",money(m["after_shipping"]),"#65d4fc",
              "İade sonrası cirodan kayıtlı kargo giderleri çıkarılmış"),
-            ("Ödenen ciro",money(paid_revenue),"#bba1ff",
+            ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(paid_revenue)+(" +" if unknown else "")),"#bba1ff",
              "Son onaylanan tahsilat tutarı; sonraki farklar hariç"),
-            ("Ödenmeyen ciro",money(unpaid_revenue),"#f7c77c",
+            ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(unpaid_revenue)+(" +" if unknown else "")),"#f7c77c",
              "Yeni ödenmemiş günler ve önceki ödemelerden kalan işaretli fark"),
         ]
         revenue_columns=self._revenue_columns()
