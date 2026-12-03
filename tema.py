@@ -1868,3 +1868,11 @@ QLabel#TrackStepLabel, QLabel#PoolMiniLabel {font-size:12px;font-weight:750;}
 QLabel#TrackStepCount, QLabel#PoolMiniValue {font-size:13px;font-weight:850;padding:1px 3px;}
 QPushButton#TrackStep, QPushButton#PoolMiniStep {padding:0;min-height:0;min-width:0;font-size:14px;font-weight:850;}
 """
+
+QSS += """
+QPushButton#TrackPrintFilter {background:#243951;color:#e9f3ff;border:1px solid #64819f;border-radius:7px;font-size:12px;font-weight:800;padding:0 6px;min-width:0;min-height:0;}
+QPushButton#TrackPrintFilter:hover {background:#34567a;border-color:#a6d3fa;}
+QPushButton#TrackPrintFilter:checked {background:#315d86;color:#fff;border:2px solid #a4d8ff;}
+QPushButton#TrackPrintFilter:focus {border:2px solid #fff;}
+QPushButton#TrackSelectAllToggle {padding:0 3px;min-width:0;font-size:11px;}
+"""
