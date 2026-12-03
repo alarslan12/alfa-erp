@@ -214,7 +214,7 @@ class AlfaMain(QMainWindow):
                                  local_order_sink=self.add_local_derleme if OWNER_EDITION else None)
         self.title_line.insertWidget(1,self.catalog.toolbar,1)
         self.orders=SiparisView(self.db,self.covers,self.open_book_pool,admin_mode=OWNER_EDITION)
-        self.analytics=AnalitikView(self.db,lambda sid:self.orders.open_editor(sid,'track'),
+        self.analytics=AnalitikView(self.db,self.open_accounting_order,
                                      owner_edition=OWNER_EDITION)
         self.inventory=EnvanterView(self.db)
         # General products belong to INVENTORY, not the book catalog.
@@ -691,6 +691,14 @@ class AlfaMain(QMainWindow):
         self.bookpool.showNormal()
         self.bookpool.raise_()
         self.bookpool.activateWindow()
+
+    def open_accounting_order(self,sid):
+        order=next((o for o in self.db.siparisler if str(o.get('id'))==str(sid)),None)
+        if not order:
+            QMessageBox.warning(self,'Sipariş bulunamadı',f'#{sid} numaralı sipariş artık mevcut değil.')
+            return
+        self.open_order_status(self.db.siparis_durumu(order))
+        self.orders.open_editor(sid,'track')
 
     def navigate_to_order(self,sid):
         order=next((o for o in self.db.siparisler
