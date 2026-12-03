@@ -330,26 +330,78 @@ def _acquire_product(client,product_id,quantity,unit_cost):
     raise DeviceError("Stok başka bilgisayarda değişti; yeniden deneyin",409)
 
 
-def _payment(client,days,paid,fingerprints):
+def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_baselines=None):
+    from datetime import date
+    from muhasebe_veri import financial_rows,snapshot_net
+    from mobil_siparis_donusum import _timestamp
+    if not isinstance(days,list) or not days or len(days)>366:
+        raise DeviceError("Geçersiz muhasebe dönemi",422)
+    try:
+        days=list(dict.fromkeys(date.fromisoformat(str(d)).isoformat() for d in days))
+    except ValueError:
+        raise DeviceError("Geçersiz muhasebe tarihi",422) from None
     rows=client._get("accounting") or {}
     existing={str(v.get("accounting_day")):v for v in rows.values()}
     now=datetime.now(timezone.utc).isoformat()
-    result=[]
+    if financial is None or expected is None:
+        # Older client may not overwrite a newer monetary baseline.
+        raise DeviceError("Muhasebe kaydı için Güncelleme Merkezi'nden yeni sürümü yükleyin.",409)
+    if not isinstance(financial,dict) or not isinstance(expected,dict):
+        raise DeviceError("Muhasebe önizlemesi geçersiz",422)
+    if legacy_baselines is not None and (not isinstance(legacy_baselines,dict) or set(legacy_baselines)!=set(days)):
+        raise DeviceError("Eski ödeme tutarı geçersiz",422)
+    # Check the actual financial snapshot against the owner preview, not the
+    # historical fingerprint. No catalog/progress data is needed for money.
+    source=client._get("orders") or {}
+    remote=[]
+    for uid,entry in source.items():
+        if not isinstance(entry,dict) or entry.get("deleted_at") or entry.get("status")!="tamamlandi":continue
+        completed=_timestamp(entry.get("completed_at") or entry.get("created_at"))
+        if completed[:10] not in days:continue
+        remote.append({"bulut_id":uid,"durum":"tamamlandi","tamamlanma_tarihi":completed,
+                       "ciro":entry.get("gross_amount"),"platform":entry.get("platform"),
+                       "kod":entry.get("shipping_reference"),"siparis_turu":entry.get("order_type"),
+                       "kargo_ucreti":entry.get("shipping_fee"),"iade_tarihi":entry.get("returned_at")})
+    actual=financial_rows(remote)
+    prepared=[]
     for day in days:
-        day=str(day)
         previous=existing.get(day)
-        fingerprint=str((fingerprints or {}).get(day) or "")
-        if previous and previous.get("completion_fingerprint") not in (
-              None, "", fingerprint):
-            raise DeviceError("Muhasebe günü değişmiş; yeniden hesaplayın", 409)
-        uid=str(uuid.uuid5(uuid.UUID(WORKSPACE_ID),"accounting:"+day))
-        row={**(previous or {}),"id":(previous or {}).get("id") or uid,
-             "workspace_id":WORKSPACE_ID,"accounting_day":day,
-             "paid":bool(paid), "completion_fingerprint":fingerprint,
-             "paid_at":now if paid else None, "updated_at":now}
-        client._request("PUT","accounting/"+str(row["id"]),row)
-        result.append(row)
-    # Accounting is included in the order revision snapshot protocol.
+        if financial.get(day,{})!=actual.get(day,{}):
+            raise DeviceError("Sipariş tutarları değişmiş veya eşitleme bekliyor. Güncel veriyi kontrol edin.",409)
+        if expected.get(day)!=previous:
+            raise DeviceError("Muhasebe başka cihazda değişti; yeniden kontrol edin.",409)
+        uid=str((previous or {}).get("id") or uuid.uuid5(uuid.UUID(WORKSPACE_ID),"accounting:"+day))
+        path="accounting/"+uid
+        before,etag,_=client._request("GET",path,etag=True)
+        if before!=previous or not etag:
+            raise DeviceError("Muhasebe başka cihazda değişti; yeniden kontrol edin.",409)
+        if legacy_baselines is not None:
+            amount=legacy_baselines[day]
+            if not previous or not previous.get("paid") or isinstance(previous.get("settled_net_cents"),int):
+                raise DeviceError("Eski ödeme kaydı değişmiş; yeniden kontrol edin.",409)
+            if type(amount) is not int or abs(amount)>100000000000000:
+                raise DeviceError("Eski ödeme tutarı geçersiz",422)
+            row={**previous,"settled_net_cents":amount,"settled_orders":None,"updated_at":now}
+        else:
+            current=actual.get(day,{})
+            if paid and not current:
+                raise DeviceError("Seçili günde tamamlanan sipariş bulunmuyor.",409)
+            row={**(previous or {}),"id":uid,"workspace_id":WORKSPACE_ID,"accounting_day":day,
+                 "paid":bool(paid),"completion_fingerprint":str((fingerprints or {}).get(day) or ""),
+                 "paid_at":now if paid else None,"updated_at":now,
+                 "settled_net_cents":snapshot_net(current) if paid else None,
+                 "settled_orders":current if paid else None}
+        prepared.append((path,row,etag))
+    written=0
+    try:
+        for path,row,etag in prepared:
+            client._request("PUT",path,row,match=etag)
+            written+=1
+    except DeviceError as exc:
+        if written:
+            client._bump("orders")
+            raise DeviceError(f"{written} gün kaydedildi; kalan günlerde çakışma var. Güncel muhasebeyi kontrol edin.",409) from exc
+        raise
     client._bump("orders")
     return {"accounting_days":list((client._get("accounting") or {}).values())}
 
@@ -529,7 +581,8 @@ def admin_request(cloud,action,timeout=None,**kwargs):
         return {"url":"data:image/jpeg;base64,"+data}
     if action=="admin_payment":
         return _payment(client,kwargs.get("days") or [],kwargs.get("paid"),
-                        kwargs.get("fingerprints") or {})
+                        kwargs.get("fingerprints") or {},kwargs.get("financial"),
+                        kwargs.get("expected"),kwargs.get("legacy_baselines"))
     if action=="admin_setup_code":
         raise DeviceError(
             "Firebase'de kurulum kodu gerekmez. Personel uygulamasını kurup "
