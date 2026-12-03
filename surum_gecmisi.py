@@ -6,6 +6,13 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.5.1", "Sipariş takibinde görünür ilerleme ve kompakt filtreler", [
+        "Hazır ve Koli sayaçları yanında dolu/boş nüsha hapçıkları, büyük adetlerde oransal ilerleme çubuğu.",
+        "Kısmi ve tam ilerlemede kalın kesikli/düz durum çerçeveleri ve hover vurgusu; renk körü modunda sarı/camgöbeği.",
+        "Aktif sipariş detayında hatırlanan Tümü / Siyah-Beyaz / Renkli tıklamalı filtreleri ve kompakt Hepsini seç düğmesi. Dar pencerede araçlar iki satıra sığar.",
+        "Eski kolileme özetleriyle uyumluluk, pencereye bağlı gecikmeli yerleşim ve kaydırma zamanlayıcıları. Sipariş verileri ve iş kuralları korunur.",
+        "ERP PR #58 kapsam ve Windows regresyon testleri başarılı. Fiziksel ekran ve yoğun spooling yükü manuel doğrulanmadı. Firebase Rules/Hosting ve diğer uygulama iş mantığı değişmedi.",
+    ]),
     ("2.5.0", "Baskı türü filtreleri ve sipariş ekranı performansı", [
         "Sipariş detayında ve genel bakışta ⚫ SİYAH-BEYAZ / 🎨 RENKLİ belirteçleri ve daha okunabilir etiketler.",
         "Baskı türü filtreleri yerelde hatırlanır; hazırlanmayan ve kolilenmeyen filtreleriyle birlikte çalışır. Toplu ilerleme işlemleri seçili görünür baskı türleriyle sınırlıdır.",
