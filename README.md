@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.5.3
+# ALFACOPYCENTER Suite v2.5.4
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,16 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_5_3.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_5_4.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.5.4 — Brüt/net ciro ve muhasebe farkları
+
+- Brüt ciro kesinti öncesi, net ciro iade ve kayıtlı kargo giderleri sonrası gösterilir. Net ciro kartında açılır kesinti dökümü; iade istatistiklerinde tekrarlı brüt ciro kaldırıldı.
+- Önceden ödenmiş kargo tekrar açık fark oluşturmaz. Yalnız toplam tutarı bulunan eski ödeme kayıtları, gerçek net tahsilat girişi veya doğrulanmış geçmişle düzeltilebilir; tahmini kargo farkı gösterilmez.
+- Fark kartları, ilgili siparişin tamamlanan/arşiv/iade listesindeki kesin kaydına yönlendirir.
+- ERP PR #64: 213 regresyon testi ve 4 ek test başarılı. Canlı 20 Kasım tahsilatı ve iki cihazlı manuel doğrulama yapılmadı; Firebase Rules/Hosting ve kullanıcı verileri değişmedi.
 
 ## v2.5.3 — Analitik kararlılığı ve doğrulanabilir eski ödeme tutarları
 
