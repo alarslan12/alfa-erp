@@ -649,10 +649,14 @@ class AnalitikView(QWidget):
         unknown=[day for day,v in self._period_balances().items() if v['unknown']]
         if len(unknown)!=1:return
         day=unknown[0]
+        preview=(self._financial.get(day,{}),self.payments.cloud_rows.get(day),self._balances.get(day))
         amount,ok=QInputDialog.getDouble(self,'Eski ödeme tutarı',
             day+' · Gerçekte daha önce ödenmiş net tutarı girin (TL). Tahmini tutar kullanmayın.',
             0,-1000000000,1000000000,2)
         if not ok:return
+        if preview!=(self._financial.get(day,{}),self.payments.cloud_rows.get(day),self._balances.get(day)):
+            QMessageBox.warning(self,'Muhasebe','Önizleme değişti; yeniden kontrol edin.')
+            return
         try:
             self._save_payment([day],True,{day:cents(amount)})
             self.db.audit.record_action('muhasebe','Eski ödeme tutarı kaydedildi',day,
@@ -685,8 +689,12 @@ class AnalitikView(QWidget):
             prompt=f'{len(days)} günü {label} olarak işaretlemek istiyor musunuz?'
         else:
             prompt=None
+        preview=[(day,self._financial.get(day,{}),self.payments.cloud_rows.get(day),period.get(day)) for day in days]
         if prompt and QMessageBox.question(self,'Muhasebe',prompt,
                 QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+            return
+        if preview!=[(day,self._financial.get(day,{}),self.payments.cloud_rows.get(day),self._balances.get(day)) for day in days]:
+            QMessageBox.warning(self,'Muhasebe','Önizleme değişti; yeniden kontrol edin.')
             return
         try:
             changed=self._save_payment(days,paid)
@@ -965,10 +973,12 @@ class AnalitikView(QWidget):
             day=str(o.get('tamamlanma_tarihi',''))[:10]
             row=self._financial.get(day,{}).get(key,{})
             change=affected.get(day,{}).get('changes',{}).get(key)
-            if change or row.get('missing') or (day in affected and row.get('returned')):
+            legacy_candidate=day in affected and not affected[day]['changes'] and bool(row.get('shipping'))
+            if change or row.get('missing') or (day in affected and row.get('returned')) or legacy_candidate:
                 reasons=[]
                 if row.get('returned'):reasons.append('İade edildi')
                 if row.get('missing'):reasons.append('Kargo ücreti eksik')
+                if legacy_candidate and not reasons:reasons.append('Kargo kayıtlı · eski tutarı doğrula')
                 if change:
                     before=change['before'] or {}
                     after=change['after'] or {}
@@ -976,6 +986,11 @@ class AnalitikView(QWidget):
                     if not reasons:reasons.append('Sipariş tutarı değişti')
                 value=money(change['delta']/100) if change else 'Kontrol et'
                 candidates[(day,key)]=(o,', '.join(reasons),value)
+        for day,v in affected.items():
+            for key,change in v['changes'].items():
+                if (day,key) in candidates:continue
+                existing=next((o for o in self.db.siparisler if str(o.get('bulut_id') or o.get('id'))==key),None)
+                candidates[(day,key)]=(existing or {'id':key},'Tamamlanma döneminden çıktı',money(change['delta']/100))
         if not affected and not candidates:return
         self.result_layout.addWidget(text('ÖDEME FARKLARI / KARGO KONTROLÜ','AnalyticsSection'))
         for day,v in sorted(affected.items(),reverse=True):
@@ -988,7 +1003,7 @@ class AnalitikView(QWidget):
             control=button(f"#{order.get('id')} · {reason}\n{day} · {value}",'AccountingAdjustmentCard')
             control.setMinimumHeight(58)
             control.setToolTip('Normal sipariş detayını aç')
-            control.setEnabled(bool(self.on_open_order))
+            control.setEnabled(bool(self.on_open_order) and any(str(o.get('id'))==str(order.get('id')) for o in self.db.siparisler))
             control.clicked.connect(lambda checked=False,sid=order.get('id'):self.on_open_order(sid))
             grid.addWidget(control,i//2,i%2)
         self.result_layout.addLayout(grid)
