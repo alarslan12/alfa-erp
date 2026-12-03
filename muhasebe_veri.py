@@ -210,6 +210,63 @@ def completion_fingerprints(db):
     return result
 
 
+def recover_legacy_snapshot(day, signature, paid_at, local_orders, remote_orders):
+    """Reverse recorded post-approval financial edits, then prove the old hash.
+    No approximation: missing history or nonmatching signatures return None.
+    """
+    import copy
+    def stamp(value):
+        try:
+            dt=datetime.fromisoformat(str(value).replace('Z','+00:00'))
+            return dt if dt.tzinfo is not None else None
+        except (ValueError,TypeError):
+            return None
+    approved=stamp(paid_at)
+    if not approved or not signature:return None
+    old=[]
+    for row in local_orders:
+        if row.get('durum')!='tamamlandi' or str(row.get('tamamlanma_tarihi',''))[:10]!=day:continue
+        uid=str(row.get('bulut_id') or '')
+        source=remote_orders.get(uid)
+        if not isinstance(source,dict) or source.get('deleted_at'):return None
+        done=stamp(source.get('completed_at') or source.get('created_at'))
+        if not done:return None
+        if done>approved:continue
+        reconstructed=copy.deepcopy(row)
+        changes=[]
+        for event in (source.get('event_log') or {}).values():
+            if not isinstance(event,dict):continue
+            when=stamp(event.get('created_at'))
+            action=event.get('action')
+            if action not in ('shipping_fee_edit','order_return','order_return_undo'):continue
+            if when is None:return None
+            if when>approved:changes.append((when,event))
+        for _,event in sorted(changes,key=lambda x:x[0],reverse=True):
+            detail=event.get('details') or {}
+            if 'before' not in detail or 'after' not in detail:return None
+            before=detail['before']
+            if event['action']=='shipping_fee_edit':
+                if reconstructed.get('kargo_ucreti')!=detail['after']:return None
+                if before is None:
+                    reconstructed.pop('kargo_ucreti',None)
+                    reconstructed.pop('kargo_turu',None)
+                else:
+                    reconstructed['kargo_ucreti']=float(before)
+                    kind=shipping_group(reconstructed)
+                    if kind:reconstructed['kargo_turu']=kind
+            else:
+                if (reconstructed.get('iade_tarihi') or None)!=(detail['after'] or None):return None
+                if before:reconstructed['iade_tarihi']=before
+                else:reconstructed.pop('iade_tarihi',None)
+        old.append(reconstructed)
+    class Historical:
+        siparisler=old
+        @staticmethod
+        def siparis_durumu(row):return row.get('durum')
+    if completion_fingerprints(Historical()).get(day)!=signature:return None
+    return financial_rows(old).get(day,{})
+
+
 def accounting_days(db):
     """Returns completion dates and *informational* active-only creation dates."""
     completed = Counter()
