@@ -15,7 +15,8 @@ from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
 from siparis_uyari import pending_notice, revision, initial_note_notice
 from siparis_uyari_ui import plain
-from siparis_baski_filtresi import print_matches, filtered_group, print_filter_combo
+from siparis_baski_filtresi import print_matches, filtered_group, print_filter_combo, print_filter_buttons
+from siparis_ilerleme_gostergesi import TrackProgressPills
 
 
 def ciro_metinini_sayiya_cevir(raw):
@@ -132,6 +133,7 @@ class SiparisEditor(QDialog):
         self.header_lay.setSpacing(8)
         self.root.addLayout(self.header_lay)
         self.body = QWidget()
+        self.body.installEventFilter(self)
         self.body_lay = QVBoxLayout(self.body)
         self.body_lay.setContentsMargins(0, 0, 0, 0)
         self.body_lay.setSpacing(9)
@@ -212,10 +214,13 @@ class SiparisEditor(QDialog):
             self.body_lay.addStretch()
             return
         if self.mode != 'edit':
-            self.print_filter = print_filter_combo(self.db,self,'detail_print_kind')
+            active_track=self._rendered_status=='aktif'
+            factory=print_filter_buttons if active_track else print_filter_combo
+            self.print_filter = factory(self.db,self,'detail_print_kind')
             self._print_kind = self.print_filter.currentData() or 'all'
             self.print_filter.currentIndexChanged.connect(self._print_filter_changed)
-            self.body_lay.addWidget(self.print_filter,0,Qt.AlignmentFlag.AlignLeft)
+            if not active_track:
+                self.body_lay.addWidget(self.print_filter,0,Qt.AlignmentFlag.AlignLeft)
         if self.mode == 'edit':
             self.build_edit()
         elif self.db.siparis_durumu(order) == 'tamamlandi':
@@ -399,6 +404,8 @@ class SiparisEditor(QDialog):
             boxed = int(item.get('koli', 0))
             controls['hazir'].setText(f'{ready}/{amount}')
             controls['koli'].setText(f'{boxed}/{amount}')
+            controls['hazir_pills'].set_progress(ready,amount)
+            controls['koli_pills'].set_progress(boxed,amount)
             for (field, delta), enabled in buton_durumlari(amount, ready, boxed, active).items():
                 controls['buttons'][(field, delta)].setEnabled(enabled)
         groups = {str(g['kod']): filtered_group(g,self._print_kind) for g in self.db.siparis_gruplari(order)}
@@ -430,20 +437,31 @@ class SiparisEditor(QDialog):
         toolbar_lay.setContentsMargins(12, 9, 12, 10)
         toolbar_lay.setSpacing(8)
         toolbar_lay.addWidget(text('TOPLU İŞLEMLER', 'TrackActionsHeading'))
-        # Tek satır: beş eşit genişlikli kontrol, pencereye göre uyarlanır.
+        # Compact controls share a single row on wide windows; narrower
+        # windows wrap without clipping or hiding any actions.
         self.track_toolbar = toolbar
         row_box = QWidget()
         row_box.setObjectName('TrackActionsRow')
         row_layout = QHBoxLayout(row_box)
         row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(10)
-        self._bulk_row_widgets = [row_box]
-        self._bulk_action_rows = [row_layout]
+        row_layout.setSpacing(6)
+        row_box.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+        second_box=QWidget()
+        second_box.setObjectName('TrackActionsRow')
+        second_box.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+        second_layout=QHBoxLayout(second_box)
+        second_layout.setContentsMargins(0,0,0,0)
+        second_layout.setSpacing(6)
+        self._bulk_row_widgets = [row_box,second_box]
+        self._bulk_action_rows = [row_layout,second_layout]
         toolbar_lay.addWidget(row_box)
+        toolbar_lay.addWidget(second_box)
+        second_box.hide()
 
         self.select_all = button('☐  Hepsini seç', 'TrackSelectAllToggle')
         self.select_all.setCheckable(True)
-        self.select_all.setMinimumHeight(46)
+        self.select_all.setFixedSize(96,46)
+        self.select_all.setAccessibleName('Hepsini seç')
         self.select_all.setToolTip('Görünen kitapları toplu işlem için seç veya seçimi kaldır')
         self.select_all.toggled.connect(self.select_everything)
         # One pillbox split into two independent-looking, mutually exclusive
@@ -519,7 +537,7 @@ class SiparisEditor(QDialog):
             compile_selected.setToolTip('Seçili kitapların orijinal PDF dosyalarını baskı talimatıyla tek ZIP yap')
             compile_selected.clicked.connect(self.compile_selected_order)
             pdf_actions_row.addWidget(compile_selected, 1)
-        self._bulk_widgets=[self.select_all,self.pending_filters,*segments,pdf_actions]
+        self._bulk_widgets=[self.select_all,self.print_filter,self.pending_filters,*segments,pdf_actions]
         self.body_lay.addWidget(toolbar)
 
         self.code_checks = {}
@@ -558,7 +576,7 @@ class SiparisEditor(QDialog):
         self._track_layout_signature = None
         self._bulk_toolbar_layout_mode = None
         QTimer.singleShot(0, self._layout_bulk_toolbar)
-        QTimer.singleShot(0, self.reflow_track)
+        QTimer.singleShot(0, self.refresh_progress_labels)
 
     def make_track_card(self, group, status):
         """Solda daha büyük kapak/bilgi, sağda SB/RNK/PDF işlemleri."""
@@ -566,7 +584,7 @@ class SiparisEditor(QDialog):
         book = self.db.katalog.get(code, {'kod': code, 'isim': group['isim']})
         card = QFrame()
         card.setObjectName('TrackBookCard')
-        card.setMinimumWidth(310)
+        card.setMinimumWidth(342)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         card.setProperty('trackRecent', code == self._recent_code)
         set_boxed_card_style(card, group, status in ('aktif','tamamlandi'))
@@ -669,17 +687,25 @@ class SiparisEditor(QDialog):
         return divider
 
     def _layout_bulk_toolbar(self):
-        """Beş aracı daima tek satırda ve eşit hücrelerde göster."""
-        if not getattr(self, '_bulk_action_rows',None):
+        if not getattr(self,'_bulk_action_rows',None) or self.track_scroll is None:
             return
-        layout = self._bulk_action_rows[0]
-        if layout.count() == len(self._bulk_widgets):
+        # Size hints retain room for full labels and the existing action buttons.
+        controls=self._bulk_widgets
+        required=sum(max(w.minimumWidth(),w.minimumSizeHint().width(),w.sizeHint().width())
+                     for w in controls)+6*(len(controls)-1)+26
+        single=self.body.width()>=required
+        if self._bulk_toolbar_layout_mode==single:
             return
-        while layout.count():
-            layout.takeAt(0)
-        for control in self._bulk_widgets:
-            control.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            layout.addWidget(control, 1, Qt.AlignmentFlag.AlignVCenter)
+        self._bulk_toolbar_layout_mode=single
+        first,second=self._bulk_action_rows
+        for layout in (first,second):
+            while layout.count():
+                layout.takeAt(0)
+        for i,control in enumerate(controls):
+            target=first if single or i<3 else second
+            target.addWidget(control,0 if i==0 else 1,Qt.AlignmentFlag.AlignVCenter)
+            control.show()
+        self._bulk_row_widgets[1].setVisible(not single)
 
     def _needs_preparation(self, code):
         order=self.current()
@@ -734,7 +760,7 @@ class SiparisEditor(QDialog):
         all_selected=bool(visible) and all(self.code_checks[c].isChecked() for c in visible)
         self.select_all.blockSignals(True)
         self.select_all.setChecked(all_selected)
-        self.select_all.setText('✓  Hepsi seçili' if all_selected else '☐  Hepsini seç')
+        self.select_all.setText('✓ Tümü' if all_selected else '☐ Hepsini seç')
         self.select_all.setEnabled(bool(visible))
         self.select_all.blockSignals(False)
 
@@ -742,7 +768,7 @@ class SiparisEditor(QDialog):
         if not self.track_scroll or not hasattr(self,'track_cards_grid'):
             return
         width=self.track_scroll.viewport().width()
-        cols=4 if width>=1480 else 3 if width>=1010 else 2 if width>=650 else 1
+        cols=4 if width>=1480 else 3 if width>=1060 else 2 if width>=710 else 1
         visible_codes=self._visible_track_codes()
         matched={(str(i.get('kod')),str(i.get('tur','SB')).upper()) for i in (self.current() or {}).get('kitaplar',[]) if self._variant_matches(i)}
         for key,entry in self.track_variant_widgets.items():
@@ -809,7 +835,9 @@ class SiparisEditor(QDialog):
             count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             count_label.setMinimumWidth(34)
             row.addWidget(count_label)
-            row.addStretch(1)
+            pills=TrackProgressPills(field,count,amount,frame)
+            entry[field+'_pills']=pills
+            row.addWidget(pills,1)
             minus = button('−', 'TrackStep')
             minus.setFixedSize(24, 24)
             minus.setToolTip(f'{kind} · ' + ('Hazır' if field == 'hazir' else 'Koli') + ' azalt')
@@ -1230,6 +1258,10 @@ class SiparisEditor(QDialog):
         return None
 
     def eventFilter(self, watched, event):
+        if (watched is getattr(self,'body',None) and event.type()==QEvent.Type.Resize
+                and getattr(self,'track_scroll',None) is not None):
+            QTimer.singleShot(0,self._layout_bulk_toolbar)
+            QTimer.singleShot(0,self.reflow_track)
         if (getattr(self, 'edit_scroll', None) is not None
                 and watched is self.edit_scroll.viewport()
                 and event.type() == QEvent.Type.Resize):
