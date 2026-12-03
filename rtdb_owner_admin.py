@@ -384,7 +384,7 @@ def _payment(client,days,paid,fingerprints,financial=None,expected=None,legacy_b
             row={**previous,"settled_net_cents":amount,"settled_orders":None,"updated_at":now}
         else:
             current=actual.get(day,{})
-            if paid and not current:
+            if paid and not current and not previous:
                 raise DeviceError("Seçili günde tamamlanan sipariş bulunmuyor.",409)
             row={**(previous or {}),"id":uid,"workspace_id":WORKSPACE_ID,"accounting_day":day,
                  "paid":bool(paid),"completion_fingerprint":str((fingerprints or {}).get(day) or ""),
