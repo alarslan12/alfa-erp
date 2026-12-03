@@ -125,12 +125,17 @@ class PaymentDays:
                 if not isinstance(stored, dict):
                     raise ValueError('Muhasebe kontrol dosyasında beklenmeyen imza formatı.')
                 self.snapshots = {str(k):str(v) for k,v in stored.items() if k in self.paid}
-                self.baselines={k:v for k,v in value.get('baselines',{}).items() if k in self.paid}
+                raw_baselines=value.get('baselines',{})
+                if not isinstance(raw_baselines,dict):raise ValueError('Muhasebe tutar arşivi geçersiz.')
+                for k,v in raw_baselines.items():
+                    if not isinstance(v,dict) or type(v.get('net')) is not int or not isinstance(v.get('orders'),(dict,type(None))):
+                        raise ValueError('Muhasebe tutar arşivi geçersiz.')
+                self.baselines={k:v for k,v in raw_baselines.items() if k in self.paid}
             except (ValueError, OSError, TypeError) as exc:
                 raise RuntimeError('Muhasebe ödeme dosyası okunamadı; eski kayıt korunuyor.') from exc
 
     def apply_cloud(self, rows):
-        """Authoritative Supabase payment-day mirror; do not write another local copy."""
+        """Authoritative Firebase payment-day mirror; do not write another local copy."""
         valid=[x for x in rows if isinstance(x,dict) and x.get('accounting_day')]
         self.cloud_rows={str(x['accounting_day']):x for x in valid}
         self.paid={str(x['accounting_day']) for x in valid if x.get('paid')}
@@ -365,7 +370,7 @@ def html_report(data, paid_days, review_days=None, balances=None):
     days=''.join('<tr>' + ''.join(f'<td>{esc(v)}</td>' for v in (
         d['date'], d['orders'], money(d['gross']), money(d['shipping']), money(d['gross']-d['shipping']),
         ('ÖNCEKİ TUTAR BİLİNMİYOR' if balances and balances.get(d['date'],{}).get('unknown') else 'FARK: '+money(balances[d['date']]['delta']/100) if balances and d['date'] in review_days and d['date'] in balances else 'ÖDENDİ' if d['date'] in paid_days else 'YENİDEN KONTROL' if d['date'] in review_days else 'ÖDENMEDİ' if d['orders'] else '—')
-    ))+'</tr>' for d in data['daily'] if d['orders'])
+    ))+'</tr>' for d in data['daily'] if d['orders'] or (balances and d['date'] in balances))
     orders=''.join('<tr>' + ''.join(f'<td>{esc(v)}</td>' for v in (
         o.get('id',''), str(o.get('tamamlanma_tarihi',''))[:16].replace('T',' '),
         o.get('platform',''), 'İade edildi' if is_returned(o) else 'Tamamlandı', money(accounting_revenue(o)),
