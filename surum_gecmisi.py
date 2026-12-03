@@ -6,6 +6,13 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.5.2", "Muhasebe ödeme farkları ve güvenli yeniden onay", [
+        "Ödenmiş günün son onaylanan net tutarı korunur; iade ve sonradan eklenen kargo gideri negatif fark, yeni satış pozitif fark olarak ödenmemiş bakiyeye yansır.",
+        "Fark oluşan günler takvimde kesikli çerçeve ve işaretle ayrılır. İade, eksik kargo ve değişen sipariş kartlarından normal sipariş detayına geçilir; HTML raporu aynı muhasebe tutarlarını kullanır.",
+        "Önceki tutar bilinmeyen eski ödeme kayıtları için gerçek tutar bir defa manuel girilir; tahmini tutar kullanılmaz. Eski imzası eşleşen günler ÖDENDİ ile tutar bazlı onaya geçirilir.",
+        "Güncel mali görünüm ve önceki muhasebe kaydı doğrulanarak yeniden onay verilir; eşzamanlı kayıtlar için ETag kontrolü. Mevcut Yönetici cihazlarının tümü yeni sürüme geçirilmelidir.",
+        "ERP PR #60: 208 regresyon testi ve 4 ek kontrol başarılı. Canlı Firebase muhasebe yazımı ve iki cihazlı manuel test yapılmadı. Firebase Rules/Hosting, kullanıcı arşivleri ve diğer uygulama iş mantığı değiştirilmedi.",
+    ]),
     ("2.5.1", "Sipariş takibinde görünür ilerleme ve kompakt filtreler", [
         "Hazır ve Koli sayaçları yanında dolu/boş nüsha hapçıkları, büyük adetlerde oransal ilerleme çubuğu.",
         "Kısmi ve tam ilerlemede kalın kesikli/düz durum çerçeveleri ve hover vurgusu; renk körü modunda sarı/camgöbeği.",
