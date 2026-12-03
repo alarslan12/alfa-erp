@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import QUrl
 from widgets import button, text, scrollable
-from muhasebe_veri import PaymentDays, accounting_days, completed_summary, html_report, completion_fingerprints, accounting_revenue, after_shipping_revenue, financial_rows, payment_balance, cents
+from muhasebe_veri import PaymentDays, accounting_days, completed_summary, html_report, completion_fingerprints, accounting_revenue, after_shipping_revenue, financial_rows, payment_balance, cents, original_revenue
 from takvim import MONTHS, WEEK
 from ayar_yonetimi import accessible_ui_color
 from analitik_pasta import PlatformRevenueDonut
@@ -243,28 +243,40 @@ class StatPill(QFrame):
 
 class RevenuePill(QFrame):
     """Prominent, accessible revenue/receivables metric with context."""
-    def __init__(self, title, value, accent, meaning):
+    def __init__(self, title, value, accent, meaning, details=None):
         super().__init__()
+        self._details=details
         self.setObjectName("AnalyticsRevenuePill")
         self.setFixedHeight(108)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout=QVBoxLayout(self)
         layout.setContentsMargins(14,12,12,9)
         layout.setSpacing(4)
-        heading=QLabel(title)
+        heading=QLabel(title+(' ▾' if details is not None else ''))
         heading.setObjectName("AnalyticsRevenuePillTitle")
         layout.addWidget(heading)
         total=QLabel(str(value))
         total.setObjectName("AnalyticsRevenuePillAmount")
         total.setStyleSheet(f"color:{accessible_ui_color(accent)};")
         total.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        total.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        if details is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setToolTip('Kesinti dökümünü aç / kapat')
+        else:
+            total.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(total,1)
         note=QLabel(meaning)
         note.setObjectName("AnalyticsRevenuePillHint")
         note.setWordWrap(True)
         note.setToolTip(meaning)
         layout.addWidget(note)
+
+    def mouseReleaseEvent(self,event):
+        if self._details is not None and event.button()==Qt.MouseButton.LeftButton:
+            self._details.setVisible(self._details.isHidden())
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class AnalitikView(QWidget):
@@ -612,8 +624,10 @@ class AnalitikView(QWidget):
         available=self._selected_completed_keys()
         period=self._period_balances() if start else {}
         unknown=[d for d,v in period.items() if v['unknown']]
-        self.legacy_btn.setVisible(len(unknown)==1 and not self.end)
-        self.recover_btn.setVisible(len(unknown)==1 and not self.end and self.db.cloud_required and bool(self.cloud_admin_request))
+        correctable=self._legacy_days(period)
+        self.legacy_btn.setVisible(len(correctable)==1 and not self.end)
+        self.legacy_btn.setText('Önceki net tahsilatı düzelt' if correctable and not unknown else 'Önceki ödenen tutarı gir')
+        self.recover_btn.setVisible(len(correctable)==1 and not self.end and self.db.cloud_required and bool(self.cloud_admin_request))
         self.paid_btn.setEnabled(bool(available or self._selected_marked_keys()) and not unknown)
         self.unpaid_btn.setEnabled(bool(available or self._selected_marked_keys()) and not unknown)
         if unknown:
@@ -656,8 +670,12 @@ class AnalitikView(QWidget):
         self._update_balances()
         return changed
 
+    def _legacy_days(self,period):
+        return [day for day,v in period.items() if day in self.payments.paid and
+                (v['unknown'] or (day in self.payments.baselines and not isinstance(self.payments.baselines[day].get('orders'),dict)))]
+
     def recover_legacy_amount(self):
-        unknown=[day for day,v in self._period_balances().items() if v['unknown']]
+        unknown=self._legacy_days(self._period_balances())
         if len(unknown)!=1 or not self.db.cloud_required:return
         day=unknown[0]
         rows=[{k:o[k] for k in ('bulut_id','durum','tamamlanma_tarihi','ciro',
@@ -675,13 +693,13 @@ class AnalitikView(QWidget):
         self.show_report()
 
     def enter_legacy_amount(self):
-        unknown=[day for day,v in self._period_balances().items() if v['unknown']]
+        unknown=self._legacy_days(self._period_balances())
         if len(unknown)!=1:return
         day=unknown[0]
         preview=(self._financial.get(day,{}),self.payments.cloud_rows.get(day),self._balances.get(day))
         amount,ok=QInputDialog.getDouble(self,'Eski ödeme tutarı',
             day+' · Gerçekte daha önce ödenmiş net tutarı girin (TL). Tahmini tutar kullanmayın.',
-            0,-1000000000,1000000000,2)
+            (self._balances.get(day,{}).get('paid') or 0)/100,-1000000000,1000000000,2)
         if not ok:return
         if preview!=(self._financial.get(day,{}),self.payments.cloud_rows.get(day),self._balances.get(day)):
             QMessageBox.warning(self,'Muhasebe','Önizleme değişti; yeniden kontrol edin.')
@@ -796,10 +814,10 @@ class AnalitikView(QWidget):
         explanation.setWordWrap(True)
         hero.addWidget(explanation)
         revenue=[
-            ("İade sonrası ciro",money(m["gross"]),MINT,
-             "Tamamlanan siparişlerin iade düşülmüş satış tutarı"),
-            ("İade ve kargo sonrası ciro",money(m["after_shipping"]),"#65d4fc",
-             "İade sonrası cirodan kayıtlı kargo giderleri çıkarılmış"),
+            ("Brüt ciro",money(m["gross_before_returns"]),MINT,
+             "İade ve kargo kesintilerinden önceki satış toplamı"),
+            ("Net ciro",money(m["after_shipping"]),"#65d4fc",
+             "İade ve kargo düşülmüş · kesinti dökümü için tıklayın"),
             ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period_balances.values()) else money(paid_revenue)+(" · kısmi" if unknown else "")),"#bba1ff",
              "Son onaylanan tahsilat tutarı; sonraki farklar hariç"),
             ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period_balances.values()) else money(unpaid_revenue)+(" · kısmi" if unknown else "")),"#f7c77c",
@@ -809,15 +827,23 @@ class AnalitikView(QWidget):
         cards=QGridLayout()
         cards.setHorizontalSpacing(10)
         cards.setVerticalSpacing(10)
+        details=QLabel(f"Brüt ciro: {money(m['gross_before_returns'])}\n"
+                       f"İade kesintisi: −{money(m['returned_revenue'])}\n"
+                       f"Kargo kesintisi: −{money(m['shipping_total'])}\n"
+                       f"Net ciro: {money(m['after_shipping'])}")
+        details.setObjectName("AnalyticsRevenueFormula")
+        details.setWordWrap(True)
+        details.hide()
         for i,(label,value,accent,meaning) in enumerate(revenue):
-            cards.addWidget(RevenuePill(label,value,accent,meaning),
+            cards.addWidget(RevenuePill(label,value,accent,meaning,details if i==1 else None),
                             i//revenue_columns,i%revenue_columns)
         for column in range(revenue_columns):
             cards.setColumnStretch(column,1)
         hero.addLayout(cards)
+        hero.addWidget(details)
         note=QLabel(
-            "İade ve kargo sonrası ciro = İade sonrası ciro − kayıtlı kargo "
-            "giderleri. Bu tutar net kâr değildir; baskı, işçilik ve "
+            "Net ciro = Brüt ciro − iadeler − kayıtlı kargo giderleri. "
+            "Bu tutar net kâr değildir; baskı, işçilik ve "
             "komisyon giderleri ayrıca düşülmemiştir."
         )
         note.setObjectName("AnalyticsRevenueFormula")
@@ -833,7 +859,6 @@ class AnalitikView(QWidget):
         # design. Similar averages live together, away from key money figures.
         groups=[
             ('İADE İSTATİSTİKLERİ · TAMAMLANMA DÖNEMİ','returns',[
-                ('İade öncesi ciro',money(m['gross_before_returns']),BLUE),
                 ('İade edilen satış',money(m['returned_revenue']),'#dcb0ff'),
                 ('İade edilen sipariş',integer(m['returned_orders']),'#dcb0ff'),
                 ('İade / sipariş oranı',f"%{m['return_order_ratio']:.1f}",'#dcb0ff'),
@@ -1003,18 +1028,16 @@ class AnalitikView(QWidget):
             day=str(o.get('tamamlanma_tarihi',''))[:10]
             row=self._financial.get(day,{}).get(key,{})
             change=affected.get(day,{}).get('changes',{}).get(key)
-            legacy_candidate=day in affected and not affected[day]['changes'] and bool(row.get('shipping'))
-            if change or row.get('missing') or (day in affected and row.get('returned')) or legacy_candidate:
+            if change or row.get('missing') or (day in affected and row.get('returned')):
                 reasons=[]
-                if row.get('returned'):reasons.append('İade edildi')
+                if row.get('returned'):reasons.append('İade edildi · '+money(original_revenue(o)))
                 if row.get('missing'):reasons.append('Kargo ücreti eksik')
-                if legacy_candidate and not reasons:reasons.append('Kargo kayıtlı · eski tutarı doğrula')
                 if change:
                     before=change['before'] or {}
                     after=change['after'] or {}
                     if before.get('shipping')!=after.get('shipping'):reasons.append('Kargo düzeltildi')
                     if not reasons:reasons.append('Sipariş tutarı değişti')
-                value=money(change['delta']/100) if change else 'Kontrol et'
+                value=money(change['delta']/100) if change else ('Kargo tutarı girilmemiş' if row.get('missing') else 'Kayıtlı iade · ödeme farkı doğrulanmadı')
                 candidates[(day,key)]=(o,', '.join(reasons),value)
         for day,v in affected.items():
             for key,change in v['changes'].items():
@@ -1025,6 +1048,8 @@ class AnalitikView(QWidget):
         self.result_layout.addWidget(text('ÖDEME FARKLARI / KARGO KONTROLÜ','AnalyticsSection'))
         for day,v in sorted(affected.items(),reverse=True):
             label='Önceki tutar bilinmiyor' if v['unknown'] else money(v['delta']/100)
+            if not v['unknown'] and not v.get('breakdown_known'):
+                label+=' · Önceki tahsilat yalnız toplam olarak kayıtlı; farkın sipariş dağılımı doğrulanmadı.'
             self.result_layout.addWidget(text(day+' · '+label,'AccountingHelp'))
         # Keep the list compact and use the normal order opening route.
         grid=QGridLayout()
@@ -1032,7 +1057,7 @@ class AnalitikView(QWidget):
         for i,((day,key),(order,reason,value)) in enumerate(sorted(candidates.items(),reverse=True)):
             control=button(f"#{order.get('id')} · {reason}\n{day} · {value}",'AccountingAdjustmentCard')
             control.setMinimumHeight(58)
-            control.setToolTip('Normal sipariş detayını aç')
+            control.setToolTip('İlgili siparişi listede göster')
             control.setEnabled(bool(self.on_open_order) and any(str(o.get('id'))==str(order.get('id')) for o in self.db.siparisler))
             control.clicked.connect(lambda checked=False,sid=order.get('id'):self.on_open_order(sid))
             grid.addWidget(control,i//2,i%2)

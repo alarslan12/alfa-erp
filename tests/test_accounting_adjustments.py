@@ -33,6 +33,29 @@ class AccountingDifferenceTests(unittest.TestCase):
             b=payment_balance(PaymentDays(folder),DAY,rows[DAY],'new')
             self.assertEqual((b['paid'],b['delta'],b['review']),(465000,0,False))
 
+    def test_already_paid_shipping_is_not_deducted_again_on_refund(self):
+        orders=[order('a',36042,platform='Açık adres',kargo_ucreti=111),
+                order('b',565)]
+        with tempfile.TemporaryDirectory() as folder:
+            p=PaymentDays(folder)
+            p.set_paid([DAY],True,{DAY:'old'},financial_rows(orders))
+            orders[1]['iade_tarihi']=DAY
+            rows=financial_rows(orders)
+            b=payment_balance(p,DAY,rows[DAY],'new')
+            self.assertEqual((b['paid'],b['delta']),(3649600,-56500))
+            self.assertEqual(set(b['changes']),{'b'})
+
+    def test_amount_only_legacy_correction_preserves_order_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p=PaymentDays(folder)
+            p.set_paid([DAY],True,{DAY:'old'})
+            rows=financial_rows([order('a',36042,kargo_ucreti=111)])
+            p.set_paid([DAY],True,{DAY:'new'},rows,{DAY:3604200})
+            p.set_paid([DAY],True,{DAY:'new'},rows,{DAY:3649600})
+            b=payment_balance(PaymentDays(folder),DAY,rows[DAY],'new')
+            self.assertEqual((b['paid'],b['delta']),(3649600,-56500))
+            self.assertFalse(b['breakdown_known'])
+
     def test_new_order_positive_delta_and_progress_only_no_difference(self):
         rows=[order('a',100)]
         with tempfile.TemporaryDirectory() as folder:

@@ -549,6 +549,13 @@ class WindowsGuiTests(unittest.TestCase):
                 self.assertEqual(view.filtered(),[])
                 view.set_range(created,created)
                 self.assertEqual([o['id'] for o in view.filtered()],[order['id']])
+                order['tamamlanma_tarihi']=created+'T11:00:00'
+                self.assertTrue(view.focus_order(order['id']))
+                self.assertTrue(view._archive_open)
+                order['iade_tarihi']=completed+'T12:00:00'
+                self.assertTrue(view.focus_order(order['id']))
+                self.assertTrue(view._returns_open)
+                self.assertEqual([o['id'] for o in view.filtered()],[order['id']])
             finally:
                 view.close()
                 view.deleteLater()
@@ -607,6 +614,16 @@ class WindowsGuiTests(unittest.TestCase):
                 self.assertEqual(len(cards),1)
                 cards[0].click()
                 self.assertEqual(opened,[orders[0]['id']])
+                from ekran_analitik import RevenuePill
+                from PySide6.QtTest import QTest
+                from PySide6.QtCore import Qt
+                pills=view.result_content.findChildren(RevenuePill)
+                net=next(p for p in pills if p._details is not None)
+                self.assertTrue(net._details.isHidden())
+                self.assertIn('İade kesintisi',net._details.text())
+                self.assertIn('565.00',net._details.text())
+                QTest.mouseClick(net,Qt.MouseButton.LeftButton)
+                self.assertFalse(net._details.isHidden())
             finally:
                 view.close()
                 view.deleteLater()

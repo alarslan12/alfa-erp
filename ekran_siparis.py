@@ -477,7 +477,9 @@ class SiparisView(QWidget):
                 continue
             if self.to_date and date > self.to_date:
                 continue
-            if query and not metin_eslesiyor_mu(query, self.db.siparis_ara_metin(order)):
+            if query.startswith('#') and query[1:].isdigit():
+                if str(order.get('id'))!=query[1:]:continue
+            elif query and not metin_eslesiyor_mu(query, self.db.siparis_ara_metin(order)):
                 continue
             result.append(order)
         reverse = not self.reverse_btn.isChecked()
@@ -824,8 +826,19 @@ class SiparisView(QWidget):
             error(self, f'Sipariş #{sid} düzenleme ekranı açılamadı:\n{type(exc).__name__}: {exc}')
 
     def focus_order(self, sid):
-        """Kitap havuzundaki sipariş bağlantısına tıklandığında ilgili kartı gösterir."""
+        """Show the exact order in its actual return/archive scope."""
         sid = str(sid)
+        order=next((o for o in self.current() if str(o.get('id'))==sid),None)
+        if order is None:return False
+        if self.status=='tamamlandi':
+            self.shipping_filter.blockSignals(True)
+            self.shipping_filter.setCurrentIndex(0)
+            self.shipping_filter.blockSignals(False)
+            self._returns_open=is_returned(order)
+            self._archive_open=not self._returns_open and bool(ayir_tamamlananlar([order])[1])
+            self.date_mode.blockSignals(True)
+            self.date_mode.setCurrentIndex(self.date_mode.findData('completed'))
+            self.date_mode.blockSignals(False)
         self.from_date = self.to_date = None
         self.calendar_btn.setText('▦  Takvim')
         self.day.blockSignals(True)
@@ -833,15 +846,19 @@ class SiparisView(QWidget):
         self.day.blockSignals(False)
         self._search_timer.stop()
         self.search.blockSignals(True)
-        self.search.setText(sid)
+        self.search.setText('#'+sid if sid.isdigit() else sid)
         self.search.blockSignals(False)
-        self.refresh_rows(reset_position=True)
+        self._completed_page=0
+        self.refresh(reset_date=True)
         if sid in self._row_cache:
             self.mark_recent(sid)
             row = self._row_cache[sid]
             row.setProperty('orderFocused', True)
             row.style().unpolish(row);row.style().polish(row)
             row.update()
+            self.rows_scroll.ensureWidgetVisible(row)
+            return True
+        return False
 
     def print_selected(self):
         orders = [o for o in self.current() if str(o['id']) in self.selected]

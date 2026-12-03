@@ -698,7 +698,7 @@ class AlfaMain(QMainWindow):
             QMessageBox.warning(self,'Sipariş bulunamadı',f'#{sid} numaralı sipariş artık mevcut değil.')
             return
         self.open_order_status(self.db.siparis_durumu(order))
-        self.orders.open_editor(sid,'track')
+        self.orders.focus_order(sid)
 
     def navigate_to_order(self,sid):
         order=next((o for o in self.db.siparisler

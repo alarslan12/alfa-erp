@@ -100,7 +100,7 @@ def payment_balance(payments, day, rows, signature):
             changes[key]={'before':before,'after':after,'delta':net(after)-net(before)}
     delta=current-old['net']
     return {'paid':old['net'],'delta':delta,'review':bool(delta or changes),
-            'unknown':False,'changes':changes}
+            'unknown':False,'changes':changes,'breakdown_known':isinstance(previous,dict)}
 
 
 class PaymentDays:
@@ -164,7 +164,7 @@ class PaymentDays:
                 snapshots.pop(day, None)
         if legacy_baselines is not None:
             for day,amount in legacy_baselines.items():
-                if day not in self.paid or day in baselines:raise ValueError('Eski ödeme artık değişmiş.')
+                if day not in self.paid or isinstance(baselines.get(day,{}).get('orders'),dict):raise ValueError('Doğrulanmış ödeme kaydı değiştirilemez.')
                 baselines[day]={'net':int(amount),'orders':None}
             newer=self.paid.copy()
             snapshots=dict(self.snapshots)
