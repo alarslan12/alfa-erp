@@ -404,12 +404,15 @@ def html_report(data, paid_days, review_days=None, balances=None):
         paid_amount=sum(v['paid'] or 0 for v in balances.values())/100
         unpaid_amount=sum(v['delta'] or 0 for v in balances.values())/100
         unknown=sum(v['unknown'] for v in balances.values())
+    known=not unknown or any(not v['unknown'] for v in (balances or {}).values())
+    def balance_money(value):
+        return ('—' if not known else money(value)+(' · kısmi' if unknown else ''))
     rows=[('Tamamlanan sipariş',metric['orders']),('İade öncesi ciro',money(metric['gross_before_returns'])),
           ('İade tutarı',money(metric['returned_revenue'])),('İade sonrası ciro',money(metric['gross'])),
           ('İade edilen sipariş',metric['returned_orders']),('İade / sipariş',f"%{metric['return_order_ratio']:.1f}"),
           ('İade / ciro',f"%{metric['return_revenue_ratio']:.1f}"),
-          ('Ödenen ciro · iade/kargo sonrası',money(paid_amount)),
-          ('Ödenmeyen ciro · iade/kargo sonrası',money(unpaid_amount)),
+          ('Ödenen ciro · iade/kargo sonrası',balance_money(paid_amount)),
+          ('Ödenmeyen ciro · iade/kargo sonrası',balance_money(unpaid_amount)),
           ('Telafi kargo',money(metric['shipping_telafi'])),('Açık adres kargo',money(metric['shipping_acik_adres'])),
           ('Toplam kargo',money(metric['shipping_total'])),('İade ve kargo sonrası ciro',money(metric['after_shipping'])),
           ('Ortalama sipariş',money(metric['avg_order'])),('Toplam kitap',metric['books']),
