@@ -770,10 +770,10 @@ class AnalitikView(QWidget):
                 clear_layout(item.layout())
         title=text('TAMAMLANAN SİPARİŞLER · MUHASEBE ÖZETİ','AnalyticsSection')
         self.result_layout.addWidget(title)
-        period=self._period_balances()
-        paid_revenue=sum(v['paid'] or 0 for v in period.values())/100
-        unpaid_revenue=sum(v['delta'] or 0 for v in period.values())/100
-        unknown=sum(v['unknown'] for v in period.values())
+        period_balances=self._period_balances()
+        paid_revenue=sum(v['paid'] or 0 for v in period_balances.values())/100
+        unpaid_revenue=sum(v['delta'] or 0 for v in period_balances.values())/100
+        unknown=sum(v['unknown'] for v in period_balances.values())
         paid_days_count=sum(1 for d in self.latest['daily'] if d['orders'] and d['date'] in self._paid_days)
         total_work_days=max(0,int(m.get('working_days',0)))
         # The four amounts people look for first have their OWN visual group.
@@ -798,9 +798,9 @@ class AnalitikView(QWidget):
              "Tamamlanan siparişlerin iade düşülmüş satış tutarı"),
             ("İade ve kargo sonrası ciro",money(m["after_shipping"]),"#65d4fc",
              "İade sonrası cirodan kayıtlı kargo giderleri çıkarılmış"),
-            ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(paid_revenue)+(" · kısmi" if unknown else "")),"#bba1ff",
+            ("Ödenen ciro",("—" if unknown and not any(not v["unknown"] for v in period_balances.values()) else money(paid_revenue)+(" · kısmi" if unknown else "")),"#bba1ff",
              "Son onaylanan tahsilat tutarı; sonraki farklar hariç"),
-            ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period.values()) else money(unpaid_revenue)+(" · kısmi" if unknown else "")),"#f7c77c",
+            ("Ödenmeyen ciro",("—" if unknown and not any(not v["unknown"] for v in period_balances.values()) else money(unpaid_revenue)+(" · kısmi" if unknown else "")),"#f7c77c",
              "Yeni ödenmemiş günler ve önceki ödemelerden kalan işaretli fark"),
         ]
         revenue_columns=self._revenue_columns()
@@ -823,9 +823,9 @@ class AnalitikView(QWidget):
         hero.addWidget(note)
         self.result_layout.addWidget(finance)
         if unknown:
-            unresolved=sum(sum(x['gross']-x['shipping'] for x in self._financial.get(day,{}).values()) for day,v in period.items() if v['unknown'])/100
+            unresolved=sum(sum(x['gross']-x['shipping'] for x in self._financial.get(day,{}).values()) for day,v in period_balances.items() if v['unknown'])/100
             self.result_layout.addWidget(text(f'{unknown} günün önceki ödeme tutarı bilinmiyor. Güncel net {money(unresolved)} ödenen/ödenmeyen toplamlara dahil edilmedi.','AccountingHelp',wrap=True))
-        self._add_adjustment_cards(period)
+        self._add_adjustment_cards(period_balances)
 
         # Secondary figures intentionally use the existing, quieter StatPill
         # design. Similar averages live together, away from key money figures.
@@ -940,8 +940,8 @@ class AnalitikView(QWidget):
         summary_layout=QVBoxLayout(summary_panel)
         summary_layout.setContentsMargins(12,12,12,12)
         summary_layout.setSpacing(10)
-        period=f'{self.start:%d.%m} – {(self.end or self.start):%d.%m}'
-        summary_heading=QLabel('ÖZET GÖSTERGELER · '+period)
+        period_caption=f'{self.start:%d.%m} – {(self.end or self.start):%d.%m}'
+        summary_heading=QLabel('ÖZET GÖSTERGELER · '+period_caption)
         summary_heading.setObjectName('AnalyticsGroupTitle')
         summary_layout.addWidget(summary_heading)
         summary_grid=QGridLayout()
@@ -982,7 +982,7 @@ class AnalitikView(QWidget):
         self.result_layout.addWidget(text('GÜNLÜK MUHASEBE','AnalyticsSection'))
         rows=[]
         for item in reversed(daily):
-            v=period.get(item['date'])
+            v=period_balances.get(item['date'])
             if not item['orders'] and not v:continue
             paid='ÖNCEKİ TUTAR ?' if v and v['unknown'] else 'FARK VAR' if v and v['review'] else 'ÖDENDİ' if item['date'] in self._paid_days else 'ÖDENMEDİ'
             delta='—' if not v or v['unknown'] else money(v['delta']/100)
