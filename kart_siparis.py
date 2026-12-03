@@ -41,8 +41,9 @@ def pool_cover_group(row):
 def _track_progress_style(card,group,active):
     """Give tracking cards a stable status outline independent of cover colors."""
     total=max(0,int(group.get('adet',0) or 0))
-    ready=min(total,max(0,int(group.get('hazir',0) or 0))) if active else 0
-    boxed=min(ready,max(0,int(group.get('koli',0) or 0))) if active else 0
+    boxed=min(total,max(0,int(group.get('koli',0) or 0))) if active else 0
+    # A boxed copy is necessarily prepared; older summaries may omit hazir.
+    ready=max(boxed,min(total,max(0,int(group.get('hazir',0) or 0)))) if active else 0
     card._track_progress_group={'adet':total,'hazir':ready,'koli':boxed}
     card._track_progress_active=active
     accessible=colorblind_enabled()
@@ -62,7 +63,7 @@ def _track_progress_style(card,group,active):
             edge=('#007b98' if light else '#00dfff') if packing else ('#946800' if light else '#ffde2f')
             tint='rgba(0,185,220,28)' if packing else 'rgba(255,205,35,24)'
         else:
-            edge=('#137c49' if light else '#50d794') if packing else ('#206bc3' if light else '#69b8ff')
+            edge=('#137c49' if light else '#36a86e') if packing else ('#206bc3' if light else '#69b8ff')
             tint='rgba(35,195,112,27)' if packing else 'rgba(65,145,230,25)'
         hover=QColor(edge).darker(120).name() if light else QColor(edge).lighter(130).name()
         style='solid' if stage in ('boxed','ready') else 'dashed'
