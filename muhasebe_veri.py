@@ -11,7 +11,7 @@ import json
 import os
 import tempfile
 import hashlib
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from analitik_veri import read_date, num, shipping_group
 from siparis_arsivi import is_returned, shipping_fee_entered
@@ -50,6 +50,59 @@ def after_shipping_revenue(order):
     return accounting_revenue(order) - accounting_shipping(order)
 
 
+def cents(value):
+    return int((Decimal(str(value))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
+
+
+def financial_rows(orders):
+    """Stable financial snapshot, independent of catalog/progress edits."""
+    result=defaultdict(dict)
+    for order in orders:
+        if order.get('durum')!='tamamlandi':continue
+        day=read_date(order.get('tamamlanma_tarihi'))
+        if not day:continue
+        key=str(order.get('bulut_id') or order.get('id'))
+        result[day.isoformat()][key]={
+            'gross':cents(accounting_revenue(order)),
+            'shipping':cents(accounting_shipping(order)),
+            'returned':is_returned(order),
+            'missing':shipping_group(order) in ('telafi','acik_adres') and not shipping_fee_entered(order),
+        }
+    return dict(result)
+
+
+def snapshot_net(rows):
+    return sum(x['gross']-x['shipping'] for x in rows.values())
+
+
+def payment_balance(payments, day, rows, signature):
+    current=snapshot_net(rows)
+    old=payments.baselines.get(day)
+    marked=day in payments.paid
+    if not marked:
+        return {'paid':0,'delta':current,'review':False,'unknown':False,'changes':{}}
+    if old is None:
+        if payments.snapshots.get(day)==signature and signature:
+            old={'net':current,'orders':rows}
+        elif not payments.snapshots.get(day):
+            # Legacy approvals with no signature also have no reliable amount.
+            return {'paid':None,'delta':None,'review':True,'unknown':True,'changes':{}}
+        else:
+            return {'paid':None,'delta':None,'review':True,'unknown':True,'changes':{}}
+    previous=old.get('orders')
+    changes={}
+    if isinstance(previous,dict):
+        for key in sorted(set(previous)|set(rows)):
+            before=previous.get(key)
+            after=rows.get(key)
+            if before==after:continue
+            def net(x):return x['gross']-x['shipping'] if x else 0
+            changes[key]={'before':before,'after':after,'delta':net(after)-net(before)}
+    delta=current-old['net']
+    return {'paid':old['net'],'delta':delta,'review':bool(delta or changes),
+            'unknown':False,'changes':changes}
+
+
 class PaymentDays:
     """Kullanıcı veri klasöründe atomik kayıt. Geçersiz dosyayı sessizce ezmez."""
     filename = 'alfa_muhasebe_gunleri.json'
@@ -58,6 +111,8 @@ class PaymentDays:
         self.path = Path(data_dir) / self.filename
         self.paid = set()
         self.snapshots = {}
+        self.baselines = {}
+        self.cloud_rows = {}
         if self.path.exists():
             try:
                 value = json.loads(self.path.read_text(encoding='utf-8'))
@@ -70,37 +125,55 @@ class PaymentDays:
                 if not isinstance(stored, dict):
                     raise ValueError('Muhasebe kontrol dosyasında beklenmeyen imza formatı.')
                 self.snapshots = {str(k):str(v) for k,v in stored.items() if k in self.paid}
+                self.baselines={k:v for k,v in value.get('baselines',{}).items() if k in self.paid}
             except (ValueError, OSError, TypeError) as exc:
                 raise RuntimeError('Muhasebe ödeme dosyası okunamadı; eski kayıt korunuyor.') from exc
 
     def apply_cloud(self, rows):
         """Authoritative Supabase payment-day mirror; do not write another local copy."""
         valid=[x for x in rows if isinstance(x,dict) and x.get('accounting_day')]
+        self.cloud_rows={str(x['accounting_day']):x for x in valid}
         self.paid={str(x['accounting_day']) for x in valid if x.get('paid')}
+        self.baselines={str(x['accounting_day']):{'net':x['settled_net_cents'],
+                        'orders':x.get('settled_orders')}
+                        for x in valid if x.get('paid') and isinstance(x.get('settled_net_cents'),int)}
         self.snapshots={str(x['accounting_day']):str(x['completion_fingerprint'])
                         for x in valid if x.get('paid') and x.get('completion_fingerprint')}
 
-    def effective_paid(self, signatures):
+    def effective_paid(self, signatures, rows=None):
+        if rows is not None:
+            return {day for day in self.paid if not payment_balance(self,day,rows.get(day,{}),signatures.get(day))['review']}
         # A new completed order or changed ciro/kargo invalidates a day's approval.
         return {day for day in self.paid if not self.snapshots.get(day) or
                 self.snapshots[day] == signatures.get(day)}
 
-    def set_paid(self, keys, paid, signatures=None):
+    def set_paid(self, keys, paid, signatures=None, rows=None, legacy_baselines=None):
         keys = {date.fromisoformat(str(d)).isoformat() for d in keys}
         newer = (self.paid | keys) if paid else (self.paid - keys)
         snapshots = dict(self.snapshots)
+        baselines = dict(self.baselines)
         if paid and signatures is not None:
             snapshots.update({day:signatures[day] for day in keys if day in signatures})
         elif not paid:
             for day in keys:
                 snapshots.pop(day, None)
-        if newer == self.paid and snapshots == self.snapshots:
+        if legacy_baselines is not None:
+            for day,amount in legacy_baselines.items():
+                if day not in self.paid or day in baselines:raise ValueError('Eski ödeme artık değişmiş.')
+                baselines[day]={'net':int(amount),'orders':None}
+            newer=self.paid.copy()
+            snapshots=dict(self.snapshots)
+        elif paid and rows is not None:
+            baselines.update({day:{'net':snapshot_net(rows.get(day,{})),'orders':rows.get(day,{})} for day in keys})
+        elif not paid:
+            for day in keys:baselines.pop(day,None)
+        if newer == self.paid and snapshots == self.snapshots and baselines==self.baselines:
             return False
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix='.alfa_payment_', suffix='.tmp', dir=self.path.parent)
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump({'version':2, 'paid':sorted(newer), 'snapshots':snapshots}, f, ensure_ascii=False, indent=2)
+                json.dump({'version':3, 'paid':sorted(newer), 'snapshots':snapshots,'baselines':baselines}, f, ensure_ascii=False, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.path)
@@ -109,6 +182,7 @@ class PaymentDays:
                 os.unlink(tmp)
         self.paid = newer
         self.snapshots = snapshots
+        self.baselines = baselines
         return True
 
 
@@ -254,7 +328,7 @@ def completed_summary(db, start, end):
             'daily':points,'platforms':platforms,'books_ranked':books}
 
 
-def html_report(data, paid_days, review_days=None):
+def html_report(data, paid_days, review_days=None, balances=None):
     """Single-file, print-friendly HTML with escaped user-controlled text."""
     review_days = set(review_days or [])
     def esc(val): return escape(str(val), quote=True)
@@ -262,12 +336,18 @@ def html_report(data, paid_days, review_days=None):
     metric=data['metrics']
     paid_amount=sum(after_shipping_revenue(o) for o in data['orders']
                     if str(o.get('tamamlanma_tarihi',''))[:10] in paid_days)
+    unpaid_amount=metric['after_shipping']-paid_amount
+    unknown=0
+    if balances is not None:
+        paid_amount=sum(v['paid'] or 0 for v in balances.values())/100
+        unpaid_amount=sum(v['delta'] or 0 for v in balances.values())/100
+        unknown=sum(v['unknown'] for v in balances.values())
     rows=[('Tamamlanan sipariş',metric['orders']),('İade öncesi ciro',money(metric['gross_before_returns'])),
           ('İade tutarı',money(metric['returned_revenue'])),('İade sonrası ciro',money(metric['gross'])),
           ('İade edilen sipariş',metric['returned_orders']),('İade / sipariş',f"%{metric['return_order_ratio']:.1f}"),
           ('İade / ciro',f"%{metric['return_revenue_ratio']:.1f}"),
           ('Ödenen ciro · iade/kargo sonrası',money(paid_amount)),
-          ('Ödenmeyen ciro · iade/kargo sonrası',money(metric['after_shipping']-paid_amount)),
+          ('Ödenmeyen ciro · iade/kargo sonrası',money(unpaid_amount)),
           ('Telafi kargo',money(metric['shipping_telafi'])),('Açık adres kargo',money(metric['shipping_acik_adres'])),
           ('Toplam kargo',money(metric['shipping_total'])),('İade ve kargo sonrası ciro',money(metric['after_shipping'])),
           ('Ortalama sipariş',money(metric['avg_order'])),('Toplam kitap',metric['books']),
@@ -280,10 +360,11 @@ def html_report(data, paid_days, review_days=None):
           ('Farklı kitap çeşidi',metric['unique_books']),
           ('Tamamlanan iş günü',metric['working_days']),
           ('Kargo / ciro oranı',f"{metric['shipping_ratio']:.1f}%")]
+    if unknown:rows.append(('Önceki ödeme tutarı bilinmeyen gün',unknown))
     kpis=''.join(f'<div class="kpi"><small>{esc(k)}</small><strong>{esc(v)}</strong></div>' for k,v in rows)
     days=''.join('<tr>' + ''.join(f'<td>{esc(v)}</td>' for v in (
         d['date'], d['orders'], money(d['gross']), money(d['shipping']), money(d['gross']-d['shipping']),
-        'ÖDENDİ' if d['date'] in paid_days else 'YENİDEN KONTROL' if d['date'] in review_days else 'ÖDENMEDİ' if d['orders'] else '—'
+        ('ÖNCEKİ TUTAR BİLİNMİYOR' if balances and balances.get(d['date'],{}).get('unknown') else 'FARK: '+money(balances[d['date']]['delta']/100) if balances and d['date'] in review_days and d['date'] in balances else 'ÖDENDİ' if d['date'] in paid_days else 'YENİDEN KONTROL' if d['date'] in review_days else 'ÖDENMEDİ' if d['orders'] else '—')
     ))+'</tr>' for d in data['daily'] if d['orders'])
     orders=''.join('<tr>' + ''.join(f'<td>{esc(v)}</td>' for v in (
         o.get('id',''), str(o.get('tamamlanma_tarihi',''))[:16].replace('T',' '),
