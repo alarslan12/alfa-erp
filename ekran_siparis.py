@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QFrame, QToolButton, QListView, QAbstractItemView, QSizePolicy, QDialog, QGridLayout, QInputDialog
 )
 from PySide6.QtCore import Qt, QTimer
-from widgets import text, button, scrollable, error, confirm
+from widgets import text, button, scrollable, error, confirm, show_popup
 from utils import metin_eslesiyor_mu
 from kart_siparis import SiparisKarti
 from editor_siparis import SiparisEditor
@@ -798,7 +798,7 @@ class SiparisView(QWidget):
                     self.windows.pop(key, None)
                     window = build_track_window()
                     window.add_order(sid)
-                window.showNormal()
+                show_popup(window)
                 window.raise_()
                 window.activateWindow()
             except Exception as exc:
@@ -811,7 +811,7 @@ class SiparisView(QWidget):
             if key in self.windows:
                 try:
                     window = self.windows[key]
-                    window.showNormal()
+                    show_popup(window)
                     window.raise_()
                     window.activateWindow()
                     return

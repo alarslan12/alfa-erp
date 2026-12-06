@@ -219,3 +219,8 @@
 **Bir sonraki adım:** PR otomatik kalite testleri ve birleştirme sonrası **merkezi release** sürecinde tek Suite v2.x sürüm yükseltmesi. Bu ERP PR'ı ortak sürüm dosyalarını değiştirmez.
 
 Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
+
+## ERP popup büyütme · 06.12.2026
+- Dal: integration/erp-popup-maximize-20261206; üretim v2.5.4, taban 0a091a907abfb55666140c4fd99a3deebb25e37a. PR #66 ayrı ve CI başarılı; yerel derleme dosya seçicisi değişiklikleri bu PR'da yeniden yazılmaz (farklı satırlar). Birleştirme öncesi iki PR uyumu kontrol edilir.
+- ERP sipariş takip/ayrıntı/düzenleme (ayrılmış sekmeler dahil), kitap havuzu, yerel derleme, sipariş oluşturma, envanter, duyuru/güncelleme, hata detayları ve sipariş notu/uyarı pencerelerine Windows büyütme/geri yükleme ve F11 tam ekran/geri dönüş. Tekrar açma ve sekmeye dönme büyütmeyi sıfırlamaz. Gömülü editörler, küçük sistem onayları, takvim ve sabit araç pencereleri değişmez.
+- Modality/parent/close davranışı korunur; Qt testleri eklenir. Fiziksel Windows başlık çubuğu doğrulanmadı. Canlı Firebase, diğer uygulamalar, ortak sürüm ve yayın değişmez.

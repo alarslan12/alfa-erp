@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from surum_gecmisi import release_history_markdown
+from widgets import configure_popup_window
 from alfa_guncelleme import (
     check_for_update,download_update,launch_update,UpdateError,
 )
@@ -62,6 +63,7 @@ class UpdateDialog(QDialog):
         self.release=None
         self.verified=None
         self._workers=set()
+        configure_popup_window(self)
         self.setWindowTitle("ALFA ERP · Güncelleme Merkezi")
         self.resize(650,480)
         root=QVBoxLayout(self)

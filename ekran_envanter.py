@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QInputDialog
 )
 from inventory_batches import sorted_batches, batch_stock_value
+from widgets import configure_popup_window
 
 
 class MosaicLayout(QLayout):
@@ -77,6 +78,7 @@ class ProductDialog(QDialog):
         self.catalog_only=catalog_only
         self.product=dict(product or {})
         self.image_bytes=None
+        configure_popup_window(self)
         self.setWindowTitle('Ürün düzenle' if product else 'Yeni ürün oluştur')
         self.resize(640,710)
         self.setMinimumWidth(530)
@@ -415,7 +417,7 @@ class EnvanterView(QWidget):
 
     def show_details(self,product):
         """All purchase lots, including exhausted ones, visible in one product."""
-        dialog=QDialog(self)
+        dialog=QDialog(self);configure_popup_window(dialog)
         dialog.setWindowTitle('Ürün ve alım partileri · '+str(product.get('title') or 'Ürün'))
         dialog.resize(740,610)
         layout=QVBoxLayout(dialog)
@@ -468,7 +470,7 @@ class EnvanterView(QWidget):
             QMessageBox.information(self,'Envanter',
                 'Önce Envanter → Genel Ürünler sekmesinde ürün kartı oluştur.')
             return
-        dialog=QDialog(self);dialog.setWindowTitle('Yeni stok alımı · Fiyat partisi')
+        dialog=QDialog(self);configure_popup_window(dialog);dialog.setWindowTitle('Yeni stok alımı · Fiyat partisi')
         dialog.resize(610,325)
         layout=QVBoxLayout(dialog)
         intro=QLabel('Her alış ayrı tarih, saat ve birim maliyetle saklanır. '
@@ -560,7 +562,7 @@ class EnvanterView(QWidget):
         if not lots:
             QMessageBox.information(self,'Envanter','Satılabilir stok partisi bulunmuyor.')
             return
-        dialog=QDialog(self)
+        dialog=QDialog(self);configure_popup_window(dialog)
         dialog.setWindowTitle('Satış · Alım partisini ve satış fiyatını seç')
         dialog.resize(680,400)
         theme=str(QApplication.instance().property('alfa_theme') or 'koyu')

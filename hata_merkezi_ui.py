@@ -11,6 +11,9 @@ from PySide6.QtWidgets import (
 )
 
 
+from widgets import configure_popup_window
+
+
 def local_time(value):
     try:
         return datetime.fromisoformat(
@@ -168,7 +171,7 @@ class ErrorInbox(QWidget):
         if entry is None:
             QMessageBox.information(self,"Hata Merkezi","Önce rapor seç.")
             return
-        dialog=QDialog(self)
+        dialog=QDialog(self);configure_popup_window(dialog)
         dialog.setWindowTitle("ALFA hata raporu · "+report_id[:25])
         dialog.resize(650,500)
         col=QVBoxLayout(dialog)

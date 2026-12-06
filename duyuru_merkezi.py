@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton,QComboBox,QMessageBox
 )
 from alfa_hatalar import report_manual_error
+from widgets import configure_popup_window
 from guncelleme_arayuzu import UpdateDialog
 from surum_gecmisi import release_history_markdown
 
@@ -40,6 +41,7 @@ def _skin(dialog):
 class AnnouncementsDialog(QDialog):
     def __init__(self,version,edition,storage,release=None,parent=None):
         super().__init__(parent)
+        configure_popup_window(self)
         self.setWindowTitle("ALFA ERP · Duyuru ve Güncelleme Merkezi")
         self.setObjectName("AlfaAnnouncementsDialog")
         self.resize(680,560)
@@ -90,6 +92,7 @@ class AnnouncementsDialog(QDialog):
 class ManualReportDialog(QDialog):
     def __init__(self,parent=None):
         super().__init__(parent)
+        configure_popup_window(self)
         self.setWindowTitle("ALFA ERP · Hata Bildir")
         self.resize(430,280)
         _skin(self)
