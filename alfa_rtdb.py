@@ -1007,11 +1007,19 @@ class Workstation:
                     DB_URL+"/"+path+".json?auth="+token+
                     ("&"+urllib.parse.urlencode(query) if query else ""),
                     headers={"Accept":"text/event-stream"})
+                connected_at=time.monotonic()
                 with urllib.request.urlopen(req,timeout=75) as stream:
-                    pause=1
                     event=""
                     while not stop_requested():
-                        line=stream.readline().decode("utf-8","replace").strip()
+                        raw=stream.readline()
+                        if not raw:
+                            # EOF is not an SSE blank separator. A closed socket
+                            # otherwise spins forever at full CPU without reconnecting.
+                            break
+                        if stop_requested():break
+                        if time.monotonic()-connected_at>=30:
+                            pause=1
+                        line=raw.decode("utf-8","replace").strip()
                         if not line:
                             if event in ("put","patch"):
                                 if location == "checkout":

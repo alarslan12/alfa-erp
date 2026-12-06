@@ -105,6 +105,11 @@ class Sync(QObject):
         self.current_batch = None
         self.isolate_batch=False
         self._realtime_watchers=[]
+        self._realtime_pending=False
+        self._realtime_timer=QTimer(self)
+        self._realtime_timer.setSingleShot(True)
+        self._realtime_timer.setInterval(90)
+        self._realtime_timer.timeout.connect(self.pull)
         self._last_status = None
         self.timer = QTimer(self)
         self._recent_until = time.monotonic() + 16
@@ -144,8 +149,16 @@ class Sync(QObject):
         QTimer.singleShot(100,self.pull)
 
     def _realtime_event(self):
-        self.force_pull=True
-        QTimer.singleShot(90,self.pull)
+        # Revision notifications and checkout events are hints, not reasons
+        # to unconditionally download every historical order.
+        self._realtime_pending=True
+        self._schedule_realtime_pull()
+
+    def _schedule_realtime_pull(self):
+        if (self._realtime_pending and self.pull_task is None
+                and not self._realtime_timer.isActive()
+                and time.monotonic()>=self._pull_retry_after):
+            self._realtime_timer.start()
 
     def _stop_realtime_watchers(self):
         for watcher in self._realtime_watchers:
@@ -194,6 +207,11 @@ class Sync(QObject):
             self.force_pull = True
         self._last_pending_count = self.db.pending_count
         known,initial=self._revision_request()
+        # Consume only the request that this worker is about to handle.
+        # A push during the request can set force_pull again.
+        self.force_pull=False
+        self._realtime_pending=False
+        self._realtime_timer.stop()
         worker=Pull(self.client,known,initial,parent=self)
         self.pull_task=worker
 
@@ -208,13 +226,15 @@ class Sync(QObject):
                     if changes:
                         self._recent_until = time.monotonic()+18
                         self.changed.emit(changes)
-                    self.force_pull=False
                 self.last_pulse=payload['pulse']
                 self._consecutive_pull_failures=0
                 self._pull_retry_after=0
                 self._retune_poll()
                 pending=self.db.pending_count
                 self._status(True, f'Bulut bağlı · {pending} işlem sırada' if pending else 'Bulut bağlı')
+                self._schedule_realtime_pull()
+                if self.force_pull and not self._realtime_timer.isActive():
+                    self._realtime_timer.start()
             except Exception as exc:
                 self.force_pull=True
                 self._consecutive_pull_failures+=1
@@ -300,7 +320,8 @@ class Sync(QObject):
                 allowed={'commit','status','progress','notice_ack','shipping_fee','return_state'}
                 # Whitelisted operation category only; never send the raw
                 # conflict reason, order ID or payload in telemetry.
-                record_operational_error("RejectedWrite_"+(kind if kind in allowed else "other"),status)
+                record_operational_error("RejectedWrite_"+(kind if kind in allowed else "other"),status,
+                                         reason=message)
                 self.retry_after=time.monotonic()+0.25
                 self._status(True,
                     f'{len(self.db._conflicts)} çakışma kayıt altına alındı · '

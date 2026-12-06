@@ -2,13 +2,18 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.2 (03.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.4 (06.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Brüt/net ciro, ödeme farkı ve sipariş yönlendirmesi
+## Son iş: Yerel derleme Windows dosya seçicisi
+- Dal: fix/erp-local-file-dialog-com-20261206; üretim tabanı 0a091a907abfb55666140c4fd99a3deebb25e37a; açık PR yok.
+- Kullanıcı logunda v2.5.4 ExternalOrderDialog.pick_files satır 190 üzerinde tekrarlanan 0x80040155 (COM interface not registered). Native Windows PDF ve klasör seçimleri yerine Qt widget tabanlı seçim. Çoklu seçim, PDF filtreleme, iptal ve mevcut PDF doğrulama korunur.
+- Windows regresyonuna picker seçeneği ve iptal testi eklendi. Fiziksel Windows kabuk hatası yeniden üretilmedi; eski access violation kayıtlarının kesin nedeni ve personel 422 olayı ayrı, doğrulanmadı. Firebase, diğer uygulamalar ve sürüm değişmedi.
+
+## Önceki iş: Brüt/net ciro, ödeme farkı ve sipariş yönlendirmesi
 - Dal: integration/erp-accounting-baseline-navigation-20261203; üretim v2.5.3, açık PR görülmedi.
 - Brüt ciro kesinti öncesi, net ciro iadeler ve kayıtlı kargo sonrası; net karta tıklanarak döküm açılır. İade istatistiğindeki tekrarlı brüt ciro kaldırılır.
 - Önceki net tahsilat yalnız toplam olarak biliniyorsa kargo farkı tahmin edilmez; geçmiş doğrulaması veya gerçek net tutarın açık kullanıcı düzeltmesi mümkündür. Kayıtlı sipariş bazlı onay korunur; ETag kontrolü devam eder. Önceden mahsup edilmiş kargo ikinci defa fark oluşturmaz. Canlı 20 Kasım tahsilatı doğrulanmadı; otomatik düzeltme yok.
@@ -221,6 +226,12 @@
 Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
 
 ## ERP popup büyütme · 06.12.2026
-- Dal: integration/erp-popup-maximize-20261206; üretim v2.5.4, taban 0a091a907abfb55666140c4fd99a3deebb25e37a. PR #66 ayrı ve CI başarılı; yerel derleme dosya seçicisi değişiklikleri bu PR'da yeniden yazılmaz (farklı satırlar). Birleştirme öncesi iki PR uyumu kontrol edilir.
+- Dal: integration/erp-popup-maximize-20261206; üretim v2.5.4, taban 0a091a907abfb55666140c4fd99a3deebb25e37a. PR #66 CI başarılı ve üretime birleşti; bu PR'ın birleştirme çatışması iki değişiklik korunarak uzlaştırıldı.
 - ERP sipariş takip/ayrıntı/düzenleme (ayrılmış sekmeler dahil), kitap havuzu, yerel derleme, sipariş oluşturma, envanter, duyuru/güncelleme, hata detayları ve sipariş notu/uyarı pencerelerine Windows büyütme/geri yükleme ve F11 tam ekran/geri dönüş. Tekrar açma ve sekmeye dönme büyütmeyi sıfırlamaz. Gömülü editörler, küçük sistem onayları, takvim ve sabit araç pencereleri değişmez.
 - Modality/parent/close davranışı korunur; Qt testleri eklenir. Fiziksel Windows başlık çubuğu doğrulanmadı. Canlı Firebase, diğer uygulamalar, ortak sürüm ve yayın değişmez.
+
+## Uzun çalışma süresi ve hata teşhisi · 06.12.2026
+- RTDB SSE EOF okuma döngüsünün CPU'yu sürekli tüketmesi engellendi; kontrollü yeniden bağlantı ve geri çekilme. Canlı bildirimleri tek zamanlayıcıda birleştir, değişmeyen revision için tam sipariş çekme; çekim sırasında gelen yeni zorunlu uzlaştırmayı kaybetme.
+- Tam sipariş görüntüsünün GUI işleme maliyetinde yinelenen katalog kopyası ve bekleyen olay taraması kaldırıldı; değişmeyen üretim geçmişi yeniden diske yazılmaz.
+- 422 reddinde yalnız sabit neden sınıfı, native logda yalnız izinli hata kodu telemetriye eklenir. Rapor ekranında eski kodlarla uyumlu açıklamalar, kuyruk uyarısı ve COM teşhisi. Ham hata/stack, kimlik ve müşteri verileri yüklenmez.
+- Regresyonlar: EOF ve reconnect, SSE zamanlayıcı birleştirme, kod sınıflandırma, rapor kuyruğu. Gerçek cihazda uzun süreli donmanın tek sebebi veya fiziksel COM hatasının giderildiği henüz doğrulanmadı. Firebase Rules/Hosting, yerel kayıtlar ve diğer uygulamalar korunur. Kullanıcı ortak yayını onayladı; merkezi release ayrı CI gerektirir.

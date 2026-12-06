@@ -205,9 +205,25 @@ class ErrorInbox(QWidget):
                 'progress':'Hazırlama / kolileme','notice_ack':'Sipariş notu onayı',
                 'shipping_fee':'Kargo ücreti','return_state':'İade işlemi'}
         stage=next((label for key,label in stages.items()
-                    if "RejectedWrite_"+key+"Error" in kind),"Bu raporda belirtilmemiş")
+                    if re.search(r"RejectedWrite_"+re.escape(key)+r"(?:_[A-Za-z]+)?Error",kind)),"Bu raporda belirtilmemiş")
         heading,help_text=descriptions.get(number,("Teknik olay",
             "Kesin neden için olay kaynağı ve varsa Python yığınını inceleyin."))
+        if number=="422" and stage=="Hazırlama / kolileme":
+            help_text="İşlem sunucuda reddedildi; yerel çakışma arşivinden nedeni ve güncel siparişi kontrol edin. "
+            help_text+=next((msg for reason,msg in {
+                "CountBounds":"Hazırlanan/kolilenen adet sipariş sınırını aşıyor. Eşzamanlı işlemleri kontrol edin.",
+                "NoticePending":"Sipariş değişiklik bildirimi okunup onaylanmalı.",
+                "MissingItem":"Kitap veya baskı türü artık bulunmuyor; güncel siparişi açın.",
+                "InvalidItems":"Sipariş kitap satırları geçersiz."
+            }.items() if "_"+reason+"Error" in kind),"Eski rapor kesin nedeni içermiyor.")
+        if kind.startswith("NativeCrash"):
+            heading="Windows / Qt native olay"
+            help_text={
+                "NativeCrash_COMInterfaceNotRegistered":"0x80040155 · COM arayüzü kayıtlı değil. Dosya seçici için Qt alternatifi eklendi.",
+                "NativeCrash_COMCallout":"0x8001010D · COM çağrı kısıtlaması; kesin kaynak için yerel log gerekli.",
+                "NativeCrash_AccessViolation":"Bellek erişim ihlali; kesin kaynak için yerel log gerekli."
+            }.get(kind,"Önceki oturumda native hata kaydı oluştu; kesin neden bu raporda yok.")
+            help_text+=" Yerel kayıt: %LOCALAPPDATA%\\AlfaERP\\logs\\fatal_error.log"
         trace="\n".join(f"{x.get('file','?')}:{x.get('line','?')} → {x.get('function','?')}"
                         for x in frames if isinstance(x,dict))
         details.setPlainText(

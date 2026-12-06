@@ -58,6 +58,41 @@ class SyncResilienceTests(unittest.TestCase):
         self.assertTrue(initial)
         self.assertIsNone(known)
 
+    def test_realtime_notifications_coalesce_without_forcing_snapshot(self):
+        self.sync._realtime_event()
+        self.sync._realtime_event()
+        self.assertTrue(self.sync._realtime_timer.isActive())
+        self.assertTrue(self.sync._realtime_pending)
+        self.assertFalse(self.sync.force_pull)
+        self.sync._realtime_timer.stop()
+        self.sync.pull_task=object()
+        self.sync._realtime_event()
+        self.assertFalse(self.sync._realtime_timer.isActive())
+        self.sync.pull_task=None
+        self.sync._schedule_realtime_pull()
+        self.assertTrue(self.sync._realtime_timer.isActive())
+        self.sync._realtime_timer.stop()
+
+    def test_sse_eof_reconnects_without_spinning(self):
+        from unittest.mock import patch, MagicMock
+        from alfa_rtdb import Workstation
+        client=MagicMock()
+        client._get_id_token.return_value='test'
+        stream=MagicMock()
+        stream.__enter__.return_value=stream
+        stream.readline.side_effect=[b'event: put\\n',b'\\n',b'',AssertionError('EOF was read again')]
+        stopped=[False]
+        calls=[]
+        def sleep(seconds):
+            calls.append(seconds)
+            stopped[0]=True
+        with patch('alfa_rtdb.urllib.request.urlopen',return_value=stream), patch('alfa_rtdb.time.sleep',side_effect=sleep):
+            notify=MagicMock()
+            Workstation.watch(client,notify,lambda:stopped[0])
+        self.assertEqual(stream.readline.call_count,3)
+        notify.assert_called_once()
+        self.assertEqual(calls,[1])
+
     def test_one_round_trip_pull_respects_order_revision(self):
         client=FakeWorkstation()
         result=[]
