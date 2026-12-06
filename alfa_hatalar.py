@@ -184,11 +184,13 @@ class ErrorReporter:
 
     def _sender(self):
         while not self._shutting_down:
-            path_text=self.queue.get()  # no repeated requests while idle
-            if path_text is None:break
+            wake=self.queue.get()  # no repeated requests while idle
+            if wake is None or self._shutting_down:break
             try:
-                path=Path(path_text)
-                if not path.is_file():continue
+                # Coalesced wakeups may refer to a report already sent. Always
+                # select the oldest durable file when consuming a wakeup.
+                path=next(iter(sorted(self.directory.glob("error_*.json"))),None)
+                if path is None:continue
                 data=json.loads(path.read_text(encoding="utf-8"))
                 client=self.device_provider()
                 if client is None or not getattr(client,"paired",False):
