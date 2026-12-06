@@ -2,13 +2,18 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.2 (03.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.4 (06.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
-## Son iş: Brüt/net ciro, ödeme farkı ve sipariş yönlendirmesi
+## Son iş: Yerel derleme Windows dosya seçicisi
+- Dal: fix/erp-local-file-dialog-com-20261206; üretim tabanı 0a091a907abfb55666140c4fd99a3deebb25e37a; açık PR yok.
+- Kullanıcı logunda v2.5.4 ExternalOrderDialog.pick_files satır 190 üzerinde tekrarlanan 0x80040155 (COM interface not registered). Native Windows PDF ve klasör seçimleri yerine Qt widget tabanlı seçim. Çoklu seçim, PDF filtreleme, iptal ve mevcut PDF doğrulama korunur.
+- Windows regresyonuna picker seçeneği ve iptal testi eklendi. Fiziksel Windows kabuk hatası yeniden üretilmedi; eski access violation kayıtlarının kesin nedeni ve personel 422 olayı ayrı, doğrulanmadı. Firebase, diğer uygulamalar ve sürüm değişmedi.
+
+## Önceki iş: Brüt/net ciro, ödeme farkı ve sipariş yönlendirmesi
 - Dal: integration/erp-accounting-baseline-navigation-20261203; üretim v2.5.3, açık PR görülmedi.
 - Brüt ciro kesinti öncesi, net ciro iadeler ve kayıtlı kargo sonrası; net karta tıklanarak döküm açılır. İade istatistiğindeki tekrarlı brüt ciro kaldırılır.
 - Önceki net tahsilat yalnız toplam olarak biliniyorsa kargo farkı tahmin edilmez; geçmiş doğrulaması veya gerçek net tutarın açık kullanıcı düzeltmesi mümkündür. Kayıtlı sipariş bazlı onay korunur; ETag kontrolü devam eder. Önceden mahsup edilmiş kargo ikinci defa fark oluşturmaz. Canlı 20 Kasım tahsilatı doğrulanmadı; otomatik düzeltme yok.

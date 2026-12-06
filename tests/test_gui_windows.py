@@ -387,7 +387,14 @@ class WindowsGuiTests(unittest.TestCase):
             try:
                 dialog.reference.setText('EXT-ORDER')
                 dialog.price.setValue(100)
-                dialog.add_paths([str(source),str(source)])
+                from unittest.mock import patch
+                from PySide6.QtWidgets import QFileDialog
+                with patch.object(QFileDialog, 'getOpenFileNames', return_value=([], 'PDF (*.pdf)')) as picker:
+                    dialog.pick_files()
+                    self.assertEqual(dialog.table.rowCount(),0)
+                    self.assertTrue(picker.call_args.kwargs['options'] & QFileDialog.Option.DontUseNativeDialog)
+                    picker.return_value=([str(source),str(source)], 'PDF (*.pdf)')
+                    dialog.pick_files()
                 self.assertEqual(dialog.table.rowCount(),1)
                 dialog.files[0]['kind'].setCurrentText('RNK')
                 dialog.files[0]['qty'].setValue(2)
