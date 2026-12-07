@@ -6,6 +6,13 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.5.5", "Uzun çalışma kararlılığı, hata teşhisi ve tam ekran", [
+        "Uzun çalışma kararlılığı: Firebase SSE bağlantısı kapandığında boş okuma döngüsü durdurulur; kontrollü yeniden bağlantı ve geri çekilme uygulanır. Bildirimler birleştirilir, gereksiz tam sipariş çekimleri ve arşiv yazımları azaltılır.",
+        "Hata teşhisi: 422 hazırlama/kolileme nedenleri ve bilinen Windows COM/native hata kodları güvenli sınıflarla gösterilir; rapor uyandırma kuyruğu sınırlıdır. Ham hata mesajı veya müşteri verisi yüklenmez.",
+        "Sipariş detayları, ayrılmış sekmeler, kitap havuzu, yerel derlemeler ve diğer geniş ERP pencerelerinde büyütme, geri yükleme ve F11 tam ekran. Tekrar açılışta pencere durumu korunur.",
+        "Yerel derleme PDF ve klasör seçimi Qt üzerinden yapılır; Windows native COM seçici kaynaklı riski azaltır. Çoklu seçim ve iptal korunur.",
+        "ERP PR #66 ve #67 birleşti; 221 regresyon ve 4 ek test başarılı. Gerçek cihazda saatler süren donma ve Windows COM hatası yeniden üretilmedi. Firebase Rules/Hosting, canlı veriler ve diğer uygulamaların iş mantığı değiştirilmedi.",
+    ]),
     ("2.5.4", "Brüt/net ciro ve muhasebe farkları", [
         "Brüt ciro kesinti öncesi, net ciro iade ve kayıtlı kargo giderleri sonrası gösterilir. Net ciro kartında açılır kesinti dökümü; iade istatistiklerinde tekrarlı brüt ciro kaldırıldı.",
         "Önceden ödenmiş kargo tekrar açık fark oluşturmaz. Yalnız toplam tutarı bulunan eski ödeme kayıtları, gerçek net tahsilat girişi veya doğrulanmış geçmişle düzeltilebilir; tahmini kargo farkı gösterilmez.",
