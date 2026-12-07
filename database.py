@@ -632,13 +632,14 @@ class ERPDatabase:
             # Event logs are already present in the received order snapshot:
             # no extra Firebase request, and no copied names/addresses.
             extracted=extract_history(payload['orders'],days=90)
-            self.production_events=extracted
-            try:
-                self._atomik_json_yaz(
-                    str(self._production_history_path),
-                    {'epoch':self.cloud_epoch,'events':extracted})
-            except OSError:
-                pass  # Optional analytics cache; never prevent order sync.
+            if extracted!=self.production_events or not self._production_history_path.exists():
+                self.production_events=extracted
+                try:
+                    self._atomik_json_yaz(
+                        str(self._production_history_path),
+                        {'epoch':self.cloud_epoch,'events':extracted})
+                except OSError:
+                    pass  # Optional analytics cache; never prevent order sync.
         catalog_changed=self.apply_cloud_catalog(payload)
         before_accounting=json.dumps(self.cloud_accounting_rows,sort_keys=True,default=str)
         if isinstance(payload.get('accounting_days'),list):
@@ -659,6 +660,9 @@ class ERPDatabase:
         pending_requests={str(o.get('bulut_istem_id')) for o in self.siparisler
             if str(o.get('id')) in self._pending and o.get('bulut_istem_id')}
         staged=[]
+        pending_order_ids=set(self._pending)
+        pending_order_ids.update(str(e.get('local_id')) for e in self._progress_events+self._status_events)
+        conversion_catalog=None
         deleted_inflight=self._deleted_cloud_ids | {
             str(p.get('uuid')) for p in self._pending.values()
             if p.get('delete') and p.get('uuid')}
@@ -674,11 +678,12 @@ class ERPDatabase:
             if row.get('deleted_at'):
                 if local is not None and str(local['id']) not in self._pending:
                     staged.append((uid,None))
-            elif local is not None and (str(local['id']) in self._pending or
-                    any(str(e.get('local_id'))==str(local['id']) for e in self._progress_events+self._status_events)):
+            elif local is not None and str(local['id']) in pending_order_ids:
                 continue  # Keep optimistic state until its pending work is acknowledged.
             elif local is None or int(local.get('bulut_version',0))!=int(row.get('version') or 0):
-                staged.append((uid,convert_mobile_order(row,items.get(uid,[]),{**self.katalog,**getattr(self,'archived_catalog',{})})))
+                if conversion_catalog is None:
+                    conversion_catalog={**self.katalog,**getattr(self,'archived_catalog',{})}
+                staged.append((uid,convert_mobile_order(row,items.get(uid,[]),conversion_catalog)))
         if full_order_snapshot:
             # A complete RTDB response is authoritative, including zero rows.
             # Old local cloud orders omitted after production cutover are ghosts;
@@ -686,9 +691,7 @@ class ERPDatabase:
             remote_ids={str(r.get('id')) for r in payload['orders']
                         if isinstance(r,dict) and r.get('id') and not r.get('deleted_at')}
             staged_ids={uid for uid,_ in staged}
-            protected=set(self._pending)
-            protected.update(str(e.get('local_id'))
-                for e in self._progress_events+self._status_events)
+            protected=pending_order_ids
             for local in list(self.siparisler):
                 uid=str(local.get('bulut_id') or '')
                 if uid and uid not in remote_ids and uid not in staged_ids and str(local.get('id')) not in protected:

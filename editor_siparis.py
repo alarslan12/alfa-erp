@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QFileDialog, QTabWidget, QTabBar, QPushButton, QSizePolicy, QApplication, QPlainTextEdit, QProgressDialog
 )
 from widgets import (text, button, cover_label, scrollable, clear_layout, error, confirm,
-                     order_edit_card, OrderCardGrid)
+                     order_edit_card, OrderCardGrid, configure_popup_window, show_popup)
 from kart_siparis import ProgressCover, set_boxed_card_style
 from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
@@ -92,6 +92,8 @@ class SiparisEditor(QDialog):
         if embedded:
             # A QDialog embedded in QTabWidget must behave like a QWidget.
             self.setWindowFlags(Qt.WindowType.Widget)
+        else:
+            configure_popup_window(self)
         self._track_columns = None
         self.print_filter = None
         self._print_kind = 'all'
@@ -1440,6 +1442,7 @@ class DetachedOrderWindow(QDialog):
         self.host = host
         self.page = page
         self.sid = str(page.sid)
+        configure_popup_window(self)
         self.setObjectName('DetachedOrderWindow')
         self.setWindowTitle(f'ALFA ERP · Sipariş #{self.sid}')
         self.resize(1100,740)
@@ -1473,6 +1476,7 @@ class SiparisTakipSekmeleri(QDialog):
         self.on_updated = on_updated
         self.pages = {}
         self.detached = {}
+        configure_popup_window(self)
         self.setObjectName('OrderTrackTabsWindow')
         self.setWindowTitle('ALFA ERP · Sipariş Detayları')
         self.resize(1220, 740)
@@ -1511,7 +1515,7 @@ class SiparisTakipSekmeleri(QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         screen = self.screen()
-        if screen:
+        if screen and not (self.isMaximized() or self.isFullScreen()):
             bounds = screen.availableGeometry()
             width = min(self.width(), max(700, bounds.width() - 35))
             height = min(self.height(), max(500, bounds.height() - 35))
@@ -1539,7 +1543,7 @@ class SiparisTakipSekmeleri(QDialog):
             if current and getattr(page,'_rendered_notice',None)!=(revision(current),pending_notice(current)):
                 page.build_ui()
             if sid in self.detached:
-                self.detached[sid].showNormal()
+                show_popup(self.detached[sid])
                 self.detached[sid].raise_()
                 self.detached[sid].activateWindow()
                 return
@@ -1604,7 +1608,7 @@ class SiparisTakipSekmeleri(QDialog):
         if not from_close:
             window.close()
         window.deleteLater()
-        self.showNormal()
+        show_popup(self)
         self._retitle()
 
     def _retitle(self):

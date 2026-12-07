@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QPoint
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QVBoxLayout,
     QHBoxLayout, QLabel, QCheckBox, QPushButton, QScrollArea, QWidget)
-from widgets import cover_label
+from widgets import cover_label, configure_popup_window
 from siparis_uyari import revision, initial_note_notice
 from ayar_yonetimi import colorblind_enabled
 
@@ -68,6 +68,7 @@ class OrderNoticeDialog(QDialog):
         self.expected = revision(order)
         self.rendered_changes = copy.deepcopy((order.get("order_notice") or {}).get("changes") or {})
         initial = initial_note_notice(order)
+        configure_popup_window(self)
         self.setWindowTitle("ALFA ERP · Sipariş notu" if initial else "ALFA ERP · Sipariş güncellemesi")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.resize(510, 330) if initial else self.resize(650, 550)

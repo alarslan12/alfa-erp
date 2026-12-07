@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
 from pdf_kitap import PdfKutuphane
 from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
     SB_PAGE_KURUS, RNK_PAGE_KURUS, pdf_page_count)
-from widgets import button, confirm, error, text, cover_label, scrollable, order_edit_card, OrderCardGrid
+from widgets import button, confirm, error, text, cover_label, scrollable, order_edit_card, OrderCardGrid, configure_popup_window
 from utils import metin_eslesiyor_mu
 
 
@@ -127,6 +127,7 @@ class ExternalOrderDialog(QDialog):
         self.worker = None
         self.files = []
         self.result_data = None
+        configure_popup_window(self)
         self.setWindowTitle('Dışarıdan sipariş yükle')
         self.resize(900, 550)
         root = QVBoxLayout(self)
@@ -309,6 +310,7 @@ class LocalDerlemeDialog(QDialog):
         self.order, self.catalog, self.covers = order, catalog, covers
         self.editing = editing
         self.rows = {}
+        configure_popup_window(self)
         self.setWindowTitle(local_label(order['id']) + (' · Düzenle' if editing else ' · Sipariş ayrıntısı'))
         self.resize(1000, 740)
         layout = QVBoxLayout(self)

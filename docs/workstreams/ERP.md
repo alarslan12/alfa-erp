@@ -224,3 +224,14 @@
 **Bir sonraki adım:** PR otomatik kalite testleri ve birleştirme sonrası **merkezi release** sürecinde tek Suite v2.x sürüm yükseltmesi. Bu ERP PR'ı ortak sürüm dosyalarını değiştirmez.
 
 Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
+
+## ERP popup büyütme · 06.12.2026
+- Dal: integration/erp-popup-maximize-20261206; üretim v2.5.4, taban 0a091a907abfb55666140c4fd99a3deebb25e37a. PR #66 CI başarılı ve üretime birleşti; bu PR'ın birleştirme çatışması iki değişiklik korunarak uzlaştırıldı.
+- ERP sipariş takip/ayrıntı/düzenleme (ayrılmış sekmeler dahil), kitap havuzu, yerel derleme, sipariş oluşturma, envanter, duyuru/güncelleme, hata detayları ve sipariş notu/uyarı pencerelerine Windows büyütme/geri yükleme ve F11 tam ekran/geri dönüş. Tekrar açma ve sekmeye dönme büyütmeyi sıfırlamaz. Gömülü editörler, küçük sistem onayları, takvim ve sabit araç pencereleri değişmez.
+- Modality/parent/close davranışı korunur; Qt testleri eklenir. Fiziksel Windows başlık çubuğu doğrulanmadı. Canlı Firebase, diğer uygulamalar, ortak sürüm ve yayın değişmez.
+
+## Uzun çalışma süresi ve hata teşhisi · 06.12.2026
+- RTDB SSE EOF okuma döngüsünün CPU'yu sürekli tüketmesi engellendi; kontrollü yeniden bağlantı ve geri çekilme. Canlı bildirimleri tek zamanlayıcıda birleştir, değişmeyen revision için tam sipariş çekme; çekim sırasında gelen yeni zorunlu uzlaştırmayı kaybetme.
+- Tam sipariş görüntüsünün GUI işleme maliyetinde yinelenen katalog kopyası ve bekleyen olay taraması kaldırıldı; değişmeyen üretim geçmişi yeniden diske yazılmaz.
+- 422 reddinde yalnız sabit neden sınıfı, native logda yalnız izinli hata kodu telemetriye eklenir. Rapor ekranında eski kodlarla uyumlu açıklamalar, kuyruk uyarısı ve COM teşhisi. Ham hata/stack, kimlik ve müşteri verileri yüklenmez.
+- Regresyonlar: EOF ve reconnect, SSE zamanlayıcı birleştirme, kod sınıflandırma, rapor kuyruğu. Gerçek cihazda uzun süreli donmanın tek sebebi veya fiziksel COM hatasının giderildiği henüz doğrulanmadı. Firebase Rules/Hosting, yerel kayıtlar ve diğer uygulamalar korunur. Kullanıcı ortak yayını onayladı; merkezi release ayrı CI gerektirir.

@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, Signal, QTimer, QEvent, QPropertyAnimation, QRect
 from utils import metin_eslesiyor_mu, otomatik_platform_bul,format_kargo_kodu
 from datetime import datetime
 from PySide6.QtGui import QDoubleValidator
-from widgets import cover_label, text,button,panel,clear_layout,scrollable,error,confirm
+from widgets import cover_label, text,button,panel,clear_layout,scrollable,error,confirm,configure_popup_window
 
 PAGE_SIZE=48
 
@@ -199,7 +199,7 @@ def _ask_before_duplicate_shipping_code(parent,db,code):
 
 class SiparisBilgiDialog(QDialog):
     def __init__(self,db,cart,parent=None):
-        super().__init__(parent);self.db=db;self.cart=cart;self.setWindowTitle('Siparişi havuza ekle');self.setMinimumWidth(430)
+        super().__init__(parent);configure_popup_window(self);self.db=db;self.cart=cart;self.setWindowTitle('Siparişi havuza ekle');self.setMinimumWidth(430)
         lay=QVBoxLayout(self);lay.setSpacing(12);lay.setContentsMargins(20,18,20,20)
         lay.addWidget(text('Yeni sipariş','PageTitle'))
         form=QFormLayout();form.setSpacing(10)

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
 from PySide6.QtCore import Qt,QThread,Signal
 from ekran_ayarlar import SettingsPage
 from database import ERPDatabase
-from widgets import button
+from widgets import button, configure_popup_window
 from rtdb_owner_admin import admin_request
 from yonetici_gunluk import AuditFeed
 from hata_merkezi_ui import ErrorInbox
@@ -325,7 +325,7 @@ class OwnerSettingsPage(SettingsPage):
             QMessageBox.information(self,'Bulut işlemleri',
                 'İncelenmeyi bekleyen eski işlem çakışması yok.')
             return
-        dialog=QDialog(self);dialog.setWindowTitle('Arşivlenmiş bulut işlem hataları')
+        dialog=QDialog(self);configure_popup_window(dialog);dialog.setWindowTitle('Arşivlenmiş bulut işlem hataları')
         dialog.resize(690,520)
         column=QVBoxLayout(dialog)
         info=QLabel(

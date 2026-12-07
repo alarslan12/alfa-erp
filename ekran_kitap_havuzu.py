@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QDesktopServices
 from pathlib import Path
 from pdf_kitap import PdfKutuphane
-from widgets import button, text, cover_label, scrollable, clear_layout
+from widgets import button, text, cover_label, scrollable, clear_layout, configure_popup_window
 from utils import metin_eslesiyor_mu
 from temali_combo import AlfaTemaliCombo
 from kart_siparis import ProgressCover, pool_cover_group, set_boxed_card_style
@@ -18,6 +18,7 @@ class SiparisKitapHavuzu(QDialog):
     """Katalogdaki tekil kitap kodlarını siparişlerdeki SB/RNK adetleriyle birleştirir."""
     def __init__(self, db, covers, on_open_order, parent=None):
         super().__init__(parent)
+        configure_popup_window(self)
         self.setObjectName("BookPoolDialog")
         self.setWindowTitle("ALFA ERP · Siparişlere Genel Bakış")
         self.resize(1400, 790)
@@ -123,7 +124,7 @@ class SiparisKitapHavuzu(QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         screen = self.screen()
-        if screen:
+        if screen and not (self.isMaximized() or self.isFullScreen()):
             area = screen.availableGeometry()
             width = min(self.width(), max(570, area.width()-36))
             height = min(self.height(), max(480, area.height()-36))

@@ -3,9 +3,43 @@ from pathlib import Path
 from functools import lru_cache
 import shutil, re, unicodedata
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QImageReader
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QImageReader, QKeySequence, QShortcut
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QInputDialog, QGridLayout, QSizePolicy, QLayout
 from tema import MUTED, AMBER
+
+class _PopupFullscreenShortcut(QShortcut):
+    """Owned by the popup; F11 returns to the previous normal/maximized state."""
+    def __init__(self, window):
+        super().__init__(QKeySequence('F11'), window)
+        self.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._was_maximized=False
+        self.activated.connect(self.toggle)
+
+    def toggle(self):
+        window=self.parent()
+        if window is None or not window.isWindow():return
+        if window.isFullScreen():
+            if self._was_maximized:window.showMaximized()
+            else:window.showNormal()
+        else:
+            self._was_maximized=window.isMaximized()
+            window.showFullScreen()
+
+
+def configure_popup_window(window):
+    """Before first show: retain dialog modality, parent and close behavior."""
+    if not window.isWindow() or hasattr(window,'_alfa_fullscreen_shortcut'):
+        return
+    window.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint,True)
+    window._alfa_fullscreen_shortcut=_PopupFullscreenShortcut(window)
+
+
+def show_popup(window):
+    """Raise a reused popup without resetting maximized/fullscreen geometry."""
+    if window.isMinimized():
+        window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+    window.show()
+
 
 IMAGE_SUFFIXES = ('.jpg','.jpeg','.png','.webp','.bmp')
 

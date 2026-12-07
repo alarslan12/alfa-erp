@@ -76,7 +76,7 @@ class ErrorReporter:
         self.edition="owner" if edition=="owner" else "staff"
         self.device_provider=device_provider or (lambda:None)
         self.directory=Path(data_dir)/"logs"/"pending_reports" if data_dir else _folder()
-        self.queue=queue.Queue()
+        self.queue=queue.Queue(maxsize=1)
         self._last={}
         self._lock=threading.RLock()
         self._started=False
@@ -95,6 +95,10 @@ class ErrorReporter:
                          name="alfa-error-event-sender")
             self._worker.start()
 
+    def _wake(self,path):
+        try:self.queue.put_nowait(path)
+        except queue.Full:pass  # A wake-up is already queued; files remain durable.
+
     def _add(self,event):
         self.directory.mkdir(parents=True,exist_ok=True)
         files=sorted(self.directory.glob("error_*.json"))
@@ -108,7 +112,7 @@ class ErrorReporter:
         # uploads drain the queue one-by-one; no timer or network polling.
         pending=next(iter(sorted(self.directory.glob("error_*.json"))),None)
         if pending is not None:
-            self.queue.put(str(pending))
+            self._wake(str(pending))
         return True
 
     def report(self,error_type,error,tb,source="application"):
@@ -154,8 +158,14 @@ class ErrorReporter:
             else:
                 old=size  # Initial install: do not send old historical logs.
             if size>old:
-                self.report(type("NativeCrash",(Exception,),{}),None,None,
-                            source="previous_native_crash")
+                # Inspect only the appended tail, never upload raw log text.
+                with raw.open("rb") as f:
+                    f.seek(max(old,size-65536))
+                    tail=f.read(65536).decode("utf-8","replace")
+                kind=native_crash_kind(tail)
+                if not self.report(type(kind,(Exception,),{}),None,None,
+                                   source="previous_native_crash"):
+                    return  # Queue full: preserve the unread marker for next startup.
             _atomic_json(marker,{"size":size})
         except (OSError,ValueError,TypeError):
             pass
@@ -168,17 +178,19 @@ class ErrorReporter:
             # network request for every saved report in the same outage.
             item=next(iter(sorted(self.directory.glob("error_*.json"))),None)
             if item is not None:
-                self.queue.put(str(item))
+                self._wake(str(item))
         except OSError:
             pass
 
     def _sender(self):
         while not self._shutting_down:
-            path_text=self.queue.get()  # no repeated requests while idle
-            if path_text is None:break
+            wake=self.queue.get()  # no repeated requests while idle
+            if wake is None or self._shutting_down:break
             try:
-                path=Path(path_text)
-                if not path.is_file():continue
+                # Coalesced wakeups may refer to a report already sent. Always
+                # select the oldest durable file when consuming a wakeup.
+                path=next(iter(sorted(self.directory.glob("error_*.json"))),None)
+                if path is None:continue
                 data=json.loads(path.read_text(encoding="utf-8"))
                 client=self.device_provider()
                 if client is None or not getattr(client,"paired",False):
@@ -190,7 +202,7 @@ class ErrorReporter:
                 # report. A failure leaves the rest on disk until a real event.
                 pending=next(iter(sorted(self.directory.glob("error_*.json"))),None)
                 if pending is not None:
-                    self.queue.put(str(pending))
+                    self._wake(str(pending))
             except Exception:
                 # A rejected rule or offline device never drops the report.
                 # No timed retry: next error/start/pairing triggers a new try.
@@ -198,7 +210,7 @@ class ErrorReporter:
 
     def stop(self):
         self._shutting_down=True
-        self.queue.put(None)
+        self._wake(None)
 
 
 def install_reporter(version,edition,data_dir=None):
@@ -239,11 +251,31 @@ def connect_device(provider):
     if REPORTER:
         REPORTER.set_device_provider(provider)
 
-def record_operational_error(category,status=0):
+def native_crash_kind(tail):
+    # Only fixed, non-identifying classifications leave the device.
+    matches=list(re.finditer(r"Windows fatal exception: (?:code (0x[0-9a-fA-F]+)|([a-z ]+))",tail))
+    if not matches:return "NativeCrash"
+    match=matches[-1]
+    return {"0x80040155":"NativeCrash_COMInterfaceNotRegistered",
+            "0x8001010d":"NativeCrash_COMCallout",
+            "access violation":"NativeCrash_AccessViolation"}.get(
+                (match.group(1) or match.group(2) or "").strip().lower(),"NativeCrash")
+
+
+def operational_reason(category,status,message):
+    if category!="RejectedWrite_progress" or status!=422:return ""
+    return {"Sipariş güncellemesi okunup onaylanmalı":"NoticePending",
+            "Sipariş kitap satırları geçersiz":"InvalidItems",
+            "Sipariş kitap satırı bulunamadı":"MissingItem",
+            "Hazırlanan/kolilenen adet sınır dışında":"CountBounds"}.get(str(message),"")
+
+
+def record_operational_error(category,status=0,reason=""):
     """Report a significant business sync failure without its message/payload."""
     category=_name(category)
     try:code=max(0,min(999,int(status)))
     except (ValueError,TypeError):code=0
-    name="Cloud"+category+"Error"+str(code)
+    detail=operational_reason(category,code,reason)
+    name="Cloud"+category+("_"+detail if detail else "")+"Error"+str(code)
     cls=type(name,(RuntimeError,),{})
     record_error(cls,None,None,source="sync")

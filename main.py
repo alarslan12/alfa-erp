@@ -17,7 +17,7 @@ from ekran_ayarlar import SettingsPage
 from alfa_rtdb import Workstation
 from bulut_canli import Sync
 from ayar_yonetimi import UserSettings, theme_styles, apply_visual_preferences
-from widgets import text,button,panel,Covers
+from widgets import text,button,panel,Covers,show_popup
 from alfa_hatalar import install_reporter,record_error,connect_device
 from guncelleme_arayuzu import CheckWorker,should_check_today,mark_checked
 from duyuru_merkezi import AnnouncementsDialog,ManualReportDialog
@@ -688,7 +688,7 @@ class AlfaMain(QMainWindow):
                                                self.navigate_to_order, self)
         else:
             self.bookpool.refresh()
-        self.bookpool.showNormal()
+        show_popup(self.bookpool)
         self.bookpool.raise_()
         self.bookpool.activateWindow()
 
