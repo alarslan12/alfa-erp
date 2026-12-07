@@ -80,7 +80,7 @@ class SyncResilienceTests(unittest.TestCase):
         client._get_id_token.return_value='test'
         stream=MagicMock()
         stream.__enter__.return_value=stream
-        stream.readline.side_effect=[b'event: put\\n',b'\\n',b'',AssertionError('EOF was read again')]
+        stream.readline.side_effect=[b'event: put\n',b'\n',b'',AssertionError('EOF was read again')]
         stopped=[False]
         calls=[]
         def sleep(seconds):
