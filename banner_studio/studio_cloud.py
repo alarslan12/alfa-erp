@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 import hashlib
 import json
+import mimetypes
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
@@ -140,9 +141,11 @@ def build_manifest(root):
         if total > MAX_TOTAL:
             raise ArchiveError("Arşiv toplam boyutu güvenlik sınırını aşıyor.")
         files.append({"path": relative, "sha256": _hash_file(path),
-                      "bytes": size})
+                      "bytes": size,
+                      "mime": mimetypes.guess_type(relative)[0] or "application/octet-stream"})
     revisions = _design_revisions(files, root)
     # A consistent backup fails closed on malformed/missing private records.
+    records = {}
     for identifier in revisions:
         folder = root / "Kayitlar" / identifier
         manifest_path = folder / "kayit.json"
@@ -154,8 +157,12 @@ def build_manifest(root):
             raise ArchiveError("Tasarım bilgisi bozuk: " + identifier) from exc
         if item.get("id") != identifier:
             raise ArchiveError("Tasarım UUID uyuşmazlığı: " + identifier)
+        records[identifier] = {"uuid": identifier, "revision": revisions[identifier],
+                               "updatedAt": item.get("updated_at",item.get("created_at","")),
+                               "deleted": False}
     return {"schema": SCHEMA, "createdAt": _utc(), "files": files,
-            "designs": revisions, "totalBytes": total,
+            "designs": revisions, "designRecords": records,
+            "totalBytes": total,
             "uniqueBlobs": len({f["sha256"] for f in files})}
 
 
@@ -177,6 +184,9 @@ def _validated_manifest(value):
         digest, size = item.get("sha256"), item.get("bytes")
         if not isinstance(digest, str) or not HEX.fullmatch(digest):
             raise ArchiveError("Dosya SHA-256 geçersiz.")
+        mime = item.get("mime", "application/octet-stream")
+        if not isinstance(mime, str) or len(mime)>120 or any(ord(c)<32 for c in mime):
+            raise ArchiveError("Dosya MIME türü geçersiz.")
         if type(size) is not int or size < 0 or size > MAX_ONE_FILE:
             raise ArchiveError("Dosya boyutu geçersiz.")
         total += size
@@ -186,6 +196,15 @@ def _validated_manifest(value):
         raise ArchiveError("Manifest toplam boyutu tutarsız.")
     if value["designs"] != _design_revisions(value["files"], None):
         raise ArchiveError("Tasarım revizyonları manifest ile uyuşmuyor.")
+    records = value.get("designRecords")
+    if records is not None:
+        if not isinstance(records, dict) or set(records) != set(value["designs"]):
+            raise ArchiveError("Tasarım kayıt haritası geçersiz.")
+        for identifier, rec in records.items():
+            if (not isinstance(rec, dict) or rec.get("uuid") != identifier
+                    or rec.get("revision") != value["designs"][identifier]
+                    or rec.get("deleted") is not False):
+                raise ArchiveError("Tasarım UUID/revizyon bilgisi hatalı.")
     return value
 
 
@@ -203,18 +222,22 @@ def _zip_manifest(archive):
 def verify_backup(source):
     """Validate all blob checksums and bounded archive members before restore."""
     with zipfile.ZipFile(source) as archive:
-        if archive.testzip() is not None:
-            raise ArchiveError("Yedek ZIP bozuk.")
+        # Validate declared sizes before decompressing untrusted input.
         manifest = _zip_manifest(archive)
         wanted = {"manifest.json"} | {"blobs/" + f["sha256"] for f in manifest["files"]}
         if set(archive.namelist()) != wanted:
             raise ArchiveError("Yedekte eksik veya fazladan dosya var.")
         if len(archive.namelist()) != len(wanted):
             raise ArchiveError("ZIP içinde yinelenen dosya adı.")
-        for digest in {f["sha256"] for f in manifest["files"]}:
+        declared = {}
+        for row in manifest["files"]:
+            if row["sha256"] in declared and declared[row["sha256"]] != row["bytes"]:
+                raise ArchiveError("Aynı hash için farklı dosya boyutu bildirildi.")
+            declared[row["sha256"]] = row["bytes"]
+        for digest, size in declared.items():
             member = archive.getinfo("blobs/" + digest)
-            if member.file_size > MAX_ONE_FILE:
-                raise ArchiveError("Yedekte aşırı büyük dosya var.")
+            if member.file_size != size or member.file_size > MAX_ONE_FILE:
+                raise ArchiveError("Yedekte dosya boyutu farklı.")
             h = hashlib.sha256()
             with archive.open(member) as stream:
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
