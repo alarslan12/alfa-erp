@@ -2,9 +2,9 @@
 import sys, traceback, os, json
 from pathlib import Path
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QStackedWidget,
- QLabel,QFrame,QGridLayout,QPushButton,QMessageBox,QInputDialog,QLineEdit,QSystemTrayIcon)
-from PySide6.QtCore import Qt, QTimer, QPointF, QRectF
-from PySide6.QtGui import QIcon,QPixmap,QPainter,QFont,QColor,QPen,QPalette,QPainterPath
+ QLabel,QFrame,QGridLayout,QPushButton,QMessageBox,QInputDialog,QLineEdit,QSystemTrayIcon,QDialog,QTextEdit)
+from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, QUrl
+from PySide6.QtGui import QIcon,QPixmap,QPainter,QFont,QColor,QPen,QPalette,QPainterPath,QDesktopServices
 from database import ERPDatabase
 from ekran_katalog import KatalogView
 from ekran_siparis import SiparisView
@@ -17,7 +17,7 @@ from ekran_ayarlar import SettingsPage
 from alfa_rtdb import Workstation
 from bulut_canli import Sync
 from ayar_yonetimi import UserSettings, theme_styles, apply_visual_preferences
-from widgets import text,button,panel,Covers,show_popup
+from widgets import text,button,panel,Covers,show_popup,configure_popup_window
 from alfa_hatalar import install_reporter,record_error,connect_device
 from guncelleme_arayuzu import CheckWorker,should_check_today,mark_checked
 from duyuru_merkezi import AnnouncementsDialog,ManualReportDialog
@@ -84,7 +84,7 @@ class AlfaMain(QMainWindow):
         self.config=UserSettings(user_root)
         custom=self.config.get('ozel_katalog')
         chosen=Path(custom) if custom and Path(custom).is_file() else ROOT/'KİTAPS.xlsx'
-        self.db=ERPDatabase(chosen, data_dir=user_root)
+        self.db=ERPDatabase(chosen, data_dir=user_root,staff_mode=not OWNER_EDITION)
         apply_visual_preferences(self.config)
         if not self.db.katalog:
             raise RuntimeError('Katalog okunamadı; KİTAPS.xlsx dosyasını kontrol edin.')
@@ -143,8 +143,14 @@ class AlfaMain(QMainWindow):
             action.clicked.connect(lambda _=False:callback())
             return action
         self.settings_btn=hud_action('settings','Ayarlar',lambda:self.navigate(4),True)
-        self.cloud_badge=text('◌ Bağlanıyor…','HudCloud')
-        self.cloud_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if OWNER_EDITION:
+            self.cloud_badge=text('◌ Bağlanıyor…','HudCloud')
+            self.cloud_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        else:
+            self.cloud_badge=QPushButton('◌ Bağlanıyor…')
+            self.cloud_badge.setObjectName('HudCloud')
+            self.cloud_badge.setAccessibleName('Bulut durumu ve yerel işlem çakışmaları')
+            self.cloud_badge.clicked.connect(self.review_staff_conflicts)
         self.cloud_badge.setFixedSize(110,48)
         self.cloud_badge.setProperty('connectionState','pending')
         self.cloud_badge.setToolTip('Siparişler yalnızca eşleştirilmiş cihazlarda buluta aktarılır.')
@@ -285,6 +291,10 @@ class AlfaMain(QMainWindow):
         self._cloud_refresh_timer.setSingleShot(True)
         self._cloud_refresh_timer.setInterval(300)
         self._cloud_refresh_timer.timeout.connect(self._apply_cloud_changes)
+        self._conflict_notice_timer=QTimer(self)
+        self._conflict_notice_timer.setSingleShot(True)
+        self._conflict_notice_timer.setInterval(14100)
+        self._conflict_notice_timer.timeout.connect(self._refresh_cloud_badge)
         self.live.changed.connect(self._cloud_orders_changed)
         self.live.status.connect(self._cloud_status)
         self.catalog.order_created.connect(self.order_created)
@@ -585,6 +595,62 @@ class AlfaMain(QMainWindow):
             self.cloud_badge.style().unpolish(self.cloud_badge)
             self.cloud_badge.style().polish(self.cloud_badge)
 
+    def _refresh_cloud_badge(self):
+        state=getattr(self,'_last_cloud_state',None)
+        if state is not None:self._cloud_status(*state)
+
+    def review_staff_conflicts(self):
+        if OWNER_EDITION:return
+        entries=self.db.unreviewed_cloud_conflicts
+        dialog=QDialog(self)
+        configure_popup_window(dialog)
+        dialog.setWindowTitle('Personel · Yerel bulut işlem hataları')
+        dialog.resize(680,480)
+        root=QVBoxLayout(dialog)
+        heading=QLabel(f'{len(entries)} incelenmemiş son işlem reddi')
+        heading.setWordWrap(True)
+        root.addWidget(heading)
+        details=QTextEdit()
+        details.setReadOnly(True)
+        lines=[]
+        for entry in reversed(entries):
+            batch=entry.get('batch') or {}
+            events=batch.get('events') or batch.get('edits') or []
+            numbers=', '.join('#'+str(e.get('local_id')) for e in events[:6] if e.get('local_id') is not None)
+            lines.append(str(entry.get('at','—'))+' · '+numbers+' · '+str(batch.get('kind',''))+'\n'+str(entry.get('reason','')))
+        details.setPlainText('\n\n'.join(lines) if lines else 'İncelenmeyi bekleyen güncel kayıt yok.')
+        root.addWidget(details,1)
+        note=QLabel('Reddedilen işlemler tekrar gönderilmez. Güncel siparişi kontrol edin. '
+                    'İncelenen ve son 100 kayıt dışındaki eski hatalar yerel arşivde saklanır; '
+                    'bekleyen gerçek işlemler silinmez.')
+        note.setWordWrap(True);root.addWidget(note)
+        if self.db.conflict_archive_error:
+            root.addWidget(QLabel('Yerel arşive yazılamadı; kayıtlar korunuyor. Disk alanını kontrol edin.'))
+        actions=QHBoxLayout()
+        archive=QPushButton('Yerel arşivi aç')
+        def open_archive():
+            try:
+                self.db.conflict_archive_dir.mkdir(parents=True,exist_ok=True)
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.db.conflict_archive_dir)))
+            except OSError:
+                QMessageBox.warning(dialog,'Yerel arşiv','Arşiv klasörü açılamadı.')
+        archive.clicked.connect(open_archive);actions.addWidget(archive)
+        actions.addStretch()
+        close=QPushButton('Kapat');close.clicked.connect(dialog.reject);actions.addWidget(close)
+        reviewed=QPushButton('İnceledim · arşivle')
+        reviewed.setEnabled(bool(entries))
+        def mark():
+            try:self.db.mark_cloud_conflicts_reviewed(entries)
+            except OSError:
+                QMessageBox.warning(dialog,'Yerel arşiv','Kayıt durumu diske yazılamadı.')
+                return
+            self._refresh_cloud_badge()
+            dialog.accept()
+        reviewed.clicked.connect(mark);actions.addWidget(reviewed)
+        root.addLayout(actions)
+        try:dialog.exec()
+        finally:dialog.deleteLater()
+
     def _cloud_status(self,online,message):
         # Pending crash reports retry ONLY on an actual connectivity transition,
         # not from a polling timer or on every ordinary sync status string.
@@ -592,21 +658,20 @@ class AlfaMain(QMainWindow):
         self._error_was_online=bool(online)
         if online and not previous:
             connect_device(lambda:self.device)
-        self.setWindowTitle('ALFA ERP '+('Yönetici' if OWNER_EDITION else 'Personel')+
-                            ' v'+VERSION+' · '+
-                            ('Bulut bağlı' if online else 'Bağlantı bekleniyor'))
+        title='ALFA ERP '+('Yönetici' if OWNER_EDITION else 'Personel')+' v'+VERSION+' · '+('Bulut bağlı' if online else 'Bağlantı bekleniyor')
+        if self.windowTitle()!=title:self.setWindowTitle(title)
         # Do not assign network status to the top-level window:
         # QWidget tooltips inherit to the entire analytics canvas and
         # shadow hover tooltips for graphs. The cloud badge below owns it.
         conflicts=self.db.unreviewed_cloud_conflicts
         count=len(conflicts)
-        last=getattr(self,'_last_conflict_notice',0)
-        self._last_conflict_notice=count
-        if count>last:
+        latest=conflicts[-1] if conflicts else None
+        new_conflict=latest is not None and latest is not getattr(self,'_last_conflict_entry',None)
+        self._last_conflict_entry=latest
+        if new_conflict:
             import time
             self._conflict_until=time.monotonic()+14
-            QTimer.singleShot(14100,lambda:self._cloud_status(
-                *getattr(self,'_last_cloud_state',(online,message))))
+            self._conflict_notice_timer.start()
         self._last_cloud_state=(online,message)
         import time
         if conflicts and time.monotonic()<getattr(self,'_conflict_until',0):
@@ -620,9 +685,9 @@ class AlfaMain(QMainWindow):
                 +'Bunlar daha önce reddedilmiş ve arşivlenmiş işlemlerdir; '
                 'şu anda bekleyen kuyruk sayısı değildir.\n'
                 +('Ayarlar → Hata Merkezi → Eski bulut hatalarını incele.\n'
-                  if OWNER_EDITION else 'Yönetici Hata Merkezi üzerinden ayrıntıları incele.\n')
+                  if OWNER_EDITION else 'Bu rozete tıklayarak yerel çakışmaları incele.\n')
                 +reason[:220])
-            if count>last:
+            if new_conflict:
                 self.statusBar().showMessage('Bulut işlemi reddedildi: '+reason[:170],14000)
             return
         self._hud_cloud_state('pending' if online and self.db.pending_count else
@@ -632,6 +697,9 @@ class AlfaMain(QMainWindow):
             else f'{self.db.pending_count} sırada' if online else 'Çevrimdışı'))
         if online and conflicts and 'çakışma' in str(message).lower():
             message='Bulut bağlı · eski çakışmalar arşivde'
+        if not OWNER_EDITION:
+            message+='\nYerel işlem hatalarını incelemek için tıklayın.'
+            if self.db.conflict_archive_error:message+='\nArşiv yazılamadı; kayıtlar korunuyor.'
         self.cloud_badge.setToolTip(message)
 
     def _local_derleme_store(self):

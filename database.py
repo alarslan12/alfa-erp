@@ -4,6 +4,7 @@ import json
 import tempfile
 import shutil
 import uuid
+import hashlib
 import copy
 import time
 from pathlib import Path
@@ -15,7 +16,8 @@ from decimal import Decimal, InvalidOperation
 from siparis_uyari import clean_note, pending_notice, make_notice, revision, acknowledge
 
 class ERPDatabase:
-    def __init__(self, excel_dosyasi=None, data_dir=None, allow_missing_pages=False):
+    def __init__(self, excel_dosyasi=None, data_dir=None, allow_missing_pages=False, *, staff_mode=False):
+        self.staff_mode=bool(staff_mode)
         self.allow_missing_pages=bool(allow_missing_pages)
         self.excel_dosyasi = str(excel_dosyasi or (Path(__file__).resolve().parent / "KİTAPS.xlsx"))
         self.katalog = {}
@@ -71,6 +73,8 @@ class ERPDatabase:
         self._cloud_applying=False
         # Durable optimistic outbox: all network writes happen in a QThread.
         self._pending_file=Path(self.siparis_dosyasi).parent/'alfa_outbox.json'
+        self.conflict_archive_dir=self._pending_file.parent/'alfa_conflict_archive'
+        self.conflict_archive_error=False
         self._pending={};self._progress_events=[];self._status_events=[];self._conflicts=[];self._next_revision=0
         self._pending_started=0.0
         # Protect locally deleted orders against a late, pre-delete Firebase
@@ -92,6 +96,8 @@ class ERPDatabase:
                 if self._pending or self._progress_events or self._status_events:self._pending_started=time.monotonic()-3
             except (OSError,ValueError,TypeError):
                 raise RuntimeError('Bekleyen bulut işlemleri okunamadı; veri kaybını önlemek için işlem durduruldu.')
+        if self.staff_mode and self._conflicts and self._compact_staff_conflicts():
+            self._write_outbox()
         self.inventory_products=[]
         self.inventory_sales=[]
         self.inventory_revision=None
@@ -167,7 +173,39 @@ class ERPDatabase:
     def _business(row):
         return {k:v for k,v in row.items() if k not in ('bulut_id','bulut_version','bulut_siparis_no','bulut_istem_id')}
 
+    STAFF_CONFLICT_LIMIT=100
+
+    def _compact_staff_conflicts(self):
+        """Move reviewed and overflow entries to durable local archive first.
+
+        Archive files retain full rejected batches; never replay or delete them.
+        Content-addressed filenames make retries after a crash idempotent.
+        On a disk error retain the full original list.
+        """
+        if not self.staff_mode:return False
+        active=[entry for entry in self._conflicts if not entry.get('reviewed_at')]
+        retained=active[-self.STAFF_CONFLICT_LIMIT:]
+        keep={id(entry) for entry in retained}
+        archived=[entry for entry in self._conflicts if id(entry) not in keep]
+        if not archived:
+            self.conflict_archive_error=False
+            return False
+        try:
+            digest=hashlib.sha256(json.dumps(archived,ensure_ascii=False,
+                sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
+            target=self.conflict_archive_dir/('conflicts_'+digest+'.json')
+            # Always atomically replace the deterministic archive, so a failed
+            # previous attempt cannot be mistaken for a complete archive.
+            self._atomik_json_yaz(str(target),{'conflicts':archived})
+        except (OSError,ValueError,TypeError):
+            self.conflict_archive_error=True
+            return False
+        self.conflict_archive_error=False
+        self._conflicts=retained
+        return True
+
     def _write_outbox(self):
+        self._compact_staff_conflicts()
         self._atomik_json_yaz(str(self._pending_file),{
             'edits':self._pending,'progress':self._progress_events,
             'status_events':self._status_events,'conflicts':self._conflicts,
@@ -177,12 +215,13 @@ class ERPDatabase:
     def unreviewed_cloud_conflicts(self):
         return [x for x in self._conflicts if not x.get('reviewed_at')]
 
-    def mark_cloud_conflicts_reviewed(self):
+    def mark_cloud_conflicts_reviewed(self, entries=None):
         """Acknowledge archived errors only; never discard failed work evidence."""
         stamp=datetime.now().astimezone().isoformat(timespec='seconds')
         count=0
+        selected=None if entries is None else {id(entry) for entry in entries}
         for entry in self._conflicts:
-            if not entry.get('reviewed_at'):
+            if not entry.get('reviewed_at') and (selected is None or id(entry) in selected):
                 entry['reviewed_at']=stamp
                 count+=1
         if count:self._write_outbox()
@@ -641,11 +680,11 @@ class ERPDatabase:
                 except OSError:
                     pass  # Optional analytics cache; never prevent order sync.
         catalog_changed=self.apply_cloud_catalog(payload)
-        before_accounting=json.dumps(self.cloud_accounting_rows,sort_keys=True,default=str)
+        accounting_changed=False
         if isinstance(payload.get('accounting_days'),list):
+            accounting_changed=self.cloud_accounting_rows!=payload['accounting_days']
             self.cloud_accounting_rows=payload['accounting_days']
             self.cloud_accounting_loaded=True
-        accounting_changed=before_accounting!=json.dumps(self.cloud_accounting_rows,sort_keys=True,default=str)
         inventory_changed=False
         if isinstance(payload.get('inventory_products'),list):
             new_rev=payload.get('inventory_revision')
