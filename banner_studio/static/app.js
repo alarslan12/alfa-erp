@@ -595,7 +595,7 @@ async function cloudApprove(identifier,title){
  const groupId=prompt('Yalnız bu tasarımın mevcut sürümü için katalog grup kimliği nedir?\n\nÖrn: 001 veya tus-klinik.\nOnay, internette otomatik yayın yapmaz.', '');
  if(groupId===null)return;
  if(!groupId.trim()){toast('Grup kimliği boş bırakılamaz.');return}
- if(!confirm('“'+title+'” tasarımının mevcut revizyonuna yayın izni verilsin mi?\n\nBu işlem yalnız yerel onayı oluşturur, Web Katalog'a yüklemez.'))return;
+ if(!confirm('“'+title+'” tasarımının mevcut revizyonuna yayın izni verilsin mi?\n\nBu işlem yalnız yerel onayı oluşturur, Web Kataloğa yüklemez.'))return;
  try{
   await cloudRequest('/api/cloud/approve',{id:identifier,groupId:groupId.trim()});
   await refreshPublicationApprovals();renderLibraryEntries();
