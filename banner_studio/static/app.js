@@ -4,7 +4,7 @@ const qs = s => [...document.querySelectorAll(s)];
 let state={settings:{},books:[],catalog:[],palettes:{},styles:[],layouts:[],covers:0};
 let renderTimer=null,latestRender=0,selectedCover=null,cropMode=false,customTarget=null;
 let draftTimer=null,draftReady=false,selectedArchiveIds=new Set(),libraryEntries=[];
-let currentArchive=null,archiveSaveBusy=false;
+let currentArchive=null,archiveSaveBusy=false,eligiblePublicationIds=new Set();
 const studioClientId=(globalThis.crypto?.randomUUID?.() ||
  'studio-'+Math.random().toString(36).slice(2)+'-'+Date.now().toString(36));
 function studioPresence(action){
@@ -535,6 +535,95 @@ function libraryMatches(entry){
  const query=normalize($('archiveSearch').value).trim();
  return !query||normalize([entry.title,entry.created_at,entry.format,entry.books_count].join(' ')).includes(query);
 }
+
+async function cloudRequest(path,params={}){
+ if(!studioNonce)throw new Error('Güvenli yerel oturum başlatılamadı.');
+ return api(path,{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({...params,nonce:studioNonce})});
+}
+async function cloudStatus(){
+ try{
+  const details=await api('/api/cloud/status');
+  $('cloudStatus').textContent=details.remoteReady
+   ?'Yetkilendirilmiş bulut bağlantısı hazır.'
+   :'Çevrimdışı güvenli yedekleme hazır. Bulut depolama henüz yapılandırılmadı; hiçbir dosya internete gönderilmez.';
+ }catch(e){$('cloudStatus').textContent='Bulut durumu okunamadı: '+e.message}
+}
+async function cloudBackup(){
+ if(!confirm('Mevcut tasarım arşivi, donmuş kapak dosyaları, Excel ve ayarlar SHA-256 kontrolüyle yerel ZIP yedeğine alınsın mı?'))return;
+ busy('Arşiv doğrulanıyor ve yedek oluşturuluyor…',true);
+ try{
+  const result=await cloudRequest('/api/cloud/backup');
+  alert('Doğrulanmış yerel yedek hazır.\n\n'+result.path+
+   '\n\n'+result.files+' dosya · '+result.uniqueBlobs+' benzersiz içerik. Henüz buluta yüklenmedi.');
+ }catch(e){alert('Yedek oluşturulamadı; mevcut veriler korunuyor.\n\n'+e.message)}
+ finally{busy('',false)}
+}
+async function cloudRestore(file){
+ if(!file)return;
+ if(!confirm('ZIP yedeği doğrulansın ve sadece eksik dosyalar geri yüklensin mi?\n\nMevcut farklı kayıtların üzerine YAZILMAZ; çakışma varsa işlem durdurulur.'))return;
+ busy('Yedek doğrulanıyor; dosyalar inceleniyor…',true);
+ try{
+  const response=await fetch('/api/cloud/restore',{
+   method:'POST',headers:{'Content-Type':'application/zip','X-Alfa-Nonce':studioNonce},
+   body:file
+  });
+  const result=await response.json();
+  if(response.status===409&&result.blocked){
+   alert('Çakışma bulundu; mevcut dosyalar değiştirilmedi.\n\n'+
+    (result.conflicts||[]).slice(0,12).join('\n')+
+    '\n\nİçe alınan yedek saklandı:\n'+result.savedBackup);
+   return;
+  }
+  if(!response.ok)throw new Error(result.error||'Yedek geri yüklenemedi.');
+  alert(result.restored+' dosya geri yüklendi, '+result.unchanged+
+   ' aynı dosya atlandı.\n\nYedek korundu: '+result.savedBackup+
+   '\n\nYeni verilerle açmak için editör yeniden yükleniyor.');
+  // Do not let pagehide save the previous PC's draft over the restored copy.
+  draftReady=false;
+  location.reload();
+ }catch(e){alert('Geri yükleme yapılamadı; mevcut arşive dokunulmadı.\n\n'+e.message)}
+ finally{busy('',false)}
+}
+async function refreshPublicationApprovals(){
+ try{
+  const response=await api('/api/cloud/publication-list');
+  eligiblePublicationIds=new Set((response.eligible||[]).map(item=>item.uuid));
+ }catch(e){eligiblePublicationIds=new Set();console.warn(e.message)}
+}
+async function cloudApprove(identifier,title){
+ const groupId=prompt('Yalnız bu tasarımın mevcut sürümü için katalog grup kimliği nedir?\n\nÖrn: 001 veya tus-klinik.\nOnay, internette otomatik yayın yapmaz.', '');
+ if(groupId===null)return;
+ if(!groupId.trim()){toast('Grup kimliği boş bırakılamaz.');return}
+ if(!confirm('“'+title+'” tasarımının mevcut revizyonuna yayın izni verilsin mi?\n\nBu işlem yalnız yerel onayı oluşturur, Web Katalog'a yüklemez.'))return;
+ try{
+  await cloudRequest('/api/cloud/approve',{id:identifier,groupId:groupId.trim()});
+  await refreshPublicationApprovals();renderLibraryEntries();
+  toast('Yayın izni kaydedildi; katalog henüz güncellenmedi.');
+ }catch(e){toast('Yayın onayı: '+e.message)}
+}
+async function cloudRevoke(identifier,title){
+ if(!confirm('“'+title+'” için yerel yayın izni kaldırılsın mı?\nBu işlem yayımlanmış URL’yi otomatik olarak silmez.'))return;
+ try{
+  await cloudRequest('/api/cloud/revoke',{id:identifier});
+  await refreshPublicationApprovals();renderLibraryEntries();
+  toast('Yerel yayın izni kaldırıldı; canlı katalog değişmedi.');
+ }catch(e){toast('Yayın izni: '+e.message)}
+}
+async function cloudPublicationPackage(){
+ busy('Yayın izinleri ve içerik revizyonları doğrulanıyor…',true);
+ try{
+  const approved=await api('/api/cloud/publication-list');
+  const ids=(approved.eligible||[]).map(item=>item.uuid);
+  if(!ids.length){toast('Güncel revizyonu onaylanmış banner yok.');return}
+  if(!confirm(ids.length+' onaylı afiş için yalnız WebP görsel ve genel yayın bilgilerinden oluşan yerel paket oluşturulsun mu?'))return;
+  const result=await cloudRequest('/api/cloud/publication-package',{ids});
+  alert('Yayıncıya teslim edilebilecek yerel paket oluşturuldu.\n\n'+
+   result.path+'\n\nCanlı Web Katalog değiştirilmedi.');
+ }catch(e){alert('Yayın paketi oluşturulamadı: '+e.message)}
+ finally{busy('',false)}
+}
+
 function renderLibraryEntries(position=null){
  const list=$('libraryList'),offset=position===null?list.scrollTop:position;
  const entries=libraryEntries.filter(libraryMatches);
@@ -553,7 +642,8 @@ function renderLibraryEntries(position=null){
     <div class="library-actions"><button data-op="open" class="btn compact gold" ${entry.reason==='import'?'disabled':''}>Düzenle</button>
     <button data-op="download" class="btn compact">Görseli indir</button>
     <button data-op="rename" class="btn compact ghost">Ad</button>
-    <button data-op="delete" class="btn compact danger">Sil</button></div></div>`;
+    <button data-op="delete" class="btn compact danger">Sil</button>
+    <button data-op="publication" class="btn compact ghost">${eligiblePublicationIds.has(entry.id)?'Yayın iznini kaldır':'Yayın için onayla'}</button></div></div>`;
    card.querySelector('[data-op=pick]').onchange=e=>{if(e.target.checked)selectedArchiveIds.add(entry.id);else selectedArchiveIds.delete(entry.id);updateLibrarySelection()};
    card.querySelector('[data-op=open]').onclick=async()=>{
     try{const project=await api('/api/library/open?id='+encodeURIComponent(entry.id));
@@ -575,6 +665,9 @@ function renderLibraryEntries(position=null){
      await saveImageBlob(blob,name,chosen);
     }catch(e){toast('PNG indirme: '+e.message)}finally{busy('',false)}
    };
+   card.querySelector('[data-op=publication]').onclick=()=>(
+    eligiblePublicationIds.has(entry.id)
+     ?cloudRevoke(entry.id,entry.title):cloudApprove(entry.id,entry.title));
    card.querySelector('[data-op=rename]').onclick=async()=>{
     const title=prompt('Tasarımın yeni adı:',entry.title);if(!title?.trim())return;
     try{const result=await api('/api/library/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:entry.id,title})});if(currentArchive?.id===entry.id){setCurrentArchive(result.saved);saveDraftSoon()}await openLibrary()}
@@ -599,6 +692,7 @@ async function openLibrary(){
   const result=await api('/api/library/list');
   $('libraryLocation').textContent='Bu bilgisayarda · '+result.folder;
   libraryEntries=result.items||[];
+  await refreshPublicationApprovals();
   const ids=new Set(libraryEntries.map(x=>x.id));
   selectedArchiveIds=new Set([...selectedArchiveIds].filter(id=>ids.has(id)));
   updateLibrarySelection();
@@ -650,6 +744,14 @@ function bindUI(){
  $('bookSearch').addEventListener('input',renderCatalog);$('groupFilter').addEventListener('change',renderCatalog);
  $('addFiltered').onclick=()=>{let n=0;for(const item of filteredBooks()){if(state.books.length>=30)break;if(!state.books.some(x=>x.id===item.id)){state.books.push({...item});n++}}afterBooksChanged();toast(n+' kitap eklendi.')};
  $('addQuickGroup').onclick=addSelectedGroup;
+ $('cloudBackup').onclick=()=>cloudBackup();
+ $('cloudRestore').onclick=()=>$('cloudRestoreFile').click();
+ $('cloudPackage').onclick=()=>cloudPublicationPackage();
+ $('cloudRestoreFile').onchange=async e=>{
+  const file=e.target.files?.[0];
+  try{if(file)await cloudRestore(file)}
+  finally{e.target.value=''}
+ };
  $('studioCheckUpdate').onclick=studioCheckUpdate;
  $('studioInstallUpdate').onclick=studioInstallUpdate;
  $('clearSelection').onclick=()=>{state.books=[];afterBooksChanged()};
@@ -734,6 +836,7 @@ function bindUI(){
 }
 async function boot(){try{const result=await api('/api/bootstrap');state={...state,...result};
   studioNonce=result.update_nonce||'';
+  void cloudStatus();
   studioPresence('open');
   $('studioVersion').textContent='Banner Studio v3.17 · Suite '+(result.suite_version||'bilinmiyor');
  const previous=await api('/api/draft').catch(()=>({draft:null}));
