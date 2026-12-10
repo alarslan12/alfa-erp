@@ -44,3 +44,6 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Cloud Storage 2026 itibarıyla Blaze gerektirir; kullanıcı ücretli plana onay vermediğinden canlı özel bulut depolama, RTDB yazma ve çok-PC online sync **devre dışıdır**. Herhangi bir yükleme, Rules veya Hosting değişikliği yoktur.
 - `banner_studio/CLOUD_PROTOCOL.md` içinde plan, maliyet sınırı, doğrulama/geri yükleme ve canlı yayına geçiş kapısı yazıldı.
 - Bu birim PR'ı ortak Suite sürümünü yükseltmez; test/CI sonucu ve Setup yayını ayrıca doğrulanmalıdır.
+
+- Koşullu senkronizasyon motoru `studio_cloud_sync.py` eklendi: UUID bazlı üç yönlü merge, SHA-256 blob tekilleştirme, ETag/If-Match manifest commit arayüzü. `tests/test_banner_studio_cloud_sync.py` iki cihazı sahte depoda test eder; canlı backend hâlâ bağlı değil.
+- PR: [#70](https://github.com/alarslan12/alfa-erp/pull/70), draft; Windows CI sonuçları kontrol ediliyor, birleştirilmedi/yayımlanmadı.
