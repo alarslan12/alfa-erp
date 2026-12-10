@@ -30,12 +30,17 @@ from PIL import Image
 from banner_engine import (Renderer, Settings, read_excel, cover_files,
                            get_cover, upright_cover, PALETTES, LAYOUTS, STYLES, square_preview)
 import studio_library as library
+import studio_cloud as cloud
 
 SUITE_VERSION='2.5.5'
 UPDATE_NONCE=secrets.token_urlsafe(32)
 STUDIO_SESSIONS=BrowserSessions()
 UPDATE_LOCK=threading.RLock()
 UPDATE_STATE={'release':None,'verified':None,'busy':False}
+CLOUD_LOCK=threading.RLock()
+# The private cloud backend is NOT configured by an unapproved paid plan.
+# No Firebase/Hosting network writes happen from these local backup endpoints.
+CLOUD_BACKUPS=library.ROOT.parent/'Yedekler'
 SUITE_STORAGE=Path(os.environ.get('LOCALAPPDATA') or Path.home())/'ALFA_Banner_Studio_Pro'
 BASE=Path(__file__).resolve().parent
 # User data survives replacing/upgrading the extracted application folder.
@@ -297,6 +302,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._response({'filename':name})
             except ValueError as exc:
                 return self._response({'error':str(exc)},400)
+        if req.path=='/api/cloud/status':
+            return self._response({'mode':'offline', 'remoteReady':False,
+                'remoteConfigured':False,
+                'message':'Güvenli bulut depolama ve erişim kuralları onay bekliyor.',
+                'localArchive':str(library.ROOT), 'backups':str(CLOUD_BACKUPS),
+                'localDesigns':len(library.list_designs(limit=5000))})
+        if req.path=='/api/cloud/publication-list':
+            with CLOUD_LOCK, library.LOCK:
+                return self._response({'eligible':cloud.eligible_publications(library.ROOT),
+                                       'remotePublished':False})
         if req.path=='/api/library/list':
             return self._response({'items':library.list_designs(limit=5000),'folder':str(library.ROOT)})
         if req.path=='/api/library/png':
@@ -370,6 +385,78 @@ class Handler(SimpleHTTPRequestHandler):
             return self._response({'error':'Yerel sunucu adresi geçersiz.'},403)
         path=urlsplit(self.path).path
         try:
+            if path in ('/api/cloud/backup','/api/cloud/restore',
+                        '/api/cloud/approve','/api/cloud/revoke',
+                        '/api/cloud/publication-package'):
+                expected=f'http://127.0.0.1:{self.server.server_port}'
+                mime=self.headers.get('Content-Type','').split(';')[0].strip()
+                if self.headers.get('Origin')!=expected:
+                    return self._response({'error':'Yalnız yerel Studio penceresinden işlem yapılabilir.'},403)
+                if path=='/api/cloud/restore':
+                    if (mime!='application/zip' or
+                            self.headers.get('X-Alfa-Nonce')!=UPDATE_NONCE):
+                        return self._response({'error':'Geçersiz yedekleme oturumu.'},403)
+                    try:
+                        total=int(self.headers.get('Content-Length','0'))
+                    except ValueError:
+                        total=0
+                    if not 0<total<=2*1024**3:
+                        raise ValueError('ZIP yedeği en fazla 2 GB olabilir.')
+                    CLOUD_BACKUPS.mkdir(parents=True,exist_ok=True)
+                    with tempfile.NamedTemporaryFile(dir=CLOUD_BACKUPS,
+                            prefix='.gelen-yedek-',suffix='.zip',delete=False) as out:
+                        temp=Path(out.name)
+                    try:
+                        with temp.open('wb') as dest:
+                            remaining=total
+                            while remaining:
+                                buf=self.rfile.read(min(1024*1024,remaining))
+                                if not buf:raise ValueError('Yedek aktarımı eksik.')
+                                dest.write(buf)
+                                remaining-=len(buf)
+                        with CLOUD_LOCK, library.LOCK:
+                            cloud.verify_backup(temp)
+                            restored=cloud.restore_backup(temp,library.ROOT)
+                            # Preserve the imported backup for recovery even on conflict.
+                            final=CLOUD_BACKUPS/('Alinan_Yedek_'+
+                                 time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.zip')
+                            os.replace(temp,final)
+                            restored['savedBackup']=str(final)
+                            if not restored['blocked']:
+                                CATALOG_FILE=DATA/'Kitaplar.xlsx'
+                                CATALOG=_catalog()
+                                COVER_IDX=_combined_covers()
+                                restored['cover_status']=_cover_status()
+                            return self._response(restored,409 if restored['blocked'] else 200)
+                    finally:
+                        temp.unlink(missing_ok=True)
+                if mime!='application/json':
+                    return self._response({'error':'JSON isteği gerekli.'},403)
+                data=json.loads(_read_body(self,16_384))
+                if not isinstance(data,dict) or data.get('nonce')!=UPDATE_NONCE:
+                    return self._response({'error':'Geçersiz yedekleme oturumu.'},403)
+                with CLOUD_LOCK, library.LOCK:
+                    if path=='/api/cloud/backup':
+                        CLOUD_BACKUPS.mkdir(parents=True,exist_ok=True)
+                        dest=CLOUD_BACKUPS/('ALFA_Tam_Yedek_'+
+                              time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.zip')
+                        result=cloud.make_backup(library.ROOT,dest)
+                        return self._response({**result,'path':str(dest),'remoteUploaded':False})
+                    if path=='/api/cloud/approve':
+                        result=cloud.approve_publish(library.ROOT,
+                            data.get('id'),data.get('groupId'))
+                        return self._response({'approved':result,'remotePublished':False})
+                    if path=='/api/cloud/revoke':
+                        changed=cloud.revoke_publish(library.ROOT,data.get('id'))
+                        return self._response({'revoked':changed,'remotePublished':False})
+                    if path=='/api/cloud/publication-package':
+                        ids=data.get('ids')
+                        CLOUD_BACKUPS.mkdir(parents=True,exist_ok=True)
+                        dest=CLOUD_BACKUPS/('Onayli_Banner_Paketi_'+
+                             time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.zip')
+                        return self._response({
+                            **cloud.make_publication_package(library.ROOT,ids,dest),
+                            'remotePublished':False})
             if path=='/api/studio/presence':
                 origin=self.headers.get('Origin','')
                 expected=f'http://127.0.0.1:{self.server.server_port}'
