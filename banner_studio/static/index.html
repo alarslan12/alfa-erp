@@ -129,6 +129,16 @@
     <p class="data-hint" id="dataStatus">Katalog kontrol ediliyor…</p>
     <p class="hint-label">Excel ve kapaklar yerel bilgisayarda saklanır. Arşiv kayıtlarına dokunulmaz.</p>
     <div class="divider"></div>
+    <div class="subhead">Bulut Arşivi ve Yedekleme</div>
+    <div class="note" role="status" aria-live="polite" id="cloudStatus">Bulut bağlantısı kontrol ediliyor…</div>
+    <p class="hint-label">Mevcut arşiv bu bilgisayarda korunur. Bulut Storage yetkileri onaylanana kadar hiçbir özel tasarım internete aktarılmaz.</p>
+    <div class="row" style="flex-wrap:wrap;margin-bottom:9px">
+      <button class="btn compact gold" id="cloudBackup">Tam yedek oluştur</button>
+      <button class="btn compact" id="cloudRestore">ZIP yedeğinden geri yükle</button>
+      <button class="btn compact" id="cloudPackage">Onaylı yayın paketi oluştur</button>
+    </div>
+    <p class="hint-label">Yedekler Tasarım Arşivi yanındaki Yedekler klasörüne kaydedilir. İkinci bilgisayara ZIP'i kopyalayıp geri yükleyebilirsin. Çakışan mevcut dosyalar asla silinmez.</p>
+    <div class="divider"></div>
     <p class="section-desc">Banner Studio, ALFACOPYCENTER Suite'in bir parçasıdır. Güncellemeler aynı güvenli kurulumdan yüklenir.</p>
     <div class="note"><strong>Kurulu sürüm</strong><div id="studioVersion" style="margin-top:6px;font-size:13px">Banner Studio v3.17 · Suite sürümü yükleniyor…</div></div>
     <div class="divider"></div>
@@ -154,6 +164,7 @@
 
 <input type="file" accept="image/png,image/jpeg,image/webp" id="fileCustom" hidden>
 <input type="file" accept="image/png,image/jpeg,.jpg,.jpeg,.png" id="fileImportArtwork" hidden>
+<input type="file" accept=".zip,application/zip" id="cloudRestoreFile" hidden>
 <div id="coverContext" role="menu" aria-label="Kitap kapağı seçenekleri"></div>
 <div id="exportModal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Afişi dışa aktar">
  <section class="export-window">
