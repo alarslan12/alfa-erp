@@ -180,11 +180,48 @@ def list_designs(limit=500):
     return out[:max(1, min(5000, int(limit)))]
 
 
+def _local_asset_reference(value):
+    """Resolve archived cover paths after migrating to a different Windows PC.
+
+    Only a recognized content-addressed frozen asset or a file already inside
+    our own data directory is accepted. The source JSON bytes stay untouched.
+    """
+    raw = str(value or '')
+    if not raw:
+        return ''
+    local = Path(raw)
+    for allowed in (ROOT.resolve(), ROOT.parent.resolve()):
+        try:
+            resolved = local.resolve()
+            if allowed in (resolved, *resolved.parents) and resolved.is_file():
+                return str(resolved)
+        except (OSError, ValueError):
+            pass
+    name = raw.replace('\\', '/').rsplit('/', 1)[-1]
+    if re.fullmatch(r'[a-f0-9]{64}\.(?:png|jpg|jpeg|webp)', name):
+        candidate = ASSET_POOL / name
+        if candidate.is_file() and not candidate.is_symlink():
+            return str(candidate)
+    # Legacy local covers with human-readable file names remain available.
+    if '/Kapaklar/' in raw.replace('\\', '/'):
+        candidate = ROOT.parent / 'Calisma' / 'Kapaklar' / name
+        if candidate.is_file() and not candidate.is_symlink():
+            return str(candidate)
+    return ''
+
+
 def get_design(record_id):
     folder = _record_dir(record_id)
     data = json.loads((folder / 'proje.json').read_text(encoding='utf-8'))
     if not isinstance(data, dict) or not isinstance(data.get('books'), list):
         raise ValueError('Kayıt dosyası bozulmuş.')
+    # Path remapping is in-memory only, preserving original backup hashes.
+    for book in data['books']:
+        if isinstance(book, dict) and book.get('cover_override'):
+            book['cover_override'] = _local_asset_reference(book['cover_override'])
+    settings = data.get('settings')
+    if isinstance(settings, dict) and settings.get('logo_path'):
+        settings['logo_path'] = _local_asset_reference(settings['logo_path'])
     return data
 
 
