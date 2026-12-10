@@ -379,9 +379,12 @@ def eligible_publications(root):
     return entries
 
 
-def publication_payload(root, identifier):
+def publication_payload(root, identifier, verified_approval=None):
     """Private, publisher-only envelope: no project, cover, token or local paths."""
-    approved = next((e for e in eligible_publications(root) if e["uuid"] == identifier), None)
+    approved = (verified_approval if verified_approval is not None else
+                next((e for e in eligible_publications(root) if e["uuid"] == identifier), None))
+    if approved is not None and approved.get("uuid") != identifier:
+        raise ArchiveError("Yayın onayı UUID uyuşmuyor.")
     if not approved:
         raise ArchiveError("Yayın izni yok veya tasarım onaydan sonra değişmiş.")
     folder = Path(root) / "Kayitlar" / identifier
@@ -399,3 +402,66 @@ def publication_payload(root, identifier):
                          "thumbSha256": _sha(thumb_bytes),
                          "mime": "image/webp"},
             "full": full_bytes, "thumb": thumb_bytes}
+
+
+def revoke_publish(root, identifier):
+    """Remove *local* export permission only; no remote Hosting action."""
+    if not UUID.fullmatch(str(identifier)):
+        raise ArchiveError("Geçersiz tasarım UUID.")
+    file = Path(root).parent / "Yayin_Izinleri.json"
+    if not file.is_file():
+        return False
+    approvals = json.loads(file.read_text(encoding="utf-8"))
+    if identifier not in approvals:
+        return False
+    del approvals[identifier]
+    with tempfile.NamedTemporaryFile(dir=file.parent, prefix=".approval-",
+                                     mode="w", encoding="utf-8", delete=False) as out:
+        temp = Path(out.name)
+        json.dump(approvals, out, ensure_ascii=False, indent=2)
+    os.replace(temp, file)
+    return True
+
+
+def make_publication_package(root, identifiers, target):
+    """Explicit, *offline* handoff to an authorized publisher; not a live deploy.
+
+    Only webp previews/full posters and their public metadata are included.
+    Never include a project JSON, original cover, authorization or local path.
+    """
+    if not isinstance(identifiers, list) or not 1 <= len(identifiers) <= 1000:
+        raise ArchiveError("Bir ile bin arasında onaylı afiş seçilmeli.")
+    if len(set(identifiers)) != len(identifiers):
+        raise ArchiveError("Yinelenen afiş UUID.")
+    approved = {e["uuid"]: e for e in eligible_publications(root)}
+    if any(identifier not in approved for identifier in identifiers):
+        raise ArchiveError("En az bir afiş onaylanmamış veya sonradan değiştirilmiş.")
+    target = Path(target)
+    if target.exists():
+        raise ArchiveError("Önceki yayın paketi silinmez veya değiştirilmez.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payloads = []
+    for identifier in identifiers:
+        payloads.append(publication_payload(root, identifier, approved[identifier]))
+    with tempfile.NamedTemporaryFile(prefix=".publisher-", suffix=".zip",
+                                     dir=target.parent, delete=False) as tmp:
+        temp = Path(tmp.name)
+    try:
+        with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_STORED,
+                             allowZip64=True) as archive:
+            items = []
+            for item in payloads:
+                metadata = item["metadata"]
+                identifier = metadata["uuid"]
+                thumb_name = "media/" + identifier + ".thumb.webp"
+                full_name = "media/" + identifier + ".full.webp"
+                archive.writestr(thumb_name, item["thumb"])
+                archive.writestr(full_name, item["full"])
+                items.append({**metadata, "thumbFile": thumb_name, "fullFile": full_name})
+            archive.writestr("catalog-publisher-manifest.json",
+                             _json_bytes({"schema": SCHEMA, "items": items}))
+        os.replace(temp, target)
+        return {"filename": target.name, "approved": len(payloads),
+                "path": str(target)}
+    finally:
+        temp.unlink(missing_ok=True)
