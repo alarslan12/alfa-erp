@@ -49,3 +49,13 @@ Firebase'in 2026 itibarıyla Cloud Storage kullanımı için **Blaze planı** ge
 ## CI ve release
 
 Banner Studio birim PR'ı ortak Suite sürümünü yükseltmez. Testlerin geçmesi kurulu programa otomatik güncelleme demek değildir; `integration/release-...` merkezi PR ve doğrulanmış Windows Release gerektirir.
+
+## Koşullu senkronizasyon çekirdeği (backend adaptörü bekliyor)
+
+`studio_cloud_sync.py`, özel depolama sağlayıcısından bağımsız olarak `get_manifest`, `has_blob`, `put_blob`, `get_blob` ve ETag kontrollü `put_manifest_if_match` arayüzlerini tanımlar. Bunlar **yalnız yetkilendirilmiş, sunucuda hash doğrulayan bir adaptöre** bağlanmalıdır.
+
+- İlk senkronizasyonda benzersiz blob'lar uzakta yoksa gönderilir. Sonraki senkronizasyonda hash'i aynı olan dosyaların aktarımı yapılmaz.
+- İki cihaz farklı UUID tasarımlarını bağımsız değiştirse bile uzak diğer tasarımlar manifestten silinmez. Aynı UUID veya ortak Excel/ayar dosyalarında eşzamanlı farklı düzenleme varsa işlem bloke edilir.
+- Uzak manifest sürümünün ETag'i değiştirilmişse yazma reddedilir. Blob önce aktarılır, manifest en son commit edilir. İndirme aynı SHA-256 doğrulamalı geri yükleme mekanizmasına gider.
+- Şu an **canlı adaptör, yetkili oturum ve Storage Rules olmadığı için senkronizasyon uygulama arayüzünden etkinleştirilmez**. `tests/test_banner_studio_cloud_sync.py` fake remote üzerinde iki PC, değişmeyen dosyanın tekrar gönderilmemesi, ETag yarışı ve çakışma senaryolarını sınar.
+
