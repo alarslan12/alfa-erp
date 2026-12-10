@@ -354,6 +354,23 @@ def plan_revisions(local, remote, last_synced):
     return plan
 
 
+def design_revision(root, identifier):
+    """Hash one archived UUID without rescanning thousands of unrelated covers."""
+    if not UUID.fullmatch(str(identifier)):
+        raise ArchiveError("Geçersiz tasarım UUID.")
+    folder = Path(root) / "Kayitlar" / identifier
+    if not (folder / "kayit.json").is_file():
+        raise ArchiveError("Tasarım arşivde bulunamadı.")
+    entries = []
+    for path in sorted(folder.iterdir()):
+        if (path.is_symlink() or not path.is_file() or
+                path.name.startswith(".") or path.name.endswith(".tmp")):
+            continue
+        entries.append(("Tasarim_Arsivi/Kayitlar/" + identifier +
+                        "/" + path.name, _hash_file(path)))
+    return _sha(_json_bytes(sorted(entries)))
+
+
 def approve_publish(root, identifier, group_id):
     """Explicit opt-in. Never auto-upload; public publisher is a separate service."""
     if not UUID.fullmatch(str(identifier)):
@@ -361,10 +378,7 @@ def approve_publish(root, identifier, group_id):
     group_id = str(group_id).strip()
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", group_id):
         raise ArchiveError("Katalog grup kimliği geçersiz.")
-    manifest = build_manifest(root)
-    revision = manifest["designs"].get(identifier)
-    if not revision:
-        raise ArchiveError("Yayınlanacak tasarım arşivde bulunamadı.")
+    revision = design_revision(root, identifier)
     file = Path(root).parent / "Yayin_Izinleri.json"
     try:
         approvals = json.loads(file.read_text(encoding="utf-8"))
@@ -389,15 +403,18 @@ def eligible_publications(root):
     if not file.is_file():
         return []
     approvals = json.loads(file.read_text(encoding="utf-8"))
-    manifest = build_manifest(root)
     entries = []
     for identifier, approved in sorted(approvals.items()):
-        if (UUID.fullmatch(identifier) and
-                isinstance(approved,dict) and
-                manifest["designs"].get(identifier) == approved.get("revision")):
+        if not UUID.fullmatch(str(identifier)) or not isinstance(approved,dict):
+            continue
+        try:
+            current=design_revision(root,identifier)
+        except (ArchiveError,OSError):
+            continue
+        if current == approved.get("revision"):
             record = Path(root) / "Kayitlar" / identifier
             meta = json.loads((record / "kayit.json").read_text(encoding="utf-8"))
-            entries.append({"uuid": identifier, "revision": approved["revision"],
+            entries.append({"uuid": identifier, "revision": current,
                             "title": meta.get("title", ""), "groupId": approved["groupId"]})
     return entries
 
