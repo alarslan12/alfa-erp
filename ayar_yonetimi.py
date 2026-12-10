@@ -911,8 +911,8 @@ def settings_hud_styles(name):
     QPushButton#HudAction {{border-radius:10px;min-width:0;min-height:0;padding:0;margin:0;}}
     QPushButton#HudAction:checked {{background:{active};border-color:{accent};}}
     QPushButton#HudAction[updateAvailable="true"] {{color:{amber};border-color:{amber};}}
-    QLabel#HudCloud {{background:{button};color:{muted};border:1px solid {border};border-radius:10px;font-size:11px;font-weight:750;padding:0 3px;}}
-    QLabel#HudCloud[connectionState="online"] {{color:{green};}}
-    QLabel#HudCloud[connectionState="pending"],QLabel#HudCloud[connectionState="warning"] {{color:{amber};}}
+    QLabel#HudCloud, QPushButton#HudCloud {{background:{button};color:{muted};border:1px solid {border};border-radius:10px;font-size:11px;font-weight:750;padding:0 3px;}}
+    QLabel#HudCloud[connectionState="online"], QPushButton#HudCloud[connectionState="online"] {{color:{green};}}
+    QLabel#HudCloud[connectionState="pending"],QLabel#HudCloud[connectionState="warning"],QPushButton#HudCloud[connectionState="pending"],QPushButton#HudCloud[connectionState="warning"] {{color:{amber};}}
     QSplitter::handle:horizontal {{background:transparent;}}
     """

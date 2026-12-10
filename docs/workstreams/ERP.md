@@ -2,7 +2,7 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.4 (06.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.5 (10.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
@@ -235,3 +235,9 @@ Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
 - Tam sipariş görüntüsünün GUI işleme maliyetinde yinelenen katalog kopyası ve bekleyen olay taraması kaldırıldı; değişmeyen üretim geçmişi yeniden diske yazılmaz.
 - 422 reddinde yalnız sabit neden sınıfı, native logda yalnız izinli hata kodu telemetriye eklenir. Rapor ekranında eski kodlarla uyumlu açıklamalar, kuyruk uyarısı ve COM teşhisi. Ham hata/stack, kimlik ve müşteri verileri yüklenmez.
 - Regresyonlar: EOF ve reconnect, SSE zamanlayıcı birleştirme, kod sınıflandırma, rapor kuyruğu. Gerçek cihazda uzun süreli donmanın tek sebebi veya fiziksel COM hatasının giderildiği henüz doğrulanmadı. Firebase Rules/Hosting, yerel kayıtlar ve diğer uygulamalar korunur. Kullanıcı ortak yayını onayladı; merkezi release ayrı CI gerektirir.
+
+## Personel çakışma arşivi · 10.12.2026
+- Dal fix/erp-staff-conflict-archive-20261210; üretim 8fc0ee24db84d42276886dc00600166205272136, v2.5.5, açık PR yok. Her iki EXE ALFA_BUILD_WINDOWS.ps1 üzerinden main.py ile derleniyor; SSE/GUI/sınırlı rapor kuyruğu performans düzeltmeleri Personel için zaten ortak.
+- Personel için son 100 incelenmemiş hata aktif listede, daha eski ve incelenen tam kayıtlar atomik, içerik adresli yerel JSON arşivine taşınır; arşivleme başarısızsa veri atılmaz. Gerçek outbox, siparişler, Firebase ve yetki politikası korunur. Arşiv saklama süresi sınırlandırılmadı; veri silinmez.
+- Bulut rozeti tıklanabilir; mevcut Personel bilgisayarının hata listesi, arşiv klasörü, inceleme onayı. Tek bildirim zamanlayıcısı; toplam arşiv sayısı bekleyen işlem gibi gösterilmez. Muhasebe içeriği olmayan snapshot'ta gereksiz serileştirme kaldırıldı. Yönetici arşiv davranışı korunur.
+- Testler eklendi; Windows CI ve gerçek uzun süreli cihaz testi ayrı. Sürüm ve yayın değişmedi.
