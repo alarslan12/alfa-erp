@@ -462,7 +462,8 @@ class WindowsGuiTests(unittest.TestCase):
                 self.assertTrue(editor.print_filter.buttons['RNK'].isChecked())
                 self.assertFalse(editor.print_filter.buttons['all'].isChecked())
                 self.assertGreaterEqual(editor.select_all.width(),editor.select_all.minimumSizeHint().width())
-                self.assertEqual(editor.select_all.height(),28)
+                self.assertGreaterEqual(editor.select_all.height(),26)
+                self.assertLessEqual(editor.select_all.height(),32)
                 pills=editor.track_variant_widgets[(code,'RNK')]['hazir_pills']
                 self.assertEqual((pills.count,pills.amount),(0,2))
                 self.assertEqual(pills.cell_count(60),2)

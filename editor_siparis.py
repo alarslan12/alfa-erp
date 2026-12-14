@@ -621,6 +621,20 @@ class SiparisEditor(QDialog):
             compile_selected.clicked.connect(self.compile_selected_order)
             pdf_actions_row.addWidget(compile_selected, 1)
         self._bulk_widgets=[self.select_all,self.print_filter,self.pending_filters,*segments,pdf_actions]
+        # Qt's stylesheet geometry overrides QWidget.setFixedHeight during
+        # polish/theme changes. Use local size-only rules (colors still come
+        # from the app theme) before calculating each group's size hint.
+        compact_rule="QPushButton {min-height:26px;max-height:26px;padding:0 5px;margin:0;font-size:13px;font-weight:850;}"
+        for control in self._bulk_widgets:
+            control.setParent(toolbar)
+            buttons=[control] if isinstance(control,QPushButton) else control.findChildren(QPushButton)
+            for action in buttons:
+                action.setStyleSheet(compact_rule)
+                action.ensurePolished()
+            if control in (self.pending_filters,*segments):
+                control.setStyleSheet("QFrame {min-height:30px;max-height:30px;padding:0;margin:0;}")
+            control.ensurePolished()
+            if control.layout():control.layout().activate()
         self.body_lay.addWidget(toolbar)
 
         self.code_checks = {}

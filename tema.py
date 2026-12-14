@@ -1892,11 +1892,11 @@ QFrame#TrackActionToolbar QPushButton#TrackPrintFilter,
 QFrame#TrackActionToolbar QPushButton#PdfAction,
 QFrame#TrackActionToolbar QPushButton#TrackBulkPositive,
 QFrame#TrackActionToolbar QPushButton#TrackBulkNegative {
-    min-height:0; max-height:16777215px; padding:0 5px; font-size:13px; font-weight:850;
+    min-height:26px; max-height:26px; padding:0 5px; font-size:13px; font-weight:850;
 }
 QFrame#TrackActionToolbar QFrame#TrackActionReady,
-QFrame#TrackActionToolbar QFrame#TrackActionBoxed {min-height:0; max-height:16777215px;}
-QFrame#TrackActionToolbar QFrame#TrackPendingFilters {min-height:0; max-height:16777215px;}
+QFrame#TrackActionToolbar QFrame#TrackActionBoxed {min-height:30px; max-height:30px;}
+QFrame#TrackActionToolbar QFrame#TrackPendingFilters {min-height:30px; max-height:30px;}
 QFrame#TrackActionToolbar QLabel#TrackActionLabel {font-size:12px; font-weight:900; padding:0 1px;}
 QTabBar#OrderTrackTabBar::tab {padding:2px 8px; margin:0 3px 0 0; font-size:13px; font-weight:900;}
 QLabel#TrackTabsHeading {font-size:12px; font-weight:900;}

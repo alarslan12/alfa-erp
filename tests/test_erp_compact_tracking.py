@@ -47,8 +47,9 @@ class CompactStaffOrderTests(unittest.TestCase):
                         app.processEvents()
                         page._layout_bulk_toolbar()
                         app.processEvents()
-                        self.assertEqual(page.select_all.height(),28)
-                        self.assertEqual(page.only_unboxed.height(),28)
+                        for action in (page.select_all,page.only_unboxed):
+                            self.assertGreaterEqual(action.height(),26)
+                            self.assertLessEqual(action.height(),32)
                         self.assertGreaterEqual(page.select_all.contentsRect().height(),page.select_all.fontMetrics().height())
                         for control in page._bulk_widgets:
                             self.assertTrue(control.isVisible())

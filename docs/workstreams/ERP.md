@@ -252,3 +252,5 @@ Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
 ## Birleşik yayın hazırlığı · 14.12.2026
 - #69 kapsam sınıflandırması database.py/bulut_canli.py nedeniyle integration dalında yeniden çalıştırılır. #71 ilk CI: 220/222 başarılı; sabit satır yüksekliği ve font ölçümüne göre genişlik düzeltildi, eski 96 px sabiti kaldırıldı. Bu PR her iki değişikliği kayıpsız birleştirir; önceki PR'lar yeni CI başarılı olana kadar korunur.
 - Canlı veri, diğer uygulama kaynakları, Firebase Rules ve sürüm sabitleri değişmedi. Gerçek Windows ekran/uzun süre testleri yapılmadı.
+
+- Birleşik ilk CI: 223/225; arşiv testleri başarılı, Qt stil polish 15px yükseklik oluşturdu. Yerel sadece geometri kurallarıyla 26px içerik yüksekliği (kenarlık dahil 26–32px) sabitlendi; tema renkleri korunuyor. Testler gerçek yükseklik, font ve sınır içerme denetimini sürdürür.
