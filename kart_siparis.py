@@ -409,7 +409,8 @@ class OrderCoversArea(QWidget):
 
 class SiparisKarti(QFrame):
     def __init__(self, db, siparis, covers, on_open, on_status, on_check=None,
-                 selected=False, on_delete=None, allow_edit=True):
+                 selected=False, on_delete=None, allow_edit=True, allow_order_edit=None):
+        if allow_order_edit is None:allow_order_edit=allow_edit
         super().__init__()
         self.setObjectName('OrderRow')
         self.setMinimumHeight(174)
@@ -608,7 +609,7 @@ class SiparisKarti(QFrame):
         more.setToolTip('Diğer sipariş işlemleri')
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more); menu.setObjectName('OrderActionsMenu')
-        if status != 'tamamlandi' and allow_edit:
+        if status != 'tamamlandi' and allow_order_edit:
             edit = QAction('Siparişi düzenle', menu)
             edit.triggered.connect(lambda: on_open(siparis['id'], 'edit'))
             menu.addAction(edit)
@@ -647,7 +648,7 @@ class SiparisKarti(QFrame):
                 delete.triggered.connect(lambda: on_delete(siparis))
                 menu.addSeparator(); menu.addAction(delete)
         more.setMenu(menu)
-        if status != 'havuz' or allow_edit:
+        if status != 'havuz' or allow_order_edit or allow_edit:
             row.addWidget(more)
         right.addLayout(row)
         if status == 'havuz':

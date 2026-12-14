@@ -324,7 +324,7 @@ class Sync(QObject):
                                          reason=message)
                 self.retry_after=time.monotonic()+0.25
                 self._status(True,
-                    f'{len(self.db._conflicts)} çakışma kayıt altına alındı · '
+                    f'{len(self.db.unreviewed_cloud_conflicts)} incelenmemiş çakışma · '
                     f'{self.db.pending_count} işlem bekliyor')
                 QTimer.singleShot(150,self.pull)
                 return

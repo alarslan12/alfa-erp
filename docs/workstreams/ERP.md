@@ -2,7 +2,7 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.4 (06.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.5 (14.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
@@ -235,3 +235,22 @@ Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
 - Tam sipariş görüntüsünün GUI işleme maliyetinde yinelenen katalog kopyası ve bekleyen olay taraması kaldırıldı; değişmeyen üretim geçmişi yeniden diske yazılmaz.
 - 422 reddinde yalnız sabit neden sınıfı, native logda yalnız izinli hata kodu telemetriye eklenir. Rapor ekranında eski kodlarla uyumlu açıklamalar, kuyruk uyarısı ve COM teşhisi. Ham hata/stack, kimlik ve müşteri verileri yüklenmez.
 - Regresyonlar: EOF ve reconnect, SSE zamanlayıcı birleştirme, kod sınıflandırma, rapor kuyruğu. Gerçek cihazda uzun süreli donmanın tek sebebi veya fiziksel COM hatasının giderildiği henüz doğrulanmadı. Firebase Rules/Hosting, yerel kayıtlar ve diğer uygulamalar korunur. Kullanıcı ortak yayını onayladı; merkezi release ayrı CI gerektirir.
+
+## Personel sipariş düzenleme / kompakt takip · 14.12.2026
+- Dal feature/erp-compact-order-tracking-20261214; üretim 8fc0ee24db84d42276886dc00600166205272136, v2.5.5. Açık PR #69 (çakışma arşivi) kapsam denetiminde başarısız; kaynakları değiştirilmedi. Bu PR ayrı, ortak ERP durum dosyasının birleşiminde iki kayıt korunmalı.
+- Personel havuz/aktif siparişi kart menüsü veya detay başlığından düzenler. Mevcut not sadece Yönetici tarafından değiştirilebilir; iade, silme ve kargo gideri yetkileri aynen korunur. Mevcut veritabanı ve sürüm kontrolü kullanılır.
+- Yeni not ilk açılışta zorunlu görünür, revizyon onayı kutucukla mevcut dayanıklı kuyruğa yazılır. Onaydan sonra katlanır/açılır. Diğer sipariş değişikliği onayları mevcut ayrıntılı popup'ta kalır. Eski revizyonsuz not varsayılan açık.
+- Takip araç grupları 28 px, gruplar 32 px, sekme şeridi ve üst boşluklar daraltıldı; 13 px kalın yazı, ölçülen genişliğe göre satır kırılımı. Mevcut F11, PDF, hazırlama/kolileme işlemleri korunur.
+- Canlı Firebase/Rules/Hosting, ortak sürüm ve diğer uygulamalar değişmez. CI ve fiziksel Windows ekran doğrulaması bekliyor.
+
+## Personel çakışma arşivi · 10.12.2026
+- Dal fix/erp-staff-conflict-archive-20261210; üretim 8fc0ee24db84d42276886dc00600166205272136, v2.5.5, açık PR yok. Her iki EXE ALFA_BUILD_WINDOWS.ps1 üzerinden main.py ile derleniyor; SSE/GUI/sınırlı rapor kuyruğu performans düzeltmeleri Personel için zaten ortak.
+- Personel için son 100 incelenmemiş hata aktif listede, daha eski ve incelenen tam kayıtlar atomik, içerik adresli yerel JSON arşivine taşınır; arşivleme başarısızsa veri atılmaz. Gerçek outbox, siparişler, Firebase ve yetki politikası korunur. Arşiv saklama süresi sınırlandırılmadı; veri silinmez.
+- Bulut rozeti tıklanabilir; mevcut Personel bilgisayarının hata listesi, arşiv klasörü, inceleme onayı. Tek bildirim zamanlayıcısı; toplam arşiv sayısı bekleyen işlem gibi gösterilmez. Muhasebe içeriği olmayan snapshot'ta gereksiz serileştirme kaldırıldı. Yönetici arşiv davranışı korunur.
+- Testler eklendi; Windows CI ve gerçek uzun süreli cihaz testi ayrı. Sürüm ve yayın değişmedi.
+
+## Birleşik yayın hazırlığı · 14.12.2026
+- #69 kapsam sınıflandırması database.py/bulut_canli.py nedeniyle integration dalında yeniden çalıştırılır. #71 ilk CI: 220/222 başarılı; sabit satır yüksekliği ve font ölçümüne göre genişlik düzeltildi, eski 96 px sabiti kaldırıldı. Bu PR her iki değişikliği kayıpsız birleştirir; önceki PR'lar yeni CI başarılı olana kadar korunur.
+- Canlı veri, diğer uygulama kaynakları, Firebase Rules ve sürüm sabitleri değişmedi. Gerçek Windows ekran/uzun süre testleri yapılmadı.
+
+- Birleşik ilk CI: 223/225; arşiv testleri başarılı, Qt stil polish 15px yükseklik oluşturdu. Yerel sadece geometri kurallarıyla 26px içerik yüksekliği (kenarlık dahil 26–32px) sabitlendi; tema renkleri korunuyor. Testler gerçek yükseklik, font ve sınır içerme denetimini sürdürür.

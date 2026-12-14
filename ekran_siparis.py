@@ -14,7 +14,7 @@ from kargo_fisi import dosyaya_yaz, tarayicida_ac
 from kargo_ucreti import request_shipping_cost
 from siparis_arsivi import ayir_tamamlananlar, completed_page, PAGE_SIZE, shipping_fee_entered, is_returned
 from temali_combo import AlfaTemaliCombo
-from siparis_uyari import pending_notice, revision
+from siparis_uyari import pending_notice, revision, initial_note_notice
 from siparis_uyari_ui import OrderNoticeDialog
 from siparis_uretim_ozeti import production_summary, count_text, money_text
 from siparis_baski_filtresi import order_date
@@ -557,7 +557,7 @@ class SiparisView(QWidget):
                     self.db, order, self.covers, self.open_editor,
                     self.change_order, self.check_order,
                     selected=sid in self.selected, on_delete=self.delete_order if self.admin_mode else None,
-                    allow_edit=self.admin_mode,
+                    allow_edit=self.admin_mode, allow_order_edit=True,
                 )
                 self._row_signatures[sid] = signature
             else:
@@ -721,8 +721,10 @@ class SiparisView(QWidget):
 
     def open_editor(self, sid, tab='track'):
         """Sipariş penceresini aç; olası hatayı sessizce yutmak yerine göster."""
-        if tab == 'edit' and not self.admin_mode:
-            return error(self, 'Bu işlem Yönetici Paneli üzerinden yapılır.')
+        if tab == 'edit':
+            order=next((o for o in self.db.siparisler if str(o['id'])==str(sid)),None)
+            if not order or self.db.siparis_durumu(order) not in ('havuz','aktif'):
+                return error(self,'Yalnız havuzdaki veya aktif siparişler düzenlenebilir.')
         if tab in ('return_state','return_reason'):
             if not self.admin_mode:return error(self,'Bu işlem yalnız Yönetici tarafından yapılabilir.')
             order=next((o for o in self.db.siparisler if str(o['id'])==str(sid)),None)
@@ -766,7 +768,7 @@ class SiparisView(QWidget):
         mode = 'edit' if tab == 'edit' else 'track'
         if mode=='track':
             order=next((o for o in self.db.siparisler if str(o['id'])==str(sid)),None)
-            if order and pending_notice(order):
+            if order and pending_notice(order) and (tab=='notice' or not initial_note_notice(order)):
                 dialog=OrderNoticeDialog(self.db,self.covers,order,self,open_detail=tab!='notice')
                 accepted=dialog.exec()==QDialog.DialogCode.Accepted
                 dialog.deleteLater()
@@ -781,7 +783,8 @@ class SiparisView(QWidget):
             key = 'track_hub'
 
             def build_track_window():
-                hub = SiparisTakipSekmeleri(self.db, self.covers, self._after_editor_updated, self)
+                hub = SiparisTakipSekmeleri(self.db, self.covers, self._after_editor_updated, self,
+                                           on_edit=lambda order_id:self.open_editor(order_id,'edit'))
                 self.windows[key] = hub
                 hub.destroyed.connect(lambda obj=None,k=key:self.windows.pop(k,None))
                 return hub
@@ -817,7 +820,8 @@ class SiparisView(QWidget):
                     return
                 except RuntimeError:
                     self.windows.pop(key, None)
-            window = SiparisEditor(self.db, self.covers, sid, self._after_editor_updated, self, mode=mode)
+            window = SiparisEditor(self.db, self.covers, sid, self._after_editor_updated, self, mode=mode,
+                                   can_edit_note=self.admin_mode)
             self.windows[key] = window
             window.destroyed.connect(lambda obj=None,k=key:self.windows.pop(k,None))
             window.show()
