@@ -85,7 +85,7 @@ def print_filter_buttons(db, parent, key):
                 control.setAccessibleName(label)
                 control.setToolTip(label)
                 control.setCheckable(True)
-                control.setFixedHeight(46)
+                control.setFixedHeight(28)
                 self.buttons[value]=control
                 self.group.addButton(control,i)
                 layout.addWidget(control,1)

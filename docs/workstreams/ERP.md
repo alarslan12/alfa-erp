@@ -2,7 +2,7 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.4 (06.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.5 (14.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
@@ -235,3 +235,10 @@ Bu dosyayı yalnız ERP sohbeti kendi sonraki PR'larında günceller.
 - Tam sipariş görüntüsünün GUI işleme maliyetinde yinelenen katalog kopyası ve bekleyen olay taraması kaldırıldı; değişmeyen üretim geçmişi yeniden diske yazılmaz.
 - 422 reddinde yalnız sabit neden sınıfı, native logda yalnız izinli hata kodu telemetriye eklenir. Rapor ekranında eski kodlarla uyumlu açıklamalar, kuyruk uyarısı ve COM teşhisi. Ham hata/stack, kimlik ve müşteri verileri yüklenmez.
 - Regresyonlar: EOF ve reconnect, SSE zamanlayıcı birleştirme, kod sınıflandırma, rapor kuyruğu. Gerçek cihazda uzun süreli donmanın tek sebebi veya fiziksel COM hatasının giderildiği henüz doğrulanmadı. Firebase Rules/Hosting, yerel kayıtlar ve diğer uygulamalar korunur. Kullanıcı ortak yayını onayladı; merkezi release ayrı CI gerektirir.
+
+## Personel sipariş düzenleme / kompakt takip · 14.12.2026
+- Dal feature/erp-compact-order-tracking-20261214; üretim 8fc0ee24db84d42276886dc00600166205272136, v2.5.5. Açık PR #69 (çakışma arşivi) kapsam denetiminde başarısız; kaynakları değiştirilmedi. Bu PR ayrı, ortak ERP durum dosyasının birleşiminde iki kayıt korunmalı.
+- Personel havuz/aktif siparişi kart menüsü veya detay başlığından düzenler. Mevcut not sadece Yönetici tarafından değiştirilebilir; iade, silme ve kargo gideri yetkileri aynen korunur. Mevcut veritabanı ve sürüm kontrolü kullanılır.
+- Yeni not ilk açılışta zorunlu görünür, revizyon onayı kutucukla mevcut dayanıklı kuyruğa yazılır. Onaydan sonra katlanır/açılır. Diğer sipariş değişikliği onayları mevcut ayrıntılı popup'ta kalır. Eski revizyonsuz not varsayılan açık.
+- Takip araç grupları 28 px, gruplar 32 px, sekme şeridi ve üst boşluklar daraltıldı; 13 px kalın yazı, ölçülen genişliğe göre satır kırılımı. Mevcut F11, PDF, hazırlama/kolileme işlemleri korunur.
+- Canlı Firebase/Rules/Hosting, ortak sürüm ve diğer uygulamalar değişmez. CI ve fiziksel Windows ekran doğrulaması bekliyor.

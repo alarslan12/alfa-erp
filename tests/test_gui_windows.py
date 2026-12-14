@@ -255,8 +255,17 @@ class WindowsGuiTests(unittest.TestCase):
                     self.assertNotIn('track_hub',view.windows)
                     view.open_editor(second['id'],'track')
                     app.processEvents()
+                    self.assertTrue(pending_notice(second))
+                    page=view.windows['track_hub'].pages[str(second['id'])]
+                    self.assertFalse(page.note_toggle.isEnabled())
+                    self.assertIsNotNone(page.note_approve)
+                    page.note_approve.setChecked(True)
+                    app.processEvents()
                     self.assertFalse(pending_notice(second))
-                    self.assertIn('track_hub',view.windows)
+                    self.assertTrue(page.note_toggle.isEnabled())
+                    self.assertTrue(page.note_text.isHidden())
+                    page.note_toggle.click()
+                    self.assertFalse(page.note_text.isHidden())
             finally:
                 for w in list(view.windows.values()):w.close()
                 view.close()

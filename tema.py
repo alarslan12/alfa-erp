@@ -1882,3 +1882,25 @@ QPushButton#AccountingDay[accountState="review"], QPushButton#AccountingDay[acco
 QPushButton#AccountingAdjustmentCard {background:#28364b;color:#f4f8ff;border:2px solid #c9a36c;border-radius:8px;padding:8px;text-align:left;font-weight:750;}
 QPushButton#AccountingAdjustmentCard:hover {background:#394b63;border-color:#ffe0a7;}
 """
+
+QSS += """
+/* Compact tracking only: preserve font weight and colors in all themes. */
+QFrame#TrackActionToolbar QPushButton#TrackSelectAllToggle,
+QFrame#TrackActionToolbar QPushButton#TrackUnpreparedToggle,
+QFrame#TrackActionToolbar QPushButton#TrackUnboxedToggle,
+QFrame#TrackActionToolbar QPushButton#TrackPrintFilter,
+QFrame#TrackActionToolbar QPushButton#PdfAction,
+QFrame#TrackActionToolbar QPushButton#TrackBulkPositive,
+QFrame#TrackActionToolbar QPushButton#TrackBulkNegative {
+    min-height:0; max-height:28px; padding:0 5px; font-size:13px; font-weight:850;
+}
+QFrame#TrackActionToolbar QFrame#TrackActionReady,
+QFrame#TrackActionToolbar QFrame#TrackActionBoxed {min-height:0; max-height:32px;}
+QFrame#TrackActionToolbar QFrame#TrackPendingFilters {min-height:0; max-height:30px;}
+QFrame#TrackActionToolbar QLabel#TrackActionLabel {font-size:12px; font-weight:900; padding:0 1px;}
+QTabBar#OrderTrackTabBar::tab {padding:2px 8px; margin:0 3px 0 0; font-size:13px; font-weight:900;}
+QLabel#TrackTabsHeading {font-size:12px; font-weight:900;}
+QLabel#TrackTabsCount {padding:1px 5px; font-size:12px; font-weight:850;}
+QPushButton#TrackHeaderAction,QPushButton#TrackNoteToggle {min-height:0;max-height:28px;padding:2px 8px;font-size:13px;font-weight:850;}
+QCheckBox#TrackNoteApprove {font-size:13px;font-weight:850;}
+"""
