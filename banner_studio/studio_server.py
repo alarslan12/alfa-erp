@@ -27,7 +27,7 @@ from studio_lifecycle import (BrowserSessions, SingleStudio, write_active_server
 from alfa_guncelleme import check_for_update,download_update,launch_update,UpdateError
 
 from PIL import Image
-from banner_engine import (Renderer, Settings, read_excel, cover_files,
+from banner_engine import (with_cover_aliases, Renderer, Settings, read_excel, cover_files,
                            get_cover, upright_cover, PALETTES, LAYOUTS, STYLES, square_preview)
 import studio_library as library
 
@@ -117,7 +117,11 @@ def _combined_covers():
            for key in set(uploaded[0])|set(demo[0])}
     titles={key:list(uploaded[1].get(key,[]))+list(demo[1].get(key,[]))
             for key in set(uploaded[1])|set(demo[1])}
-    return codes,titles
+    try:
+        registry=json.loads((DATA/'Kitap_Kimlikleri.json').read_text(encoding='utf-8-sig'))
+        if not isinstance(registry,dict):registry={}
+    except (OSError,ValueError):registry={}
+    return with_cover_aliases((codes,titles),CATALOG,registry)
 
 COVER_IDX=_combined_covers()
 
