@@ -337,34 +337,30 @@ def _title_confidence(first,second):
 
 
 def get_cover(row,index):
- """Choose an existing image without rejecting correct numbered artwork.
-
- User-uploaded code matches win; demo images need a compatible title.
- Exact unique title fallback recovers covers when a book was renumbered.
- """
+ """Resolve frozen artwork first, then verified title, never reused code alone."""
  override=row.get('cover_override')
  if override and Path(override).is_file():return override
  by_code,by_name=index
  code=canonical_book_code(row.get('code'))
- name=normalize(row.get('name'))
- candidates=by_code.get(code,[])
- if isinstance(candidates,str):candidates=[candidates]
- candidates=[x for x in candidates if Path(x).is_file()]
- uploads=[x for x in candidates if not _is_bundled_demo(x)]
- demos=[x for x in candidates if _is_bundled_demo(x)]
+ name=normalize(row.get('name')).replace('ı','i')
+ def paths(value):
+  if isinstance(value,str):value=[value]
+  return list(dict.fromkeys(x for x in value if Path(x).is_file()))
+ # A unique exact title works across renumbering. Prefer user artwork.
+ named=paths(by_name.get(name,[]))
+ if not named and name:
+  # Older normalization may have stripped Turkish dotless i. Compare
+  # the existing index keys as well, but do not use fuzzy title matches.
+  named=paths(by_name.get(normalize(row.get('name')),[]))
+ uploads=[x for x in named if not _is_bundled_demo(x)]
  if uploads:
-  # A code printed on an uploaded cover is decisive, regardless of naming
-  # differences such as 'Cerrahi' versus 'Ağız Diş Çene Cerrahisi'.
-  return max(uploads,key=lambda x:(_title_confidence(name,_cover_title(x)),Path(x).stat().st_mtime))
- if demos:
-  trusted=[x for x in demos if _title_confidence(name,_cover_title(x))>=.65]
-  if trusted:return max(trusted,key=lambda x:_title_confidence(name,_cover_title(x)))
- # Old Excel code may have changed while the cover file retained its old
- # prefix. Only a UNIQUE exact full-title match may recover that artwork.
- named=by_name.get(name,[])
- if isinstance(named,str):named=[named]
- named=list(dict.fromkeys(x for x in named if Path(x).is_file()))
+  at_code=[x for x in uploads if x in paths(by_code.get(code,[]))]
+  if len(at_code)==1:return at_code[0]
+  if len(uploads)==1:return uploads[0]
+  return None
  if len(named)==1:return named[0]
+ # Numeric-only files cannot be verified after a catalogue reorder.
+ # Do not silently attach another book's picture.
  return None
 
 def columns_for(n,layout):
