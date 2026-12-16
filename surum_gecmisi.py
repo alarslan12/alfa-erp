@@ -6,6 +6,12 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.5.7", "Banner Studio katalog ve arşiv eşleşmesi", [
+        "Banner Studio arşiv kitaplarını değişen kodlar yerine doğrulanmış kitap kimliği veya benzersiz başlık üzerinden eşleştirir.",
+        "Eşleşmeyen eski kitaplar silinmez; arşivde dondurulmuş kapaklar, kitap sırası, ayarlar ve özel etiketler korunur.",
+        "Eski kodla yanlış kapak seçimi engellenir. Yalnız numaralı veya çakışan kapaklar manuel kontrol gerektirir.",
+        "PR #74 kapsam ve Windows regresyon kontrollerini geçti. Kullanıcı bilgisayarındaki yerel arşiv taşıma işlemi ve fiziksel kullanım testi henüz doğrulanmadı.",
+    ]),
     ("2.5.6", "Personel sipariş düzenleme, kompakt takip ve çakışma arşivi", [
         "Personel havuz ve aktif siparişlerin kitap adetlerini, gönderi bilgilerini, ciro ve sipariş türünü düzenleyebilir. Mevcut not değişikliği, iade, silme ve kargo gideri Yönetici yetkisinde kalır.",
         "Sipariş takip araçları yaklaşık 28 piksel yüksekliğinde, 13 piksel kalın metinli; ekran genişliğine göre satırlara yerleşir. Sekmeler ve üst boşluklar inceltildi, kitaplara daha fazla alan açıldı.",
