@@ -381,8 +381,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._headers(404,length=0)
         if req.path=='/api/cover':
             code=(q.get('code') or [''])[0]
+            name=(q.get('name') or [''])[0]
             o=next((b for b in CATALOG if b['code']==code),None)
-            p=get_cover(o or {'code':code,'name':''},COVER_IDX)
+            row={'code':code,'name':name} if name else (o or {'code':code,'name':''})
+            p=get_cover(row,COVER_IDX)
             if p and Path(p).is_file():
                 try:
                     with Image.open(p) as source:
