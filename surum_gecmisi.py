@@ -6,6 +6,12 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.5.8", "Banner Studio alternatif kapak adları", [
+        "Banner Studio, Protetik ve Restoratif gibi kısaltılmış ders adlarını eski kapak başlıklarıyla güvenli biçimde eşleştirir.",
+        "Yerel doğrulanmış kitap kimliği ve alternatif başlıklar kapak aramasına dahil edilir; yayınevi, seri ve cilt ayrımları korunur.",
+        "Güncel kodu ve doğrulanmış başlığı aynı olan JPG/PNG adaylarında en yeni kapak seçilir; çakışan eski kapaklar incelemeye bırakılır. Arşivdeki özel kapaklar korunur.",
+        "PR #76 otomatik kapsam ve Windows regresyon testlerini geçti; kullanıcının gerçek yerel kapak klasörü üzerinde doğrulama yapılmadı.",
+    ]),
     ("2.5.7", "Banner Studio katalog ve arşiv eşleşmesi", [
         "Banner Studio arşiv kitaplarını değişen kodlar yerine doğrulanmış kitap kimliği veya benzersiz başlık üzerinden eşleştirir.",
         "Eşleşmeyen eski kitaplar silinmez; arşivde dondurulmuş kapaklar, kitap sırası, ayarlar ve özel etiketler korunur.",
