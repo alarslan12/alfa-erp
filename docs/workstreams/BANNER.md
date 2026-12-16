@@ -38,3 +38,8 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Kapak çözümleme eski numaraya tek başına güvenmez; çakışmalar ve sadece numaralı dosyalar manuel doğrulama gerektirir.
 - Yerel kimlik/alias kaydı desteklenir; gerçek kullanıcı arşivi henüz taşınmadı.
 - Odaklı JS testi geçti; Windows regresyonu ve Suite yayını CI ile doğrulanacak. Diğer uygulama kaynakları değişmedi.
+
+## 16.12.2026 — Kapak başlığı kısaltmaları
+- Protetik/Restoratif Diş Tedavisi ile kısaltılmış başlıklar yalnız tam yayın/seri eşleşmesinde birleştirilir; yerel doğrulanmış kitap kimliği takma adları kapak indeksine eklenir.
+- Güncel kod ve doğrulanmış başlık eşleşiyorsa en yeni görsel seçilir; eski kodlu farklı içerikli çakışmalar manuel incelemeye bırakılır. Dondurulmuş arşiv görselleri korunur.
+- 6 odaklı regresyon senaryosu eklendi. Kullanıcı bilgisayarındaki kapak klasörü değiştirilmedi; CI ve sürüm yayını ayrıca doğrulanmalı.
