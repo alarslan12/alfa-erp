@@ -188,7 +188,7 @@ function renderSelected(){
   const row=document.createElement('div');row.className='selected-item';row.draggable=true;row.dataset.index=i;
   const coverName=book.cover_override?book.cover_override.split(/[\\/]/).pop():'';
   const fromArchive=/^[a-f0-9]{64}\.(jpe?g|png|webp)$/i.test(coverName);
-  let img=book.cover_override?`<img src="${fromArchive?'/api/library/asset':'/api/custom-cover'}?name=${encodeURIComponent(coverName)}" alt="kapak">`:`<img src="/api/cover?code=${encodeURIComponent(book.code)}" alt="kapak">`;
+  let img=book.cover_override?`<img src="${fromArchive?'/api/library/asset':'/api/custom-cover'}?name=${encodeURIComponent(coverName)}" alt="kapak">`:`<img src="/api/cover?code=${encodeURIComponent(book.code)}&name=${encodeURIComponent(book.name||'')}" alt="kapak">`;
   row.innerHTML=`<span class="grip" title="Sürükleyerek sırala">⠿</span>${img}
    <span class="name">${escapeHTML(book.name||'Özel Kapak')}<small>${escapeHTML(book.group||'Harici')}</small></span>
    <button class="icon-btn" title="Kapak görselini değiştir" data-action="cover">▧</button>
