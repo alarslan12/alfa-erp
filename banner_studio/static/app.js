@@ -97,21 +97,27 @@ function normalizeCode(value){
  if(/^\d+(?:[.,]0+)?$/.test(raw))return String(Number(raw.replace(',','.')));
  return raw.toUpperCase();
 }
+function identityName(value){
+ return normalize(value).replace(/[^a-z0-9]+/g,' ').trim();
+}
 function reconcileSelectedBooks(){
- const current=new Map(state.catalog.map(b=>[normalizeCode(b.code),b]));
- let refreshed=0,removed=0;
- state.books=state.books.flatMap(old=>{
-  if(String(old.id||'').startsWith('EXTRA-')||old.group==='Harici kapak')return [old];
-  const book=current.get(normalizeCode(old.code));
-  if(!book){removed++;return []}
-  const nameChanged=normalize(old.name)!==normalize(book.name);
-  if(nameChanged)refreshed++;
-  return [{...book,
-   cover_override:nameChanged?'':(old.cover_override||''),
-   badge_override:old.badge_override||'',
-   edition_override:old.edition_override||''}];
+ const byIdentity=new Map(),byName=new Map();
+ const add=(map,key,book)=>{if(!key)return;const list=map.get(key)||[];list.push(book);map.set(key,list)};
+ for(const book of state.catalog){add(byIdentity,book.book_id,book);add(byName,identityName(book.name),book)}
+ let refreshed=0,removed=0,unresolved=0;
+ state.books=state.books.map(old=>{
+  if(String(old.id||'').startsWith('EXTRA-')||old.group==='Harici kapak'||old.group==='Harici / Özel Kapak')return old;
+  const ids=old.book_id?byIdentity.get(old.book_id)||[]:[];
+  const names=byName.get(identityName(old.name))||[];
+  const book=ids.length===1?ids[0]:names.length===1?names[0]:null;
+  // Code reuse is not proof of identity. Preserve historical rows, artwork
+  // and overrides instead of silently replacing or dropping a book.
+  if(!book){unresolved++;return old}
+  if(normalizeCode(old.code)!==normalizeCode(book.code)||old.name!==book.name)refreshed++;
+  return {...old,...book,cover_override:old.cover_override||'',
+   badge_override:old.badge_override||'',edition_override:old.edition_override||''};
  });
- return {refreshed,removed};
+ return {refreshed,removed,unresolved};
 }
 function renderGroups(){
  // Preserve the workbook's first-appearance order instead of alphabetizing.
@@ -182,7 +188,7 @@ function renderSelected(){
   const row=document.createElement('div');row.className='selected-item';row.draggable=true;row.dataset.index=i;
   const coverName=book.cover_override?book.cover_override.split(/[\\/]/).pop():'';
   const fromArchive=/^[a-f0-9]{64}\.(jpe?g|png|webp)$/i.test(coverName);
-  let img=book.cover_override?`<img src="${fromArchive?'/api/library/asset':'/api/custom-cover'}?name=${encodeURIComponent(coverName)}" alt="kapak">`:`<img src="/api/cover?code=${encodeURIComponent(book.code)}" alt="kapak">`;
+  let img=book.cover_override?`<img src="${fromArchive?'/api/library/asset':'/api/custom-cover'}?name=${encodeURIComponent(coverName)}" alt="kapak">`:`<img src="/api/cover?code=${encodeURIComponent(book.code)}&name=${encodeURIComponent(book.name||'')}" alt="kapak">`;
   row.innerHTML=`<span class="grip" title="Sürükleyerek sırala">⠿</span>${img}
    <span class="name">${escapeHTML(book.name||'Özel Kapak')}<small>${escapeHTML(book.group||'Harici')}</small></span>
    <button class="icon-btn" title="Kapak görselini değiştir" data-action="cover">▧</button>
@@ -558,8 +564,8 @@ function renderLibraryEntries(position=null){
    card.querySelector('[data-op=open]').onclick=async()=>{
     try{const project=await api('/api/library/open?id='+encodeURIComponent(entry.id));
      if(project.editable===false)throw new Error('Bu kayıt dışarıdan eklenmiş bir JPG/PNG. Görüntülenebilir fakat katmanlı proje değildir.');
-     state.books=project.books;state.settings={...state.settings,...project.settings};reconcileSelectedBooks();
-     setCurrentArchive(entry);updateControls();renderSelected();scheduleRender();closeLibrary();toast('Tasarım açıldı. Değişiklikleri Kaydet ile aynı kayıt güncellenir.');
+     state.books=project.books;state.settings={...state.settings,...project.settings};const restored=reconcileSelectedBooks();
+     setCurrentArchive(entry);updateControls();renderSelected();scheduleRender();closeLibrary();toast(restored.unresolved?'Tasarım açıldı. '+restored.unresolved+' eski kitap korunuyor; eşleşmeleri kontrol edin.':'Tasarım açıldı. Değişiklikleri Kaydet ile aynı kayıt güncellenir.');
     }catch(e){toast(e.message)}
    };
    card.querySelector('[data-op=download]').onclick=async()=>{
@@ -741,9 +747,9 @@ async function boot(){try{const result=await api('/api/bootstrap');state={...sta
   state.books=previous.draft.books||[];
   state.settings={...state.settings,...previous.draft.settings};
   const reconciled=reconcileSelectedBooks();
-  if(reconciled.removed||reconciled.refreshed)
+  if(reconciled.unresolved||reconciled.refreshed)
    toast('Taslak güncel Excel kodlarıyla eşleştirildi.'+
-    (reconciled.removed?' '+reconciled.removed+' eski kayıt ayıklandı.':''));
+    (reconciled.unresolved?' '+reconciled.unresolved+' eşleşmeyen eski kayıt korundu.':''));
  }
  generatePresets();renderGroups();bindUI();updateControls();renderCatalog();renderSelected();showCoverStatus(result);
  if(previous.draft?.archive_id){

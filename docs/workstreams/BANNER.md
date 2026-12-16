@@ -32,3 +32,9 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Banner Studio düzenlemeleri PR #20'den üretime birleştirildi (809ff9c).
 - `integration/release-v2.0.49-banner-studio` dalı/PR'ı tek Windows kurulumunu derlemek için sürüm metadata'sını birlikte yükseltir.
 - Test/derleme/Release sonuçları birbirinden ayrı doğrulanmalı; kullanıcı arşivi korunur.
+
+## 16.12.2026 — Katalog kod kayması ve arşiv kimliği
+- PR #74: arşiv kayıtları kod yerine doğrulanmış kitap kimliği veya benzersiz başlıkla eşleştirilir; eşleşmeyen satırlar, orijinal kapaklar, sıra ve ayarlar korunur.
+- Kapak çözümleme eski numaraya tek başına güvenmez; çakışmalar ve sadece numaralı dosyalar manuel doğrulama gerektirir.
+- Yerel kimlik/alias kaydı desteklenir; gerçek kullanıcı arşivi henüz taşınmadı.
+- Odaklı JS testi geçti; Windows regresyonu ve Suite yayını CI ile doğrulanacak. Diğer uygulama kaynakları değişmedi.
