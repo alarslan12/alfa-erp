@@ -336,31 +336,77 @@ def _title_confidence(first,second):
  return len(a&b)/max(1,min(len(a),len(b)))
 
 
+def with_cover_aliases(index,catalog,registry):
+ """Expand only unambiguous full-title aliases; never fuzzy match codes."""
+ by_code,by_name=index
+ expanded={k:list(v) if not isinstance(v,str) else [v] for k,v in by_name.items()}
+ active={}
+ for book in catalog:
+  key=normalize(book.get('name'))
+  if key:active.setdefault(key,[]).append(book)
+ by_id={}
+ for book in catalog:
+  ident=book.get('book_id')
+  if ident:by_id.setdefault(ident,[]).append(book)
+ groups={}
+ for key,rows in active.items():
+  if len(rows)!=1:continue
+  row=rows[0];ident=row.get('book_id')
+  names={key}
+  if ident and len(by_id.get(ident,[]))==1:
+   names.update(normalize(alias) for alias,value in registry.items() if value==ident)
+  # Known dental subject expansions, keeping publisher, series and volume.
+  for subject in ('protetik','restoratif'):
+   endings=(subject,subject+' dis',subject+' dis tedavisi')
+   for ending in reversed(endings):
+    if key==ending or key.endswith(' '+ending):
+     prefix=key[:-len(ending)]
+     names.update(prefix+variant for variant in endings)
+     break
+  groups[key]={n for n in names if n}
+ owners={}
+ for key,names in groups.items():
+  for alias in names:owners.setdefault(alias,set()).add(key)
+ for key,names in groups.items():
+  safe={alias for alias in names if owners[alias]=={key}
+        and (alias not in active or alias==key)}
+  candidates=list(dict.fromkeys(p for alias in sorted(safe) for p in expanded.get(alias,[])))
+  for alias in safe:expanded[alias]=list(dict.fromkeys(expanded.get(alias,[])+candidates))
+ return by_code,expanded
+
+
 def get_cover(row,index):
- """Resolve frozen artwork first, then verified title, never reused code alone."""
+ """Resolve frozen artwork first, then verified title/alias, never code alone."""
  override=row.get('cover_override')
  if override and Path(override).is_file():return override
  by_code,by_name=index
  code=canonical_book_code(row.get('code'))
- name=normalize(row.get('name')).replace('ı','i')
+ name=normalize(row.get('name'))
  def paths(value):
   if isinstance(value,str):value=[value]
   return list(dict.fromkeys(x for x in value if Path(x).is_file()))
- # A unique exact title works across renumbering. Prefer user artwork.
  named=paths(by_name.get(name,[]))
- if not named and name:
-  # Older normalization may have stripped Turkish dotless i. Compare
-  # the existing index keys as well, but do not use fuzzy title matches.
-  named=paths(by_name.get(normalize(row.get('name')),[]))
  uploads=[x for x in named if not _is_bundled_demo(x)]
  if uploads:
   at_code=[x for x in uploads if x in paths(by_code.get(code,[]))]
-  if len(at_code)==1:return at_code[0]
+  if at_code:
+   # A verified current code and exact/approved title identify the book;
+   # select the latest artwork within that identity, preferring PNG on ties.
+   return max(at_code,key=lambda x:(Path(x).stat().st_mtime_ns,
+       Path(x).suffix.lower()=='.png',x))
   if len(uploads)==1:return uploads[0]
+  # Older copies can have different editions. Only collapse byte-identical
+  # duplicates without a current-code candidate; otherwise leave for review.
+  import hashlib
+  try:
+   digests=set()
+   for path in uploads:
+    with open(path,'rb') as f:digests.add(hashlib.file_digest(f,'sha256').hexdigest())
+    if len(digests)>1:return None
+   if len(digests)==1:return sorted(uploads)[0]
+  except OSError:return None
   return None
  if len(named)==1:return named[0]
- # Numeric-only files cannot be verified after a catalogue reorder.
- # Do not silently attach another book's picture.
  return None
 
 def columns_for(n,layout):
