@@ -31,7 +31,7 @@ from banner_engine import (with_cover_aliases, Renderer, Settings, read_excel, c
                            get_cover, upright_cover, PALETTES, LAYOUTS, STYLES, square_preview)
 import studio_library as library
 
-SUITE_VERSION='2.5.7'
+SUITE_VERSION='2.5.8'
 UPDATE_NONCE=secrets.token_urlsafe(32)
 STUDIO_SESSIONS=BrowserSessions()
 UPDATE_LOCK=threading.RLock()
