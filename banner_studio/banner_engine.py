@@ -372,6 +372,43 @@ def with_cover_aliases(index,catalog,registry):
         and (alias not in active or alias==key)}
   candidates=list(dict.fromkeys(p for alias in sorted(safe) for p in expanded.get(alias,[])))
   for alias in safe:expanded[alias]=list(dict.fromkeys(expanded.get(alias,[])+candidates))
+ # A shortened final subject word is safe only with the CURRENT code,
+ # identical preceding publisher/series words and one catalogue identity.
+ # Never reinterpret an existing exact title or a registered alias.
+ def abbreviated(a,b):
+  a=a.split();b=b.split()
+  if len(a)<2 or len(a)!=len(b) or a[:-1]!=b[:-1]:return False
+  x,y=sorted((a[-1],b[-1]),key=len)
+  return (x!=y and len(x)>=4 and x.isalpha() and y.isalpha()
+          and y.startswith(x))
+ by_current_code={}
+ for key,rows in active.items():
+  for row in rows:
+   code=canonical_book_code(row.get('code'))
+   if code:by_current_code.setdefault(code,[]).append(key)
+ # Include all current titles (including duplicate titles) and known
+ # aliases when detecting ambiguous abbreviations, regardless of code.
+ known=set(active)|set(owners)
+ for code,keys in by_current_code.items():
+  if len(keys)!=1:continue
+  key=keys[0]
+  if len(active[key])!=1:continue
+  candidates=by_code.get(code,[])
+  if isinstance(candidates,str):candidates=[candidates]
+  # Exact/approved current-code artwork always wins, even if older.
+  if any(p in expanded.get(key,[]) and not _is_bundled_demo(p)
+         for p in candidates):continue
+  for path in candidates:
+   if _is_bundled_demo(path):continue
+   title=_cover_title(path)
+   if title in known:continue
+   possible=set()
+   for alias in known:
+    if abbreviated(title,alias):
+     possible.update(owners.get(alias,set()))
+     if alias in active:possible.add(alias)
+   if possible=={key}:
+    expanded[key]=list(dict.fromkeys(expanded.get(key,[])+[path]))
  return by_code,expanded
 
 
