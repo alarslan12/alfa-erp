@@ -23,7 +23,7 @@ SLOGANS=['Güncel kaynaklar · Özenli baskı','Sınava hazırlıkta doğru kayn
 
 
 def normalize(s):
- s=unicodedata.normalize('NFKD',str(s or '').casefold())
+ s=unicodedata.normalize('NFKD',str(s or '').casefold().replace('ı','i'))
  s=''.join(c for c in s if not unicodedata.combining(c))
  return re.sub(r'[^a-z0-9]+',' ',s).strip()
 
