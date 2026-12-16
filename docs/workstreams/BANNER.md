@@ -43,3 +43,8 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Protetik/Restoratif Diş Tedavisi ile kısaltılmış başlıklar yalnız tam yayın/seri eşleşmesinde birleştirilir; yerel doğrulanmış kitap kimliği takma adları kapak indeksine eklenir.
 - Güncel kod ve doğrulanmış başlık eşleşiyorsa en yeni görsel seçilir; eski kodlu farklı içerikli çakışmalar manuel incelemeye bırakılır. Dondurulmuş arşiv görselleri korunur.
 - 6 odaklı regresyon senaryosu eklendi. Kullanıcı bilgisayarındaki kapak klasörü değiştirilmedi; CI ve sürüm yayını ayrıca doğrulanmalı.
+
+## 16.12.2026 — Esnek arama ve kontrollü kapak kısaltması
+- Başlık/grup kelimelerinde kısmi Türkçe arama ve sözcük sırası toleransı; kitap kodu ve seri numaraları tam eşleşir. Tanınan grup sorguları mevcut kapsamını korur.
+- Güncel kod + aynı yayın/seri + benzersiz son sözcük kısaltması (ör. Farma/Farmakoloji) desteklenir. Tam güncel kapak öncelikli; eski kod, farklı seri ve çakışan başlıklar otomatik eşleştirilmez.
+- Python kapak ve gerçek JS arama regresyonları eklendi. Yerel dosyalar, arşiv, diğer uygulamalar ve Suite sürüm numarası değiştirilmedi. CI/yayın ayrıca doğrulanmalı.
