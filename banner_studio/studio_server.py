@@ -62,6 +62,35 @@ if not CATALOG_FILE.is_file():
     if example.is_file():CATALOG_FILE=example
 
 
+def _identity_key(value):
+    import unicodedata
+    value=unicodedata.normalize('NFKD',str(value or '').casefold().replace('ı','i'))
+    return re.sub(r'[^a-z0-9]+',' ',''.join(c for c in value if not unicodedata.combining(c))).strip()
+
+
+def _attach_book_ids(books):
+    # The local registry contains verified title aliases, not reusable codes.
+    import hashlib
+    try:
+        aliases=json.loads((DATA/'Kitap_Kimlikleri.json').read_text(encoding='utf-8-sig'))
+        if not isinstance(aliases,dict):aliases={}
+    except (OSError,ValueError):aliases={}
+    keys=[_identity_key(b.get('name')) for b in books]
+    from collections import Counter
+    counts=Counter(keys)
+    for book,key in zip(books,keys):
+        if key and counts[key]==1:
+            ident=aliases.get(key)
+            if not isinstance(ident,str) or not re.fullmatch(r'[a-f0-9]{64}',ident):
+                ident=hashlib.sha256(('alfa-book-v1:'+key).encode('utf-8')).hexdigest()
+            book['book_id']=ident
+        else:book['book_id']=''
+    ids=Counter(b['book_id'] for b in books)
+    for book in books:
+        if ids[book['book_id']]>1:book['book_id']=''
+    return books
+
+
 CATALOG_ERROR=''
 def _catalog():
     global CATALOG_ERROR
@@ -69,7 +98,7 @@ def _catalog():
         CATALOG_ERROR='Kitap kataloğu dosyası bulunamadı. Excel kataloğunu yeniden seç.'
         return []
     try:
-        books=read_excel(str(CATALOG_FILE))
+        books=_attach_book_ids(read_excel(str(CATALOG_FILE)))
         CATALOG_ERROR=''
         return books
     except (OSError,ValueError,KeyError,TypeError) as exc:
@@ -142,7 +171,7 @@ def _rows(raw):
     out=[]
     for x in raw:
         if not isinstance(x,dict):continue
-        o={k:x.get(k,'') for k in ('id','code','name','group','pages','color','cover_override','badge_override','edition_override')}
+        o={k:x.get(k,'') for k in ('id','book_id','code','name','group','pages','color','cover_override','badge_override','edition_override')}
         o['name']=str(o['name'])[:150]
         o['code']=str(o['code'])[:50]
         # Avoid multi-line drift for cover labels across display/print sizes.
@@ -552,7 +581,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # read-only .xlsx ZIP handle open after close(), causing
                 # WinError 32 when that same temporary file is renamed.
                 # Never open our eventual rename source with openpyxl.
-                items=read_excel(BytesIO(raw))
+                items=_attach_book_ids(read_excel(BytesIO(raw)))
                 with tempfile.NamedTemporaryFile(
                     dir=DATA,prefix='excel_kontrol_',suffix='.xlsx',delete=False
                 ) as out:
