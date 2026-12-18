@@ -443,7 +443,8 @@ class SiparisView(QWidget):
                     status=self.db.siparis_durumu(order)
                     if (getattr(page,'_rendered_notice',None)!=(revision(order),pending_notice(order)) or
                             getattr(page,'_rendered_status',None)!=status or
-                            getattr(page,'_rendered_fee',None)!=order.get('kargo_ucreti')):
+                            getattr(page,'_rendered_fee',None)!=order.get('kargo_ucreti') or
+                            getattr(page,'_rendered_book_identity',None)!=self.db.order_book_display_signature(order)):
                         page.build_ui()
                     elif status=='aktif' and not pending_notice(order):
                         page.refresh_progress_labels()
@@ -509,7 +510,7 @@ class SiparisView(QWidget):
                 str(order.get('platform','')), str(order.get('tarih','')),
                 str(order.get('tamamlanma_tarihi','')),
                 str(order.get('ciro',0)), str(order.get('siparis_turu','')),
-                order.get('kargo_ucreti'),order.get('iade_tarihi'),order.get('iade_sebebi'),revision(order), pending_notice(order), books)
+                order.get('kargo_ucreti'),order.get('iade_tarihi'),order.get('iade_sebebi'),revision(order), pending_notice(order), books,self.db.order_book_display_signature(order))
 
     def refresh_rows(self, *_, reset_position=False):
         old_pos = self.rows_scroll.verticalScrollBar().value()

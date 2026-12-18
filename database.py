@@ -7,6 +7,8 @@ import uuid
 import hashlib
 import copy
 import time
+import re
+import unicodedata
 from pathlib import Path
 from datetime import datetime
 import openpyxl
@@ -21,6 +23,7 @@ class ERPDatabase:
         self.allow_missing_pages=bool(allow_missing_pages)
         self.excel_dosyasi = str(excel_dosyasi or (Path(__file__).resolve().parent / "KİTAPS.xlsx"))
         self.katalog = {}
+        self._book_title_index=None
         self.gruplar = {}
         self.kitaplar = []
         self.secili_siparisler = {}
@@ -171,7 +174,7 @@ class ERPDatabase:
 
     @staticmethod
     def _business(row):
-        return {k:v for k,v in row.items() if k not in ('bulut_id','bulut_version','bulut_siparis_no','bulut_istem_id')}
+        return {k:v for k,v in row.items() if k not in ('bulut_id','bulut_version','bulut_siparis_no','bulut_istem_id','kitap_gecmis_kimlikleri')}
 
     STAFF_CONFLICT_LIMIT=100
 
@@ -619,8 +622,124 @@ class ERPDatabase:
             changed=True
         if changed:self._write_outbox()
 
-    def apply_cloud_snapshot(self,payload):
+    @staticmethod
+    def _book_identity_key(name):
+        """Conservative exact title equality, including known Turkish short forms."""
+        value=unicodedata.normalize('NFKC',str(name or '')).replace('İ','i').casefold().replace('ı','i')
+        value=' '.join(re.findall(r'[^\W_]+', value, flags=re.UNICODE))
+        # These are explicit catalog spelling changes, not fuzzy matching.
+        value=re.sub(r'\bprotetik diş tedavisi\b','protetik',value)
+        value=re.sub(r'\brestoratif diş tedavisi\b','restoratif',value)
+        return value
+
+    @staticmethod
+    def _saved_title(value, code):
+        name=str(value or '').strip()
+        return name if name and name not in (str(code), f'#{code}', f'Kitap #{code}') else ''
+
+    def _cloud_book_identities(self, lines, local=None):
+        """Keep the server's original book identity outside business/order lines."""
+        identities={}
+        local_titles={}
+        if local:
+            local_titles={str(x.get('kod')):self._saved_title(x.get('isim'),x.get('kod'))
+                          for x in local.get('kitaplar',[]) if x.get('isim')}
+            for code,record in (local.get('kitap_gecmis_kimlikleri') or {}).items():
+                if record.get('isim'):local_titles[code]=record['isim']
+        for line in lines:
+            code=str(line.get('book_code') or '').strip()
+            if not code:continue
+            name=self._saved_title(line.get('book_name_snapshot'),code) or local_titles.get(code,'')
+            saved=max(0,int(line.get('page_count_snapshot') or 0))
+            if code not in identities:
+                identities[code]={'isim':name,'sayfa':saved,'tur_sayfa':{}}
+            else:
+                previous=identities[code]
+                if name and previous['isim'] and self._book_identity_key(name)!=self._book_identity_key(previous['isim']):
+                    previous.update(isim='',celiski=True)
+                elif name and not previous.get('celiski'):
+                    previous['isim']=name
+                if saved and not previous['sayfa']:previous['sayfa']=saved
+            identities[code]['tur_sayfa'][str(line.get('print_type','SB')).upper()]=saved
+        return identities
+
+    def order_book_info(self,order,item):
+        """Resolve historical display/PDF identity without changing order codes."""
+        code=str(item.get('kod') or '').strip()
+        records=order.get('kitap_gecmis_kimlikleri') or {}
+        record=records.get(code)
+        title=self._saved_title(record.get('isim'),code) if record is not None else self._saved_title(item.get('isim'),code)
+        current=self.katalog.get(code)
+        # Old purely local records have no cloud snapshot; retain legacy behavior.
+        if record is None and not title and not order.get('bulut_id') and current:
+            title=str(current.get('isim') or '')
+        match=None
+        key=self._book_identity_key(title)
+        if key and not (record or {}).get('celiski'):
+            # Never infer identity from a reused number; exact titles must be unique.
+            if self._book_title_index is None:
+                self._book_title_index={}
+                for k,b in self.katalog.items():
+                    self._book_title_index.setdefault(self._book_identity_key(b.get('isim')),[]).append((str(k),b))
+            matches=self._book_title_index.get(key,[])
+            if len(matches)==1:match=matches[0]
+        if match:
+            current_code,book=match
+            return {**book,'kod':current_code,'isim':title,'eski_kod':code,
+                    'kod_etiketi':f'#{current_code}' if current_code==code else f'#{current_code} (eski #{code})',
+                    'guncel_kod':current_code,'eslesme_bekliyor':False}
+        return {'kod':code,'isim':title or f'Kitap #{code} (kimlik doğrulanamadı)',
+                'eski_kod':code,'guncel_kod':None,'eslesme_bekliyor':True,
+                'kod_etiketi':f'#{code} (eşleşme bekliyor)','grup':'Eşleşme bekliyor','sayfa':0}
+
+    def _convert_cloud_order(self,row,lines,local=None):
         from mobil_siparis_donusum import convert_mobile_order
+        # Supply safe per-order fallback rows, including retired codes, without
+        # treating today's reused code as the original title or page count.
+        identities=self._cloud_book_identities(lines,local)
+        order={'kitap_gecmis_kimlikleri':identities,'bulut_id':row.get('id')}
+        catalog={}
+        prior={(str(x.get('kod')),str(x.get('tur','SB')).upper()):x
+               for x in (local or {}).get('kitaplar',[])}
+        for code,record in identities.items():
+            book=self.order_book_info(order,{'kod':code})
+            catalog[code]=book
+        converted=convert_mobile_order(row,lines,catalog)
+        for item in converted['kitaplar']:
+            key=(str(item['kod']),str(item['tur']))
+            record=identities[key[0]]
+            old=prior.get(key)
+            if old and not record['tur_sayfa'].get(key[1]):
+                # Preserve existing payment fingerprints for legacy zero pages.
+                item['sayfa_birim']=old.get('sayfa_birim',item['sayfa_birim'])
+        converted['kitap_gecmis_kimlikleri']=identities
+        return converted
+
+    def order_book_display_signature(self,order):
+        # Used by cached cards and open detail pages after a catalog-only sync.
+        return tuple((g['kod'],g['guncel_kod'],g['isim'],g['sayfa_birim'],g['kitap_grubu'])
+                     for g in self.siparis_gruplari(order))
+
+    def order_output_rows(self,order,codes=None):
+        """Project only uniquely verified current PDF codes; fail closed."""
+        selected=None if codes is None else {str(c) for c in codes}
+        rows=[]; seen=set()
+        for item in order.get('kitaplar',[]):
+            code=str(item.get('kod'))
+            if selected is not None and code not in selected:continue
+            book=self.order_book_info(order,item)
+            target=book['guncel_kod']
+            if target is None:
+                raise ValueError(f"{book['isim']} — yeni kitap kodu doğrulanmadı.")
+            key=(target,str(item.get('tur','SB')).upper())
+            if key in seen:
+                raise ValueError('Birden fazla eski satır aynı güncel kitap koduna eşleşiyor.')
+            seen.add(key)
+            rows.append({**item,'kod':target,'isim':book['isim'],
+                         'sayfa_birim':self._book_page_count(item,order)})
+        return rows
+
+    def apply_cloud_snapshot(self,payload):
         if not isinstance(payload,dict):
             raise ValueError('Bulut yanıtı geçersiz.')
         reset_changes=[]
@@ -710,7 +829,6 @@ class ERPDatabase:
         staged=[]
         pending_order_ids=set(self._pending)
         pending_order_ids.update(str(e.get('local_id')) for e in self._progress_events+self._status_events)
-        conversion_catalog=None
         deleted_inflight=self._deleted_cloud_ids | {
             str(p.get('uuid')) for p in self._pending.values()
             if p.get('delete') and p.get('uuid')}
@@ -729,9 +847,13 @@ class ERPDatabase:
             elif local is not None and str(local['id']) in pending_order_ids:
                 continue  # Keep optimistic state until its pending work is acknowledged.
             elif local is None or int(local.get('bulut_version',0))!=int(row.get('version') or 0):
-                if conversion_catalog is None:
-                    conversion_catalog={**self.katalog,**getattr(self,'archived_catalog',{})}
-                staged.append((uid,convert_mobile_order(row,items.get(uid,[]),conversion_catalog)))
+                staged.append((uid,self._convert_cloud_order(row,items.get(uid,[]),local)))
+            elif uid in items:
+                # A full sync also repairs already cached, same-version orders.
+                # Never replace their original lines or invalidate paid-day checks.
+                identities=self._cloud_book_identities(items[uid],local)
+                if identities!=local.get('kitap_gecmis_kimlikleri'):
+                    staged.append((uid,{**local,'kitap_gecmis_kimlikleri':identities}))
         if full_order_snapshot:
             # A complete RTDB response is authoritative, including zero rows.
             # Old local cloud orders omitted after production cutover are ghosts;
@@ -804,6 +926,7 @@ class ERPDatabase:
         for book in books:
             groups.setdefault(book['grup'],[]).append(book['kod'])
         self.katalog.clear();self.katalog.update(mapping)
+        self._book_title_index=None
         self.kitaplar.clear();self.kitaplar.extend(books)
         self.gruplar.clear();self.gruplar.update(groups)
         self.archived_catalog=archived
@@ -823,7 +946,6 @@ class ERPDatabase:
 
     def bulut_siparislerini_havuza_al(self, batches, errors=None):
         """Import fresh mobile orders once, preserving every existing desktop order."""
-        from mobil_siparis_donusum import convert_mobile_order
         known = self.bulut_bilinen_kayitlar()
         next_id = max([0, self._son_id] +
                       [int(o['id']) for o in self.siparisler if str(o.get('id', '')).isdigit()])
@@ -833,7 +955,7 @@ class ERPDatabase:
             if not cloud_id or cloud_id in known:
                 continue
             try:
-                order = convert_mobile_order(row, items, self.katalog)
+                order = self._convert_cloud_order(row, items)
             except (ValueError, TypeError, KeyError, OverflowError) as exc:
                 if errors is None:
                     # Preserve the original strict behavior for existing callers.
@@ -1023,17 +1145,26 @@ class ERPDatabase:
             if cloud_id:self._deleted_cloud_ids.discard(cloud_id)
             raise
 
-    def _book_page_count(self, item):
+    def _book_page_count(self, item, order=None):
         """Fallback for v2.0.15 snapshots stored as 0 despite a known book page count."""
         code=str(item.get("kod") or "").strip()
         try:
             saved=max(0,int(item.get("sayfa_birim") if item.get("sayfa_birim") is not None else item.get("sayfa") or 0))
         except (TypeError,ValueError):
             saved=0
+        if order is not None:
+            record=(order.get('kitap_gecmis_kimlikleri') or {}).get(code)
+            if record is not None:
+                # Firebase's positive original value is authoritative; do not
+                # display an old cached fallback from a reused code.
+                original=(record.get('tur_sayfa') or {}).get(str(item.get('tur','SB')).upper(),record.get('sayfa'))
+                if original:return int(original)
+                info=self.order_book_info(order,item)
+                return max(0,int(info.get('sayfa') or 0))
         if saved:
             return saved  # Keep a valid historical snapshot, even after catalog changes.
         try:
-            return max(0,int(self.katalog.get(code,{}).get("sayfa") or 0))
+            return max(0,int((self.order_book_info(order,item) if order is not None else self.katalog.get(code,{})).get("sayfa") or 0))
         except (TypeError,ValueError):
             return 0
 
@@ -1043,7 +1174,7 @@ class ERPDatabase:
         for item in siparis.get("kitaplar", []):
             try:
                 adet = max(0, int(item.get("adet", 0)))
-                kitap_sayfa = self._book_page_count(item)
+                kitap_sayfa = self._book_page_count(item,siparis)
                 hazir += min(adet, max(0, int(item.get("hazir", 0))))
                 koli += min(adet, max(0, int(item.get("koli", 0))))
             except (ValueError, TypeError):
@@ -1066,7 +1197,15 @@ class ERPDatabase:
             raise ValueError('Bu siparişin önceki okundu kaydı eşitlenirken yeniden düzenlenemez.')
         if not yeni_kitaplar:
             raise ValueError("Sipariş en az bir kitap içermelidir")
-        if not all(str(x.get("kod", "")) in self.katalog for x in yeni_kitaplar):
+        historical=any(self.order_book_info(siparis,x)['guncel_kod']!=str(x.get('kod'))
+                       for x in siparis.get('kitaplar',[]))
+        if historical:
+            def quantities(rows):
+                return sorted((str(x.get('kod')),str(x.get('tur','SB')).upper(),int(x.get('adet',0)),
+                               int(x.get('hazir',0)),int(x.get('koli',0))) for x in rows)
+            if quantities(yeni_kitaplar)!=quantities(siparis['kitaplar']):
+                raise ValueError('Eski kitap kodları doğrulanmadan siparişin kitap satırları değiştirilemez.')
+        if not historical and not all(str(x.get("kod", "")) in self.katalog for x in yeni_kitaplar):
             raise ValueError("Katalogda bulunmayan kitap kodu var")
         if not str(alanlar.get("kod", "")).strip():
             raise ValueError("Kargo kodu / adres boş olamaz")
@@ -1096,14 +1235,14 @@ class ERPDatabase:
                 raise ValueError("Geçersiz kitap / hazırlık / koli adedi")
             key = (kod, tur)
             if key not in birlesmis:
-                info=self.katalog[kod]
+                info=self.katalog.get(kod,{})
                 pages=max(0,int(info.get("sayfa") or 0))
                 birlesmis[key] = {"kod": kod, "tur": tur, "adet": 0, "hazir": 0,
                                   "koli": 0,"isim":str(info.get("isim") or kod),
                                   "sayfa":pages,"sayfa_birim":pages}
             for fld, val in (("adet", adet), ("hazir", hazir), ("koli", koli)):
                 birlesmis[key][fld] += val
-        temiz = list(birlesmis.values())
+        temiz = copy.deepcopy(siparis["kitaplar"]) if historical else list(birlesmis.values())
         note = clean_note(alanlar.get("order_note", siparis.get("order_note")))
         onceki = dict(siparis)
         siparis.update({
@@ -1114,6 +1253,8 @@ class ERPDatabase:
             "kitaplar": temiz,
         })
         try:
+            if not historical:
+                siparis.pop("kitap_gecmis_kimlikleri",None)
             if note or "order_note" in siparis:
                 siparis["order_note"] = note
             notice = make_notice(onceki, siparis)
@@ -1268,10 +1409,11 @@ class ERPDatabase:
                 koli = min(hazir, max(0, int(item.get("koli", 0))))
             except (ValueError, TypeError):
                 continue
-            bilgi = self.katalog.get(kod, {})
+            bilgi = self.order_book_info(siparis,item)
             grup = gruplar.setdefault(kod, {
                 "kod": kod, "isim": bilgi.get("isim", kod), "kitap_grubu": bilgi.get("grup", ""),
-                "sayfa_birim": self._book_page_count(item),
+                "kitap": bilgi, "guncel_kod": bilgi["guncel_kod"], "kod_etiketi": bilgi["kod_etiketi"],
+                "sayfa_birim": self._book_page_count(item,siparis),
                 "adet": 0, "hazir": 0, "koli": 0,
                 "sb": 0, "sb_hazir": 0, "sb_koli": 0,
                 "rnk": 0, "rnk_hazir": 0, "rnk_koli": 0,
@@ -1291,7 +1433,7 @@ class ERPDatabase:
         # Numeric book-code order applies consistently to order details,
         # overview, active tracking and archive. Never change saved order lines.
         def book_sort_key(group):
-            code = str(group.get("kod") or "").strip()
+            code = str(group.get("guncel_kod") or group.get("kod") or "").strip()
             return (0, int(code), code) if code.isdecimal() else (1, code.casefold(), code)
         liste.sort(key=book_sort_key)
         for g in liste:
@@ -1302,7 +1444,7 @@ class ERPDatabase:
     def siparis_ara_metin(self, siparis):
         alanlar = [str(siparis.get("id", "")), str(siparis.get("platform", "")), str(siparis.get("kod", "")), str(siparis.get("siparis_turu", ""))]
         for grup in self.siparis_gruplari(siparis):
-            alanlar.extend([grup.get("kod", ""), grup.get("isim", ""), grup.get("kitap_grubu", "")])
+            alanlar.extend([grup.get("kod", ""), grup.get("guncel_kod", ""), grup.get("isim", ""), grup.get("kitap_grubu", "")])
         return " ".join(str(x) for x in alanlar if x)
 
     def durum_istatistikleri(self, durum):
@@ -1439,6 +1581,7 @@ class ERPDatabase:
                         break
 
             self.katalog.clear()
+            self._book_title_index=None
             self.kitaplar.clear()
             self.gruplar.clear()
 

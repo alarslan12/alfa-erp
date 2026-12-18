@@ -357,7 +357,7 @@ class OrderCoversArea(QWidget):
         self._pending_reflow.timeout.connect(self.reflow)
         for group in db.siparis_gruplari(order):
             code = str(group['kod'])
-            book = db.katalog.get(code, {'kod':code,'isim':group['isim']})
+            book = group['kitap']
             thumb = OrderMiniCover(book,covers,group,64,91,active=self._active)
             thumb.allow_cover_hover=status!='tamamlandi'
             thumb.setParent(self)
