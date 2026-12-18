@@ -1,19 +1,19 @@
-; ALFACOPYCENTER Suite v2.5.8
+; ALFACOPYCENTER Suite v2.5.9
 ; Unified installer for ERP Staff, ERP Owner, Banner Studio, Print Surveillance.
 ; No cloud database deletion, no spooler driver/service modification.
 #define CompanyName "ALFACOPYCENTER"
-#define SuiteVersion "2.5.8"
+#define SuiteVersion "2.5.9"
 
 [Setup]
 AppId=ALFACOPYCENTER.Suite
 AppName={#CompanyName} Uygulama Paketi
 AppVerName={#CompanyName} Suite {#SuiteVersion}
 AppVersion={#SuiteVersion}
-VersionInfoVersion=2.5.8.0
+VersionInfoVersion=2.5.9.0
 DefaultDirName={localappdata}\Programs\ALFACOPYCENTER
 DefaultGroupName={#CompanyName}
 OutputDir=output
-OutputBaseFilename=ALFACOPYCENTER_Suite_Setup_V2_5_8
+OutputBaseFilename=ALFACOPYCENTER_Suite_Setup_V2_5_9
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
