@@ -6,9 +6,10 @@ Uses lightweight Qt painting, no web view or extra graphics dependency.
 """
 from __future__ import annotations
 
-from math import atan2, degrees, hypot, isfinite
+from math import atan2, degrees, hypot, isfinite, sin, cos, radians
 from PySide6.QtCore import Qt, QRectF, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QBrush
+from ayar_yonetimi import colorblind_enabled, accessible_status_colors
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QSizePolicy,
     QToolTip, QVBoxLayout, QWidget,
@@ -135,6 +136,12 @@ class _DonutCanvas(QWidget):
             p.end()
             return
 
+        accessible=colorblind_enabled()
+        pcolors=accessible_status_colors(light)
+        patterns=(Qt.BrushStyle.SolidPattern,Qt.BrushStyle.BDiagPattern,Qt.BrushStyle.FDiagPattern,
+                  Qt.BrushStyle.CrossPattern,Qt.BrushStyle.DiagCrossPattern,Qt.BrushStyle.HorPattern,
+                  Qt.BrushStyle.VerPattern,Qt.BrushStyle.Dense4Pattern)
+        numbered=[]
         accumulated = 0.0
         for i, row in enumerate(self.rows):
             r = outer+3.0 if i == self.current else outer
@@ -143,14 +150,27 @@ class _DonutCanvas(QWidget):
             col = QColor(COLORS[i % len(COLORS)])
             if i == self.current:
                 col = col.lighter(120)
-            p.setBrush(col)
-            p.setPen(QPen(panel, 2.0))
-            p.drawPie(rect, round((90.0-accumulated)*16),
-                      -round(span*16))
+            if accessible:
+                col=QColor(pcolors['blue'] if i%2==0 else pcolors['gold'])
+                p.setBrush(QBrush(col,patterns[i%len(patterns)]))
+                p.setPen(QPen(ink,1.6))
+            else:
+                p.setBrush(col)
+                p.setPen(QPen(panel,2.0))
+            p.drawPie(rect, round((90.0-accumulated)*16),-round(span*16))
+            if accessible and span >= 16:
+                angle=radians(90-accumulated-span/2)
+                radius=(outer+inner)/2
+                numbered.append((i+1,cx+radius*cos(angle),cy-radius*sin(angle)))
             accumulated += span
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(panel)
         p.drawEllipse(QRectF(cx-inner, cy-inner, inner*2, inner*2))
+        for ordinal,x,y in numbered:
+            tag=QRectF(x-9,y-9,18,18)
+            p.setBrush(panel);p.setPen(QPen(ink,1.4));p.drawEllipse(tag)
+            p.setPen(ink);p.setFont(QFont("Segoe UI",8,QFont.Weight.Bold))
+            p.drawText(tag,Qt.AlignmentFlag.AlignCenter,str(ordinal))
         p.setPen(ink)
         p.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         total = sum(r["amount"] for r in self.rows)
@@ -228,10 +248,11 @@ class PlatformRevenueDonut(QFrame):
         )
         for i, label in enumerate(self.legends):
             item = self.rows[i]
-            accent = COLORS[i % len(COLORS)]
+            accent = (accessible_status_colors(light)['blue'] if colorblind_enabled()
+                      else COLORS[i % len(COLORS)])
             ratio = f'{item["percent"]:.1f}'.replace(".", ",")
             label.setText(
-                "●  " + item["name"] + "  ·  %" + ratio +
+                (f"{i+1}.  " if colorblind_enabled() else "●  ") + item["name"] + "  ·  %" + ratio +
                 "  ·  " + _money(item["amount"])
             )
             label.setStyleSheet(
@@ -240,3 +261,7 @@ class PlatformRevenueDonut(QFrame):
                 ("900" if i == selected else "650") +
                 ";background:transparent;border:0;"
             )
+
+    def refresh_accessible_style(self):
+        self._highlight(self.canvas.current)
+        self.canvas.update()

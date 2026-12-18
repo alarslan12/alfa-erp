@@ -16,7 +16,8 @@ from urun_katalogu import GeneralProductCatalog
 from ekran_ayarlar import SettingsPage
 from alfa_rtdb import Workstation
 from bulut_canli import Sync
-from ayar_yonetimi import UserSettings, theme_styles, apply_visual_preferences
+from siparis_cakisma_uyarisi import ConflictNotice
+from ayar_yonetimi import UserSettings, theme_styles, apply_visual_preferences, colorblind_enabled
 from widgets import text,button,panel,Covers,show_popup,configure_popup_window
 from alfa_hatalar import install_reporter,record_error,connect_device
 from guncelleme_arayuzu import CheckWorker,should_check_today,mark_checked
@@ -291,9 +292,10 @@ class AlfaMain(QMainWindow):
         self._cloud_refresh_timer.setSingleShot(True)
         self._cloud_refresh_timer.setInterval(300)
         self._cloud_refresh_timer.timeout.connect(self._apply_cloud_changes)
+        self._conflict_notice=ConflictNotice(self.db.unreviewed_cloud_conflicts)
         self._conflict_notice_timer=QTimer(self)
         self._conflict_notice_timer.setSingleShot(True)
-        self._conflict_notice_timer.setInterval(14100)
+        self._conflict_notice_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._conflict_notice_timer.timeout.connect(self._refresh_cloud_badge)
         self.live.changed.connect(self._cloud_orders_changed)
         self.live.status.connect(self._cloud_status)
@@ -664,25 +666,21 @@ class AlfaMain(QMainWindow):
         # QWidget tooltips inherit to the entire analytics canvas and
         # shadow hover tooltips for graphs. The cloud badge below owns it.
         conflicts=self.db.unreviewed_cloud_conflicts
-        count=len(conflicts)
-        latest=conflicts[-1] if conflicts else None
-        new_conflict=latest is not None and latest is not getattr(self,'_last_conflict_entry',None)
-        self._last_conflict_entry=latest
-        if new_conflict:
-            import time
-            self._conflict_until=time.monotonic()+14
-            self._conflict_notice_timer.start()
+        new_conflict,active,remaining=self._conflict_notice.observe(conflicts)
         self._last_cloud_state=(online,message)
-        import time
-        if conflicts and time.monotonic()<getattr(self,'_conflict_until',0):
-            count=len(conflicts)
-            reason=str(conflicts[-1].get('reason') or 'Bilinmeyen işlem çakışması')
+        if remaining:
+            # Reschedule from the actual deadline; polling or a copied archive
+            # cannot extend it. A timer firing early still gets another wakeup.
+            import math
+            self._conflict_notice_timer.start(max(1,math.ceil(remaining*1000)))
+            count=len(active)
+            reason=str(active[-1].get('reason') or 'Bilinmeyen işlem çakışması')
             self._hud_cloud_state('warning')
             self.cloud_badge.setText(f'⚠ {count} çakışma' if online
                 else f'⚠ Eşitleme · {count}')
             self.cloud_badge.setToolTip(
                 ('Bulut bağlı.\n' if online else 'Güncel eşitleme hatası: '+message[:190]+'\n')
-                +'Bunlar daha önce reddedilmiş ve arşivlenmiş işlemlerdir; '
+                +'Bu oturumda yeni reddedilen işlemler kaydedildi; '
                 'şu anda bekleyen kuyruk sayısı değildir.\n'
                 +('Ayarlar → Hata Merkezi → Eski bulut hatalarını incele.\n'
                   if OWNER_EDITION else 'Bu rozete tıklayarak yerel çakışmaları incele.\n')
@@ -690,12 +688,13 @@ class AlfaMain(QMainWindow):
             if new_conflict:
                 self.statusBar().showMessage('Bulut işlemi reddedildi: '+reason[:170],14000)
             return
+        self._conflict_notice_timer.stop()
         self._hud_cloud_state('pending' if online and self.db.pending_count else
                               'online' if online else 'offline')
         marker='● ' if online else '◌ '
         self.cloud_badge.setText(marker + ('Bulut bağlı' if online and not self.db.pending_count
             else f'{self.db.pending_count} sırada' if online else 'Çevrimdışı'))
-        if online and conflicts and 'çakışma' in str(message).lower():
+        if online and 'incelenmemiş çakışma' in str(message).lower():
             message='Bulut bağlı · eski çakışmalar arşivde'
         if not OWNER_EDITION:
             message+='\nYerel işlem hatalarını incelemek için tıklayın.'
@@ -803,15 +802,13 @@ class AlfaMain(QMainWindow):
             toast.setObjectName('OrderSavedToast')
             toast.setAlignment(Qt.AlignmentFlag.AlignCenter)
             toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            toast.setStyleSheet(
-                'QLabel#OrderSavedToast {background:#155740;color:#f4fff9;'
-                'border:1px solid #55d6a7;border-radius:10px;'
-                'font-size:14px;font-weight:800;padding:13px 21px;}')
             self._order_saved_toast=toast
             self._order_saved_timer=QTimer(self)
             self._order_saved_timer.setSingleShot(True)
             self._order_saved_timer.timeout.connect(toast.hide)
         toast=self._order_saved_toast
+        bg,fg,edge,border=('#005477','#ffffff','#9be7ff',2) if colorblind_enabled() else ('#155740','#f4fff9','#55d6a7',1)
+        toast.setStyleSheet(f'QLabel#OrderSavedToast {{background:{bg};color:{fg};border:{border}px solid {edge};border-radius:10px;font-size:14px;font-weight:800;padding:13px 21px;}}')
         toast.setText('✓  Siparişiniz oluşturuldu.')
         toast.adjustSize()
         host=self.centralWidget()

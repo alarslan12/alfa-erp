@@ -758,7 +758,7 @@ def colorblind_enabled():
 def colorblind_styles(light=False):
     """Independent accessibility overlay: strongly contrasting status colors."""
     panel, hover, ink = ('#d4f4ff','#a9eaff','#00466c') if light else ('#103650','#12536a','#00e5ff')
-    packed, warning = ('#007ba6','#9c6500') if light else ('#00dfff','#ffed00')
+    packed, warning = ('#005b8c','#755000') if light else ('#00dfff','#ffed00')
     yellow_bg,yellow_text=('#fff3a0','#503600') if light else ('#393b0a','#fff56a')
     return f"""
 QFrame#OrderRow[orderStatus="tamamlandi"],
@@ -776,21 +776,21 @@ QFrame#OrderRow[orderStatus="tamamlandi"][orderSelected="true"][orderRecent="tru
     background:{panel};border:2px solid {packed};border-left:5px solid {packed};
 }}
 QLabel#OrderDoneTag,QLabel#OrderStatusBadgeDone,QLabel#OrderPlatformDone {{
-    background:#00dfff;color:#082332;border:2px solid #007fa4;font-weight:900;
+    background:#00dfff;color:#082332;border:2px solid #005477;font-weight:900;
 }}
 QLabel#OrderDoneDate {{color:{ink};font-weight:900;}}
 QFrame#OrderArchiveHeader {{background:{panel};border:2px solid {packed};}}
 QPushButton#OrdersSubnav[orderStage="tamamlandi"] {{color:{ink};border-color:{packed};}}
 QPushButton#OrdersSubnav[orderStage="tamamlandi"]:hover,
 QPushButton#OrdersSubnav[orderStage="tamamlandi"]:checked {{
-    background:#00dfff;color:#082332;border:2px solid #007fa4;
+    background:#00dfff;color:#082332;border:2px solid #005477;
 }}
-QProgressBar#ReadyProgress::chunk {{background:#ffde43;}}
-QProgressBar#BoxProgress::chunk {{background:#00dfff;}}
+QProgressBar#ReadyProgress::chunk {{background:{warning};}}
+QProgressBar#BoxProgress::chunk {{background:{packed};}}
 QFrame#TrackActionBoxed {{background:{panel};border:2px solid {packed};}}
 QFrame#TrackActionBoxed:hover {{background:{hover};border:2px solid {packed};}}
 QPushButton#Success:enabled,QPushButton#TrackBulkPositive:enabled {{
-    background:#00dfff;color:#082332;border:2px solid #007fa4;font-weight:900;
+    background:#00dfff;color:#082332;border:2px solid #005477;font-weight:900;
 }}
 QPushButton#Success:enabled:hover,QPushButton#TrackBulkPositive:enabled:hover {{
     background:#83f1ff;color:#082332;border:2px solid #00a7d2;
@@ -807,12 +807,205 @@ QFrame#ProductionMetric[productionTone="remaining"],
 QFrame#ProductionMetric[productionTone="print"] {{background:{yellow_bg};border:2px solid {warning};}}
 QLabel#ProductionMetricValue[productionTone="remaining"],
 QLabel#ProductionMetricValue[productionTone="print"] {{color:{yellow_text};font-weight:900;}}
-QPushButton#OrderNoticeInline {{background:#ffed00;color:#292200;border:2px solid #b99d00;font-weight:900;font-size:14px;padding:10px;}}
-QLabel#OrderReviewHeading {{background:#ffed00;color:#292200;border:2px solid #b99d00;font-size:17px;font-weight:900;padding:12px;border-radius:8px;}}
-QLabel#OrderReviewNew {{background:#00dfff;color:#082332;border:2px solid #007fa4;font-weight:900;padding:9px;border-radius:6px;}}
-QLabel#OrderReviewOld {{background:#ffdf32;color:#3d2c00;border:2px solid #b99d00;font-weight:850;padding:9px;border-radius:6px;}}
+QPushButton#OrderNoticeInline {{background:#ffed00;color:#292200;border:2px solid #755000;font-weight:900;font-size:14px;padding:10px;}}
+QLabel#OrderReviewHeading {{background:#ffed00;color:#292200;border:2px solid #755000;font-size:17px;font-weight:900;padding:12px;border-radius:8px;}}
+QLabel#OrderReviewNew {{background:#00dfff;color:#082332;border:2px solid #005477;font-weight:900;padding:9px;border-radius:6px;}}
+QLabel#OrderReviewOld {{background:#ffdf32;color:#3d2c00;border:2px solid #755000;font-weight:850;padding:9px;border-radius:6px;}}
 QLabel#OrderReviewNote {{background:#fff17a;color:#302400;font-weight:900;padding:9px;border-radius:6px;}}
-QPushButton#OrderReviewConfirm:enabled {{background:#ffed00;color:#292200;border:2px solid #b99d00;font-weight:900;padding:9px;}}
+QPushButton#OrderReviewConfirm:enabled {{background:#ffed00;color:#292200;border:2px solid #755000;font-weight:900;padding:9px;}}
+"""
+
+
+# WCAG 2.2 / WCAG2ICT 1.4.1, 1.4.3 and 1.4.11. Treat small text as
+# 4.5:1 and meaningful edges/graphics as 3:1, across each theme's surfaces.
+ACCESSIBLE_SURFACES = {
+    False: ('#0d1927', '#31465b'),
+    True: ('#ffffff', '#d7e1ea'),
+}
+
+
+def relative_luminance(color):
+    rgb = tuple(int(color[i:i+2], 16)/255 for i in (1,3,5))
+    linear = tuple(v/12.92 if v <= .04045 else ((v+.055)/1.055)**2.4 for v in rgb)
+    return sum(v*w for v,w in zip(linear,(.2126,.7152,.0722)))
+
+
+def contrast_ratio(first, second):
+    a,b = sorted((relative_luminance(first),relative_luminance(second)))
+    return (b+.05)/(a+.05)
+
+
+def _mix_color(first, second, amount):
+    rgb = [round(int(first[i:i+2],16)*(1-amount)+int(second[i:i+2],16)*amount)
+           for i in (1,3,5)]
+    return '#%02x%02x%02x'%tuple(rgb)
+
+
+def contrast_color(color, background, minimum=4.5):
+    """Adjust lightness toward black or white until the specified ratio holds."""
+    if contrast_ratio(color,background)>=minimum:return color
+    end=max(('#ffffff','#000000'),key=lambda c:contrast_ratio(c,background))
+    low,high=0.,1.
+    for _ in range(12):
+        mid=(low+high)/2
+        if contrast_ratio(_mix_color(color,end,mid),background)>=minimum:high=mid
+        else:low=mid
+    return _mix_color(color,end,high)
+
+
+def accessible_ink(color, light, minimum=4.5, background=None):
+    """Protan-friendly graphic/text color, measured against its actual surface."""
+    background=background or ACCESSIBLE_SURFACES[light][1]
+    return contrast_color(replace_red_green(color),background,minimum)
+
+
+def accessible_status_colors(light=False):
+    # Blue and gold plus shapes and words. These edges pass 3:1 against the
+    # high-contrast base surfaces; text colors pass 4.5:1.
+    return {
+        'blue': '#005b8c' if light else '#9be7ff',
+        'gold': '#755000' if light else '#ffe36a',
+        'ink': '#152335' if light else '#f5f8ff',
+        'muted': '#374e65' if light else '#c6d6e5',
+        'surface': ACCESSIBLE_SURFACES[light][0],
+        'selected': '#005b8c' if light else '#b8eaff',
+        'selected_ink': '#ffffff' if light else '#102237',
+    }
+
+
+def accessible_base_styles(styles, light=False):
+    """Keep all QSS geometry and selectors; constrain base surface luminance.
+
+    Theme color definitions are normalized by role, including color declarations
+    in gradients, selection states, input controls and disabled controls. Explicit
+    semantic overlays and painter colors are specified separately. No book artwork,
+    application data, or stylesheet URLs are modified.
+    """
+    import re
+    from functools import lru_cache
+    surface,limit=ACCESSIBLE_SURFACES[light]
+    status=accessible_status_colors(light)
+    token=re.compile(r'#[0-9a-fA-F]{6}(?![0-9a-fA-F])|#[0-9a-fA-F]{3}(?![0-9a-fA-F])|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)|\b(?:white|black)\b',re.I)
+    @lru_cache(maxsize=4096)
+    def transform(raw,role):
+        low=raw.lower()
+        if low in ('white','black'):color={'white':'#ffffff','black':'#000000'}[low]
+        elif low.startswith('#'):
+            color=low if len(low)==7 else '#'+''.join(c*2 for c in low[1:])
+        else:
+            parts=low[low.index('(')+1:-1].split(',')
+            channels=[int(v) for v in parts[:3]]
+            if max(channels)>255:return raw
+            if len(parts)==4 and float(parts[3])==0:return raw
+            color='#%02x%02x%02x'%tuple(channels)
+        if role=='selected_bg':return status['selected']
+        if role=='selected_fg':return status['selected_ink']
+        if role=='surface':
+            # Preserve tonal hierarchy within the background band. In light
+            # mode the original brighter colors remain nearer white.
+            amount=relative_luminance(color)
+            return _mix_color(surface,limit,1-amount if light else min(1,amount*2.6))
+        if role=='edge':return accessible_ink(color,light,3.2)
+        return accessible_ink(color,light,4.7)
+
+    def block(match):
+        selectors,body=match.groups()
+        graphic=any(marker in selectors for marker in ('::chunk','::handle','::indicator','::up-arrow','::down-arrow'))
+        def declaration(m):
+            prefix,prop,value=m.groups()
+            if prop=='selection-background-color':role='selected_bg'
+            elif prop=='selection-color':role='selected_fg'
+            elif prop in ('color','placeholder-text-color'):role='text'
+            elif prop.startswith('border') or prop in ('outline','outline-color'):role='edge'
+            elif prop in ('background','background-color','alternate-background-color'):
+                role='edge' if graphic else 'surface'
+            else:return m.group(0)
+            # A real image URL must never be rewritten (even if named white).
+            if 'url(' in value.lower():return m.group(0)
+            return prefix+token.sub(lambda x:transform(x.group(0),role),value)
+        body=re.sub(r'(\b([a-z-]+)\s*:\s*)([^;}]+)',declaration,body)
+        return selectors+'{'+body+'}'
+    return re.sub(r'([^{}]+)\{([^{}]*)\}',block,styles)
+
+
+def _accessible_indicator_asset(app, checked_ink):
+    """Small generated PNG tick; Qt QSS supports image URLs on all supported PCs."""
+    from PySide6.QtCore import Qt,QDir,QTemporaryDir
+    from PySide6.QtGui import QPixmap,QPainter,QPen,QColor
+    from pathlib import Path
+    directory=getattr(app,'_alfa_accessible_icons',None)
+    if directory is None:
+        directory=QTemporaryDir()
+        app._alfa_accessible_icons=directory
+    if not directory.isValid():return ''
+    path=Path(directory.path())/('check_'+checked_ink[1:]+'.png')
+    if not path.exists():
+        icon=QPixmap(13,13);icon.fill(Qt.GlobalColor.transparent)
+        painter=QPainter(icon)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen=QPen(QColor(checked_ink),2.3,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen);painter.drawLine(2,6,5,9);painter.drawLine(5,9,11,3)
+        painter.end()
+        if not icon.save(str(path),'PNG'):return ''
+    return QDir.fromNativeSeparators(str(path))
+
+
+def accessible_control_styles(light=False, tick_path=''):
+    p=accessible_status_colors(light)
+    edge=p['blue'];focus=p['gold'];surface=p['surface'];ink=p['ink']
+    selected=p['selected'];selected_ink=p['selected_ink']
+    image=f'image:url("{tick_path}");' if tick_path else ''
+    # A visible mark plus solid/outlined states; the color also meets the
+    # non-text ratio. Higher specificity covers the compact CopyCheck control.
+    return f"""
+QCheckBox::indicator:unchecked,QCheckBox#CopyCheck::indicator:unchecked {{
+    background:{surface};border:2px solid {edge};border-radius:3px;image:none;
+}}
+QCheckBox::indicator:checked,QCheckBox#CopyCheck::indicator:checked {{
+    background:{selected};border:2px solid {edge};border-radius:3px;{image}
+}}
+QCheckBox::indicator:indeterminate,QCheckBox#CopyCheck::indicator:indeterminate {{
+    background:{surface};border:3px dashed {focus};
+}}
+QCheckBox::indicator:focus,QCheckBox#CopyCheck::indicator:focus {{
+    border:2px dashed {focus};
+}}
+QRadioButton::indicator:unchecked {{background:{surface};border:2px solid {edge};border-radius:8px;}}
+QRadioButton::indicator:checked {{background:{selected};border:3px solid {edge};border-radius:8px;}}
+QCheckBox:focus,QRadioButton:focus,QPushButton:focus,QToolButton:focus,QComboBox:focus,QLineEdit:focus,QSpinBox:focus,
+QDoubleSpinBox:focus,QTextEdit:focus,QPlainTextEdit:focus,QAbstractItemView:focus {{
+    border:2px dashed {focus};
+}}
+QPushButton:checked,QToolButton:checked,QTabBar::tab:selected,
+QPushButton#Nav:checked,QPushButton#SettingsNav:checked,QPushButton#SettingsThemeOption:checked,
+QPushButton#Segment:checked,QPushButton#OrderType:checked,QPushButton#InventoryModeTab:checked,
+QPushButton#TrackSelectAllToggle:checked,QPushButton#TrackUnpreparedToggle:checked,
+QPushButton#TrackUnboxedToggle:checked,QPushButton#TrackPrintFilter:checked,
+QPushButton#OrdersSubnav:checked,QPushButton#StaffThemeSwitch:checked {{
+    border-bottom:3px solid {edge};font-weight:900;
+}}
+QPushButton#Nav:focus,QPushButton#SettingsNav:focus,QPushButton#SettingsThemeOption:focus,
+QPushButton#TrackPrintFilter:focus,QPushButton#OrdersSubnav:focus,
+QLineEdit#OrderSearch:focus,QLineEdit#FloatingPriceInput:focus,QComboBox#OrderBookSearch:focus,
+QPlainTextEdit#OrderNoteInput:focus, QTabBar#OrderTrackTabBar::tab:selected:focus {{
+    border:2px dashed {focus};
+}}
+QAbstractItemView::item:selected {{background:{selected};color:{selected_ink};font-weight:800;}}
+QLabel#HudCloud[connectionState="online"],QPushButton#HudCloud[connectionState="online"] {{color:{edge};}}
+QLabel#HudCloud[connectionState="warning"],QPushButton#HudCloud[connectionState="warning"],
+QLabel#HudCloud[connectionState="pending"],QPushButton#HudCloud[connectionState="pending"] {{color:{focus};}}
+QLabel#HudCloud[connectionState="offline"],QPushButton#HudCloud[connectionState="offline"] {{color:{ink};border:2px dashed {focus};}}
+QFrame#TrackVariantSB,QFrame#PoolVariantSB {{border:2px solid {edge};}}
+QFrame#TrackVariantRNK,QFrame#PoolVariantRNK {{border:2px dashed {focus};}}
+QProgressBar::chunk {{background:{edge};}}
+QScrollBar::handle:vertical,QScrollBar::handle:horizontal {{background:{edge};}}
+QLabel#OrderSelectedTag {{color:{edge};font-weight:900;}}
+QPushButton#AccountingDay[accountState="paid"] {{border:2px solid {edge};}}
+QPushButton#AccountingDay[accountState="done"] {{border:2px solid {focus};}}
+QPushButton#AccountingDay[accountState="active"] {{border:2px dotted {edge};}}
+QPushButton#AccountingDay[accountState="review"] {{border:2px dashed {focus};}}
+QFrame#OrderRow[orderSelected="true"] {{border:3px solid {edge};}}
+QFrame#OrderRow[orderFocused="true"] {{border:3px dashed {focus};}}
 """
 
 
@@ -826,9 +1019,16 @@ def apply_visual_preferences(config):
     app.setProperty('alfa_theme',name)
     app.setProperty('alfa_colorblind',enabled)
     base=QSS+theme_styles(name)+static_completed_styles(name)+settings_hud_styles(name)
-    app.setStyleSheet((replace_red_green(base)+colorblind_styles(name=='acik') if enabled else base)+return_card_styles(name,enabled))
+    if enabled:
+        light=name=='acik'
+        tick=_accessible_indicator_asset(app,accessible_status_colors(light)['selected_ink'])
+        base=accessible_base_styles(base,light)+colorblind_styles(light)+accessible_control_styles(light,tick)
+    app.setStyleSheet(base+return_card_styles(name,enabled))
     from kart_siparis import refresh_accessible_order_widgets
     refresh_accessible_order_widgets()
+    for widget in app.allWidgets():
+        refresh=getattr(widget,'refresh_accessible_style',None)
+        if refresh is not None:refresh()
 
 
 def static_completed_styles(name):
@@ -874,7 +1074,9 @@ def rgb_color_with_no_alpha(match,mapped):
 
 
 def accessible_ui_color(color):
-    return replace_red_green(color) if colorblind_enabled() and isinstance(color,str) else color
+    if not colorblind_enabled() or not isinstance(color,str):return color
+    from PySide6.QtWidgets import QApplication
+    return accessible_ink(color,QApplication.instance().property('alfa_theme')=='acik')
 
 
 def return_card_styles(name,accessible):
@@ -916,3 +1118,4 @@ def settings_hud_styles(name):
     QLabel#HudCloud[connectionState="pending"],QLabel#HudCloud[connectionState="warning"],QPushButton#HudCloud[connectionState="pending"],QPushButton#HudCloud[connectionState="warning"] {{color:{amber};}}
     QSplitter::handle:horizontal {{background:transparent;}}
     """
+

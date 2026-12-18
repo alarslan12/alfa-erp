@@ -5,6 +5,7 @@ boş alt panel üretiyordu. QFrame(Qt.Popup) içinde boyu tam satıra göre
 ayarlanan bir QListWidget kullanılır; seçim QComboBox API'sini korur.
 """
 from PySide6.QtCore import Qt, QPoint
+from ayar_yonetimi import colorblind_enabled, accessible_status_colors
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QComboBox, QFrame, QListWidget,
@@ -33,6 +34,16 @@ class AlfaTemaliCombo(QComboBox):
         hover = '#e8d8c2' if light else '#304a66'
         chosen = '#d6c0a0' if light else '#456c95'
 
+        chosen_text=text_color
+        selected_weight=''
+        if colorblind_enabled():
+            p=accessible_status_colors(light)
+            surface=item_bg=p['surface']
+            text_color=p['ink'];line=p['blue']
+            hover='#d7e1ea' if light else '#31465b'
+            chosen,chosen_text=p['selected'],p['selected_ink']
+            selected_weight='font-weight:900;'
+
         popup = QFrame(self, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         popup.setObjectName('AlfaDropdownPopup')
         popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
@@ -42,7 +53,7 @@ class AlfaTemaliCombo(QComboBox):
             QListWidget#AlfaDropdownList::item {{ background:{item_bg}; color:{text_color};
                 min-height:30px; padding:2px 11px; border:0; border-bottom:1px solid {line}; }}
             QListWidget#AlfaDropdownList::item:hover {{ background:{hover}; color:{text_color}; }}
-            QListWidget#AlfaDropdownList::item:selected {{ background:{chosen}; color:{text_color}; }}
+            QListWidget#AlfaDropdownList::item:selected {{ background:{chosen}; color:{chosen_text};{selected_weight} }}
             QScrollBar:vertical {{ width:8px; background:{surface}; }}
             QScrollBar::handle:vertical {{ background:{line}; border-radius:4px; min-height:18px; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height:0; }}

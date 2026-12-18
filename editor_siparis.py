@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from widgets import (text, button, cover_label, scrollable, clear_layout, error, confirm,
                      order_edit_card, OrderCardGrid, configure_popup_window, show_popup)
 from kart_siparis import ProgressCover, set_boxed_card_style
+from ayar_yonetimi import colorblind_enabled, accessible_status_colors
 from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
 from siparis_uyari import pending_notice, revision, initial_note_notice
@@ -1710,6 +1711,20 @@ class SiparisTakipSekmeleri(QDialog):
         show_popup(self)
         self._retitle()
 
+    def refresh_accessible_style(self):
+        # Retitle only existing tabs; never rebuild order data on a theme toggle.
+        light=QApplication.instance().property('alfa_theme')=='acik'
+        normal={'aktif':'#276e9b' if light else '#66b6ff',
+                'tamamlandi':'#277a58' if light else '#6ce0b0',
+                'havuz':'#936024' if light else '#f1c38f'}
+        p=accessible_status_colors(light)
+        colors={'aktif':p['ink'],'tamamlandi':p['blue'],'havuz':p['gold']} if colorblind_enabled() else normal
+        for index in range(self.tabs.count()):
+            page=self.tabs.widget(index)
+            order=page.current() if page else None
+            state=self.db.siparis_durumu(order) if order else 'havuz'
+            self.tabs.tabBar().setTabTextColor(index,QColor(colors[state]))
+
     def _retitle(self):
         count = self.tabs.count()
         self.tabs_count.setText(f'{count} sekme · {len(self.detached)} ayrı pencere')
@@ -1728,6 +1743,9 @@ class SiparisTakipSekmeleri(QDialog):
             order = page.current() if page else None
             state = self.db.siparis_durumu(order) if order else 'havuz'
             label, color, symbol = stage_labels[state]
+            if colorblind_enabled():
+                p=accessible_status_colors(light)
+                color=p['blue'] if state=='tamamlandi' else p['gold'] if state=='havuz' else p['ink']
             self.tabs.setTabText(index, f'{symbol} #{sid} · {label}')
             self.tabs.tabBar().setTabTextColor(index, QColor(color))
             self.tabs.setTabToolTip(index, f'Sipariş #{sid} — {label}')

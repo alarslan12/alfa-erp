@@ -43,9 +43,9 @@ class TrackProgressPills(QWidget):
         light=bool(app and app.property('alfa_theme')=='acik')
         accessible=colorblind_enabled()
         if self.field=='hazir':
-            fill='#946800' if light and accessible else '#ffde2f' if accessible else '#206bc3' if light else '#69b8ff'
+            fill='#755000' if light and accessible else '#ffde2f' if accessible else '#206bc3' if light else '#69b8ff'
         else:
-            fill='#007b98' if light and accessible else '#00dfff' if accessible else '#137c49' if light else '#50d794'
+            fill='#005b8c' if light and accessible else '#00dfff' if accessible else '#137c49' if light else '#50d794'
         edge=QColor('#596575' if light else '#a9b9cd')
         empty=QColor('#e6e9ee' if light else '#172330')
         width=max(1,self.width()-2)

@@ -60,7 +60,7 @@ def _track_progress_style(card,group,active):
     else:
         packing=stage in ('boxed','partial_boxed')
         if accessible:
-            edge=('#007b98' if light else '#00dfff') if packing else ('#946800' if light else '#ffde2f')
+            edge=('#005b8c' if light else '#00dfff') if packing else ('#755000' if light else '#ffde2f')
             tint='rgba(0,185,220,28)' if packing else 'rgba(255,205,35,24)'
         else:
             edge=('#137c49' if light else '#36a86e') if packing else ('#206bc3' if light else '#69b8ff')
@@ -102,12 +102,12 @@ def set_boxed_card_style(card, group, active=True):
         bg='rgba(0,205,255,78)' if light else 'rgba(0,213,255,76)'
         hover='rgba(0,205,255,135)' if light else 'rgba(0,213,255,130)'
         if card.objectName()=='OrderArchiveCard':hover=bg
-        edge='#008cb6' if light else '#00dfff'
+        edge='#005b8c' if light else '#00dfff'
         card.setStyleSheet(
             selector+f' {{background:{bg};border:3px solid {edge};border-radius:9px;}}'+
-            selector+f':hover {{background:{hover};border:3px solid {edge if card.objectName()=="OrderArchiveCard" else "#00dfff"};}}'+
+            selector+f':hover {{background:{hover};border:3px solid {edge if card.objectName()=="OrderArchiveCard" or light else "#00dfff"};}}'+
             selector+f'[trackSelected="true"] {{border:3px solid {edge};}}'+
-            selector+'[trackSelected="true"]:hover {border:3px solid #72efff;}'+
+            selector+f'[trackSelected="true"]:hover {{border:3px dashed {edge};}}'+
             selector+' QFrame#TrackVariantSB,'+selector+' QFrame#TrackVariantRNK,'+
             selector+' QFrame#PoolVariantSB,'+selector+' QFrame#PoolVariantRNK,'+
             selector+f' QFrame#PoolOrderLinks {{background:rgba(0,213,255,32);border-color:{edge};}}'
@@ -191,6 +191,8 @@ class ProgressCover(QLabel):
 
     def set_progress(self, group, active=True):
         count = max(1, int(group.get('adet', 0)))
+        self._progress_counts=(int(group.get('hazir',0) or 0),int(group.get('koli',0) or 0),count) if active else (0,0,count)
+        self.setAccessibleName(f'Hazır: {self._progress_counts[0]}/{count}; Kolilendi: {self._progress_counts[1]}/{count}')
         self.ready = min(1, max(0, int(group.get('hazir', 0)) / count)) if active else 0
         self.boxed = min(1, max(0, int(group.get('koli', 0)) / count)) if active else 0
         self.fully_boxed = fully_boxed(group, active)
@@ -242,6 +244,18 @@ class ProgressCover(QLabel):
             painter.setFont(QFont('Segoe UI', 16, QFont.Weight.Bold))
             painter.setPen(QColor('#ffffff'))
             painter.drawText(tick, Qt.AlignmentFlag.AlignCenter, '✓')
+        if accessible and not self.fully_boxed and self.show_partial and (self.ready or self.boxed):
+            ready,boxed,total=self._progress_counts
+            # An opaque backing keeps the label legible over any actual cover.
+            caption=f'H {ready}/{total}  K {boxed}/{total}'
+            if self.width()<75:caption=f'H{ready} K{boxed}'
+            if self.width()<42:caption='K' if boxed else 'H'
+            font=QFont('Segoe UI');font.setPixelSize(10);font.setBold(True)
+            painter.setFont(font)
+            band=QRect(1,max(1,self.height()-17),max(1,self.width()-2),16)
+            painter.fillRect(band,QColor('#101c2c'))
+            painter.setPen(QColor('#ffffff'))
+            painter.drawText(band,Qt.AlignmentFlag.AlignCenter,caption)
         painter.end()
 
 
@@ -288,6 +302,8 @@ class OrderMiniCover(ProgressCover):
             'sb': (QColor(30, 34, 41, 245), QColor('#ffffff')),
             'rnk': (QColor(153, 80, 53, 245), QColor('#fff2e9')),
         }
+        if colorblind_enabled():
+            colors['rnk']=(QColor('#005477'),QColor('#ffffff'))
         font = QFont('Segoe UI')
         font.setWeight(QFont.Weight.Bold)
         gap = 1

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 from inventory_batches import sorted_batches, batch_stock_value
 from widgets import configure_popup_window
+from ayar_yonetimi import colorblind_enabled, accessible_status_colors
 
 
 class MosaicLayout(QLayout):
@@ -242,7 +243,7 @@ class SalesBars(QWidget):
         light=(QApplication.instance().property('alfa_theme')=='acik')
         high=(QApplication.instance().property('alfa_theme')=='kontrast')
         label=QColor('#192d41' if light else '#f5f7fb')
-        bar=QColor('#d6a542' if high else '#338ab0' if light else '#68c6b2')
+        bar=QColor(accessible_status_colors(light)['blue'] if colorblind_enabled() else '#d6a542' if high else '#338ab0' if light else '#68c6b2')
         rect=self.rect().adjusted(44,14,-19,-31)
         if rect.width()<50 or rect.height()<50:return
         mx=max([amount for _,amount in self.days]+[1.0])
@@ -572,6 +573,9 @@ class EnvanterView(QWidget):
             bg,card,fg,border='#060b11','#172638','#ffffff','#85a9ce'
         else:
             bg,card,fg,border='#102033','#1b3045','#eef4fb','#527395'
+        if colorblind_enabled():
+            p=accessible_status_colors(theme=='acik')
+            bg,card,fg,border=p['surface'],p['surface'],p['ink'],p['blue']
         dialog.setStyleSheet(f"""
             QDialog {{background:{bg};color:{fg};}}
             QFrame#InventorySaleCard {{background:{card};border:1px solid {border};
@@ -696,6 +700,9 @@ class EnvanterView(QWidget):
         else:
             colors=('#14263d','#1a3553','#4c739b','#f4f8ff','#b9cee4','#34d2b4','#214966')
         surface,pic,border,text,muted,accent,tag=colors
+        if colorblind_enabled():
+            p=accessible_status_colors(theme=='acik')
+            surface,pic,border,text,muted,accent,tag=(p['surface'],p['surface'],p['blue'],p['ink'],p['muted'],p['blue'],p['surface'])
         self.setStyleSheet(f'''
             QFrame#InventoryCard {{background:{surface};border:1px solid {border};border-radius:17px;}}
             QFrame#InventoryCard:hover {{border:2px solid {accent};}}
@@ -838,11 +845,28 @@ class EnvanterView(QWidget):
             for column,value in enumerate(values):
                 cell=QTableWidgetItem(value)
                 if column==7 and not cancelled:
-                    cell.setForeground(QColor('#17805c' if gain_row>=0 else '#b44255'))
+                    cell.setData(Qt.ItemDataRole.UserRole, 'gain' if gain_row>=0 else 'loss')
                 if cancelled:
-                    cell.setForeground(QColor('#9a7780'))
+                    cell.setData(Qt.ItemDataRole.UserRole,'cancelled')
                 self.history_table.setItem(i,column,cell)
+        self._refresh_history_colors()
         self._sale_selection_changed()
+
+    def _refresh_history_colors(self):
+        light=QApplication.instance().property('alfa_theme')=='acik'
+        p=accessible_status_colors(light)
+        colors={'gain':p['blue'],'loss':p['gold'],'cancelled':p['muted']} if colorblind_enabled() else {'gain':'#17805c','loss':'#b44255','cancelled':'#9a7780'}
+        for row in range(self.history_table.rowCount()):
+            for column in range(self.history_table.columnCount()):
+                cell=self.history_table.item(row,column)
+                if cell is not None:
+                    kind=cell.data(Qt.ItemDataRole.UserRole)
+                    if kind in colors:cell.setForeground(QColor(colors[kind]))
+
+    def refresh_accessible_style(self):
+        self.apply_theme()
+        self._refresh_history_colors()
+        self.bars.update()
 
     def _sale_selection_changed(self):
         index=self.history_table.currentRow()

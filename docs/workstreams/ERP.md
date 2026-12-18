@@ -2,11 +2,18 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.5 (14.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.8 (18.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
+
+## Son iş: Personel çakışma bildirimi ve protan erişilebilirliği · 18.12.2026
+- Dal: fix/erp-protan-accessibility-conflict-notice-20261218; üretim tabanı 2fb31b8259bb4c719bdffe570fc72422ff58b9a2, v2.5.8. Açık Banner PR #78 ayrı kapsamda.
+- Yeni çakışma bildirimi 14 saniye: oturum başında arşivdeki kayıtlar bilinen durum olarak alınır, içerik parmak izi kopyalanan kayıtların yeniden uyarılmasını önler. Yeni reddedilen işlem görünür, süre sonunda gerçek çevrimiçi/çevrimdışı/kuyruk durumuna dönülür. Yerel arşiv, reddedilen/bekleyen işlemler ve Firebase verisi değiştirilmedi.
+- Kırmızı renk görme farklılığı (protanopi/protanomali) öncelikli renk körlüğü modunda üç tema için sRGB kontrast sınırları, yazılı durumlar, mavi/altın, onay işareti, odak ve seçim çerçevesi; kitap H/K sayıları, SB/RNK, takvim durum işaretleri, çizgi desenleri ve numaralı pasta dilimi/legend; katalog, envanter, popuplar ve takipte doğrudan renk kullanan bileşenler. Mevcut tercih anahtarı ve normal tema korunur; kitap kapakları değişmez.
+- Araştırma: [W3C WCAG2ICT](https://www.w3.org/WAI/standards-guidelines/wcag/non-web-ict/) / WCAG 2.2 1.4.1, 1.4.3, 1.4.11; [NEI renk görme tipleri](https://www.nei.nih.gov/eye-health-information/eye-conditions-and-diseases/color-blindness/types-color-vision-deficiency); [Machado vd. 2009](https://pubmed.ncbi.nlm.nih.gov/19834201/) (protanopi simülasyonu). Kontrast hedefi küçük metinde 4.5:1, anlamlı görsel sınırda 3:1. Simülasyon klinik doğrulama veya tam WCAG uygunluk belgesi değildir.
+- Yerel Linux Qt (PySide6 6.10.3): ERP regresyon 218 test, 208 başarılı, Windows'a özel 10 atlandı. Yeni arşiv, gerçek personel HUD, protanopi paleti, işaret/render ve canlı tema testleri başarılı. Windows CI ve kullanıcı cihazında kabul testi ayrı; Suite sürümü, Rules/Hosting ve diğer uygulama dosyaları değişmedi.
 
 ## Son iş: Yerel derleme Windows dosya seçicisi
 - Dal: fix/erp-local-file-dialog-com-20261206; üretim tabanı 0a091a907abfb55666140c4fd99a3deebb25e37a; açık PR yok.

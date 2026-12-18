@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFrame,QGridLayou
 from PySide6.QtCore import Qt, Signal, QTimer, QEvent, QPropertyAnimation, QRect, QEasingCurve
 from utils import metin_eslesiyor_mu, otomatik_platform_bul,format_kargo_kodu
 from datetime import datetime
+from ayar_yonetimi import colorblind_enabled, accessible_status_colors
 from PySide6.QtGui import QDoubleValidator
 from widgets import cover_label, text,button,panel,clear_layout,scrollable,error,confirm,configure_popup_window
 
@@ -44,6 +45,9 @@ class FloatingPrice(QWidget):
         light = bool(QApplication.instance() and QApplication.instance().property('alfa_theme') == 'acik')
         active_color = '#b6844c' if light else '#f1b46f'
         idle_color = '#7f7b72' if light else '#8c99ac'
+        if colorblind_enabled():
+            palette=accessible_status_colors(light)
+            active_color,idle_color=palette['blue'],palette['muted']
         self.label.setStyleSheet(f'color:{active_color};font-size:10px;' if raised else f'color:{idle_color};font-size:12px;')
         if not animate or self._raised==raised:
             self._animation.stop();self.label.setGeometry(rect)
@@ -51,6 +55,9 @@ class FloatingPrice(QWidget):
             self._animation.stop();self._animation.setStartValue(self.label.geometry())
             self._animation.setEndValue(rect);self._animation.start()
         self._raised=raised
+    def refresh_accessible_style(self):
+        self._refresh(animate=False)
+
     def value(self):
         raw=self.edit.text().strip().replace(' ','').replace(',','.')
         try:return max(0.0,float(raw)) if raw else 0.0

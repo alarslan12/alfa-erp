@@ -21,6 +21,7 @@ from flexflow_rapor import csv_report, html_report
 from takvim import TarihPopup
 from temali_combo import AlfaTemaliCombo
 from widgets import button
+from ayar_yonetimi import colorblind_enabled, accessible_status_colors, accessible_ink
 
 
 def fmt(value, places=0):
@@ -64,10 +65,15 @@ class MetricCard(QFrame):
             "QLabel{background:transparent;border:0;color:"+p["text"]+";}"
         )
         self.title.setStyleSheet("color:"+p["muted"]+";font-weight:750;font-size:12px")
-        self.value.setStyleSheet("color:"+self.color+";font-weight:900;font-size:22px")
+        light=QApplication.instance().property("alfa_theme")=="acik"
+        accent=accessible_ink(self.color,light,4.5,p["panel"]) if colorblind_enabled() else self.color
+        self.value.setStyleSheet("color:"+accent+";font-weight:900;font-size:22px")
         self.description.setStyleSheet("color:"+p["muted"]+";font-size:11px")
         self.value.setText(str(value))
         self.description.setText(str(description))
+
+    def refresh_accessible_style(self):
+        self.update_values(self.value.text(),self.description.text())
 
 
 class BacklogPanel(QFrame):
@@ -82,6 +88,7 @@ class BacklogPanel(QFrame):
         root.addWidget(title)
         self.labels=[]
         self.bars=[]
+        self.bar_colors=[]
         for label,color in (
             ("Baskı / hazırlık bekliyor","#60baff"),
             ("Kolilemeye hazır","#f3bf70"),
@@ -99,17 +106,26 @@ class BacklogPanel(QFrame):
             bar.setTextVisible(False)
             bar.setRange(0,1000)
             bar.setFixedHeight(13)
-            bar.setStyleSheet(
-                "QProgressBar{background:"+palette()["track"]+
-                ";border:0;border-radius:6px;}"
-                "QProgressBar::chunk{background:"+color+";border-radius:6px;}"
-            )
+            self.bar_colors.append(color)
             root.addWidget(bar)
             self.labels.append(count)
             self.bars.append(bar)
         self.subtitle=QLabel("")
         self.subtitle.setWordWrap(True)
         root.addWidget(self.subtitle)
+        self.refresh_accessible_style()
+
+    def refresh_accessible_style(self):
+        light=QApplication.instance().property("alfa_theme")=="acik"
+        p=accessible_status_colors(light)
+        for i,(bar,color) in enumerate(zip(self.bars,self.bar_colors)):
+            track=palette()["track"]
+            if colorblind_enabled():
+                color=accessible_ink((p['ink'],p['gold'],p['blue'])[i],light,3.2,track)
+                border="1px solid "+p['muted']
+            else:border="0"
+            bar.setStyleSheet("QProgressBar{background:"+track+";border:"+border+
+                ";border-radius:6px;}QProgressBar::chunk{background:"+color+";border-radius:6px;}")
 
     def refresh(self,work):
         total=int(work["books"])
