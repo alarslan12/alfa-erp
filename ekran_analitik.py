@@ -13,7 +13,7 @@ from PySide6.QtCore import QUrl
 from widgets import button, text, scrollable
 from muhasebe_veri import PaymentDays, accounting_days, completed_summary, html_report, completion_fingerprints, accounting_revenue, after_shipping_revenue, financial_rows, payment_balance, cents, original_revenue
 from takvim import MONTHS, WEEK
-from ayar_yonetimi import accessible_ui_color
+from ayar_yonetimi import accessible_ui_color, colorblind_enabled, accessible_ink, accessible_status_colors
 from analitik_pasta import PlatformRevenueDonut
 
 NAVY='#10243a'
@@ -61,9 +61,22 @@ class LineChart(QWidget):
         theme=str(QApplication.instance().property('alfa_theme') or 'koyu')
         if theme=='acik':
             return {'panel':CREAM_PANEL,'border':CREAM_BORDER,'text':CREAM_TEXT,
-                    'muted':CREAM_MUTED,'grid':'#d7c8b7'}
+                    'muted':'#374e65' if colorblind_enabled() else CREAM_MUTED,'grid':'#8b9aaa' if colorblind_enabled() else '#d7c8b7'}
         return {'panel':NAVY,'border':'#3b516c','text':FG,
-                'muted':MUTED,'grid':'#34475e'}
+                'muted':MUTED,'grid':'#8499ab' if colorblind_enabled() else '#34475e'}
+
+    def _series_appearance(self,index,color,colors):
+        if not colorblind_enabled():
+            return QColor(color),Qt.PenStyle.SolidLine
+        light=QApplication.instance().property('alfa_theme')=='acik'
+        p=accessible_status_colors(light)
+        palette=(p['blue'],p['gold'],p['ink'],p['muted'])
+        style=(Qt.PenStyle.SolidLine,Qt.PenStyle.DashLine,Qt.PenStyle.DotLine,
+               Qt.PenStyle.DashDotLine,Qt.PenStyle.DashDotDotLine)
+        return QColor(accessible_ink(palette[index%len(palette)],light,3.2,colors['panel'])),style[index%len(style)]
+
+    def refresh_accessible_style(self):
+        self.update()
 
     @staticmethod
     def _formatted(value):
@@ -131,14 +144,21 @@ class LineChart(QWidget):
         p.drawText(14,23,self.title)
         legend_right=self.width()-17
         p.setFont(QFont('Segoe UI',8))
-        for key,label,col in reversed(self.series):
-            block=max(57,len(label)*6+20)
+        for index,(key,label,col) in reversed(list(enumerate(self.series))):
+            block=max(57,len(label)*6+32 if colorblind_enabled() else len(label)*6+20)
             legend_right-=block
-            p.setBrush(QColor(accessible_ui_color(col)))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(int(legend_right),16,7,7)
+            ink,style=self._series_appearance(index,col,colors)
+            if colorblind_enabled():
+                p.setPen(QPen(ink,2.6,style))
+                p.drawLine(int(legend_right),20,int(legend_right+20),20)
+                offset=24
+            else:
+                p.setBrush(ink)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.drawEllipse(int(legend_right),16,7,7)
+                offset=12
             p.setPen(QColor(colors['muted']))
-            p.drawText(int(legend_right+12),23,label)
+            p.drawText(int(legend_right+offset),23,label)
         # A readable scale stays visible on the left. Precise point values
         # appear only in the hover tooltip, never as permanent overlays.
         left,top,right,bottom=77.0,46.0,float(self.width()-19),float(self.height()-35)
@@ -174,10 +194,11 @@ class LineChart(QWidget):
         else:
             p.setPen(QColor(colors['muted']))
             p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,'Henüz veri yok')
-        for key,label,color in self.series:
-            col=QColor(accessible_ui_color(color))
+        for index,(key,label,color) in enumerate(self.series):
+            col,style=self._series_appearance(index,color,colors)
             pen=QPen(col)
             pen.setWidthF(2.4)
+            pen.setStyle(style)
             p.setPen(pen)
             # QPainter.drawPath fills even open paths with the active brush,
             # closing them implicitly: this caused the solid triangular
@@ -203,8 +224,8 @@ class LineChart(QWidget):
             hx,hy=self._location(idx,value)
             p.setPen(QPen(QColor(colors['muted']),1,Qt.PenStyle.DashLine))
             p.drawLine(int(hx),int(top),int(hx),int(bottom))
-            tint=next((color for colkey,_,color in self.series if colkey==key),BLUE)
-            color=QColor(accessible_ui_color(tint))
+            index,tint=next(((i,color) for i,(colkey,_,color) in enumerate(self.series) if colkey==key),(0,BLUE))
+            color,_=self._series_appearance(index,tint,colors)
             p.setPen(Qt.PenStyle.NoPen)
             glow=QColor(color);glow.setAlpha(75)
             p.setBrush(glow)
@@ -235,10 +256,14 @@ class StatPill(QFrame):
         val.setObjectName('AccountingPillValue')
         val.setFixedHeight(27)
         val.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        val.setStyleSheet(f'color:{accessible_ui_color(accent)};')
+        self._accent_label,self._accent=val,accent
+        self.refresh_accessible_style()
         val.setToolTip(f'{title}: {value}')
         val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(val)
+
+    def refresh_accessible_style(self):
+        self._accent_label.setStyleSheet(f'color:{accessible_ui_color(self._accent)};')
 
 
 class RevenuePill(QFrame):
@@ -257,7 +282,8 @@ class RevenuePill(QFrame):
         layout.addWidget(heading)
         total=QLabel(str(value))
         total.setObjectName("AnalyticsRevenuePillAmount")
-        total.setStyleSheet(f"color:{accessible_ui_color(accent)};")
+        self._accent_label,self._accent=total,accent
+        self.refresh_accessible_style()
         total.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if details is not None:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -277,6 +303,9 @@ class RevenuePill(QFrame):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def refresh_accessible_style(self):
+        self._accent_label.setStyleSheet(f'color:{accessible_ui_color(self._accent)};')
 
 
 class AnalitikView(QWidget):
@@ -392,10 +421,12 @@ class AnalitikView(QWidget):
         quick.addWidget(quick_btn)
         calendar_layout.addLayout(quick)
         legend=QGridLayout();legend.setHorizontalSpacing(8);legend.setVerticalSpacing(6)
+        self.account_legends={}
         for index,(marker,role) in enumerate((('● Tamamlanan','done'),('● Ödendi','paid'),('● Yalnız aktif','active'),('◇ Fark var','review'))):
             lbl=QLabel(marker)
             lbl.setObjectName('AccountingLegend')
             lbl.setProperty('legendRole',role)
+            self.account_legends[role]=lbl
             legend.addWidget(lbl,index//2,index%2)
         calendar_layout.addLayout(legend)
         self.selection_label=QLabel()
@@ -580,7 +611,25 @@ class AnalitikView(QWidget):
         end=(self.end or self.start).isoformat()
         return {day:v for day,v in self._balances.items() if start<=day<=end}
 
+    @staticmethod
+    def _day_caption(day,state):
+        markers={'paid':'✓','done':'■','active':'○','review':'◇'}
+        mark=markers.get(state,'') if colorblind_enabled() else ('◇' if state=='review' else '')
+        return str(day)+((' '+mark) if mark else '')
+
+    def refresh_accessible_style(self):
+        names={'done':'Tamamlanan','paid':'Ödendi','active':'Yalnız aktif','review':'Fark var'}
+        markers={'paid':'✓','done':'■','active':'○','review':'◇'}
+        for role,label in self.account_legends.items():
+            mark=markers[role] if colorblind_enabled() else ('◇' if role=='review' else '●')
+            label.setText(mark+' '+names[role])
+        for btn in self.day_buttons:
+            key=btn.property('dateKey')
+            if key:
+                btn.setText(self._day_caption(date.fromisoformat(key).day,btn.property('accountState')))
+
     def paint_calendar(self):
+        self.refresh_accessible_style()
         self.month_title.setText(f'{MONTHS[self.month-1]} {self.year}')
         days=calendar.Calendar(firstweekday=0).monthdatescalendar(self.year,self.month)
         flat=[d for week in days for d in week]
@@ -605,12 +654,13 @@ class AnalitikView(QWidget):
             btn.setProperty('accountState',state)
             btn.setProperty('selectedDay',selected)
             btn.setProperty('outsideMonth',outside)
-            btn.setText(str(day.day)+(' ◇' if is_review else ''))
+            btn.setText(self._day_caption(day.day,state))
             status='ÖDENDİ' if is_paid else 'Değişiklik sonrası ödeme yeniden kontrol edilmeli' if is_review else 'ÖDENMEDİ' if done else 'Aktif sipariş var' if active else 'İşlem yok'
             balance=self._balances.get(key,{})
             if is_review:
                 status+=' · '+('Önceki ödenen tutar bilinmiyor' if balance.get('unknown') else 'Fark: '+money(balance.get('delta',0)/100))
             btn.setToolTip(f'{day:%d.%m.%Y}\n{done} tamamlanan · {active} aktif sipariş (oluşturulma günü)\n{status}')
+            btn.setAccessibleName(f'{day:%d.%m.%Y} · {status}'+(' · Seçili' if selected else ''))
             if changed:
                 btn.style().unpolish(btn)
                 btn.style().polish(btn)
