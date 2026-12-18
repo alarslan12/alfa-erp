@@ -187,6 +187,7 @@ class SiparisEditor(QDialog):
         self._rendered_status = self.db.siparis_durumu(order)
         self._rendered_notice = (revision(order),pending_notice(order))
         self._rendered_fee = order.get('kargo_ucreti')
+        self._rendered_book_identity=self.db.order_book_display_signature(order)
         if self.mode == 'edit':
             self.header_lay.addWidget(text(f'Sipariş #{self.sid} · Düzenleme', 'PageTitle'))
             self.header_lay.addWidget(text('Kargo, platform, ciro ve kitap adetlerini güncelle.', 'Muted'))
@@ -368,14 +369,14 @@ class SiparisEditor(QDialog):
             grid=QGridLayout();grid.setSpacing(9)
             for idx,entry in enumerate(books):
                 code=str(entry['kod'])
-                book=self.db.katalog.get(code, {'kod':code,'isim':entry['isim']})
+                book=entry['kitap']
                 card=QFrame();card.setObjectName('PoolOverviewBook')
                 lay=QHBoxLayout(card);lay.setContentsMargins(8,7,8,7);lay.setSpacing(9)
                 lay.addWidget(cover_label(book,self.covers,75,107))
                 info=QVBoxLayout();info.setSpacing(5)
                 title=text(entry['isim'],'TrackBookName',wrap=True)
                 info.addWidget(title)
-                info.addWidget(text(f"#{code} · {entry.get('sayfa_birim',0)} sayfa",'Muted'))
+                info.addWidget(text(f"{entry['kod_etiketi']} · {entry.get('sayfa_birim',0)} sayfa",'Muted'))
                 for kind,label in (('sb','⚫ SİYAH-BEYAZ'),('rnk','🎨 RENKLİ')):
                     if entry.get(kind):info.addWidget(text(f'{label} · {entry[kind]} adet','TrackVariantTitleSB' if kind=='sb' else 'TrackVariantTitleRNK'))
                 info.addStretch()
@@ -418,7 +419,7 @@ class SiparisEditor(QDialog):
         groups = self._filtered_groups(order)
         for i, group in enumerate(groups):
             code = str(group['kod'])
-            book = self.db.katalog.get(code, {'kod':code,'isim':group['isim']})
+            book = group['kitap']
             card = QFrame(); card.setObjectName('OrderArchiveCard')
             row = QHBoxLayout(card); row.setContentsMargins(9,8,9,8); row.setSpacing(10)
             set_boxed_card_style(card,group,True)
@@ -428,7 +429,7 @@ class SiparisEditor(QDialog):
             info = QVBoxLayout(); info.setSpacing(4)
             name = text(group['isim'],'TrackBookName',wrap=True)
             info.addWidget(name)
-            info.addWidget(text(f"#{code} · {group['sayfa_birim']} sayfa",'Muted'))
+            info.addWidget(text(f"{group['kod_etiketi']} · {group['sayfa_birim']} sayfa",'Muted'))
             for kind,label in (('sb','⚫ SİYAH-BEYAZ'),('rnk','🎨 RENKLİ')):
                 if group.get(kind):info.addWidget(text(f'{label} · {group[kind]} adet','TrackVariantTitleSB' if kind=='sb' else 'TrackVariantTitleRNK'))
             info.addWidget(text(f"{group.get('adet',0)} kitap · {group.get('sayfa',group.get('adet',0)*group.get('sayfa_birim',0))} sayfa",'Muted'))
@@ -680,7 +681,7 @@ class SiparisEditor(QDialog):
     def make_track_card(self, group, status):
         """Solda daha büyük kapak/bilgi, sağda SB/RNK/PDF işlemleri."""
         code = str(group['kod'])
-        book = self.db.katalog.get(code, {'kod': code, 'isim': group['isim']})
+        book = group['kitap']
         card = QFrame()
         card.setObjectName('TrackBookCard')
         card.setMinimumWidth(356)
@@ -710,7 +711,7 @@ class SiparisEditor(QDialog):
         name.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         name.setToolTip(group['isim'])
         cover_layout.addWidget(name)
-        details = QLabel(f"#{code} · {group['sayfa_birim']} sayfa")
+        details = QLabel(f"{group['kod_etiketi']} · {group['sayfa_birim']} sayfa")
         details.setObjectName('TrackBookInfo')
         details.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         cover_layout.addWidget(details)
@@ -1028,13 +1029,18 @@ class SiparisEditor(QDialog):
             'id': order.get('id'),
             'kod': order.get('kod'),
             'order_note': order.get('order_note'),
-            'kitaplar': [dict(row) for row in order.get('kitaplar', [])
-                         if codes is None or print_matches(row,self._print_kind)],
+            'kitaplar': [],
         }
+        source={**order,'kitaplar':[row for row in order.get('kitaplar',[])
+                                  if codes is None or print_matches(row,self._print_kind)]}
+        try:
+            snapshot['kitaplar']=self.db.order_output_rows(source,codes)
+        except ValueError as exc:
+            return error(self,str(exc))
         catalog = {str(code): dict(book) for code, book in self.db.katalog.items()}
         worker = _DerlemeIsParcacigi(
             snapshot, catalog, str(self.pdfs.folder), desktop,
-            None if codes is None else list(codes), application)
+            None, application)
         dialog = QProgressDialog('Sipariş PDF dosyaları yerelde hazırlanıyor...',
                                  'İptal', 0, 0)
         dialog.setWindowTitle('Sipariş Derleniyor')
@@ -1073,7 +1079,11 @@ class SiparisEditor(QDialog):
         if self.pdfs.folder is None or not self.pdfs.folder.is_dir():
             if not self.choose_pdf_folder():
                 return
-        found, missing = self.pdfs.resolve_many(codes)
+        try:
+            projected=self.db.order_output_rows(self.current(),codes)
+        except ValueError as exc:
+            return error(self,str(exc))
+        found, missing = self.pdfs.resolve_many(list(dict.fromkeys(row['kod'] for row in projected)))
         if len(found) > 8 and not confirm(self, f'{len(found)} PDF ayrı pencerelerde açılacak. Devam edilsin mi?'):
             return
         failed = []
@@ -1161,6 +1171,11 @@ class SiparisEditor(QDialog):
     def build_edit(self):
         order = self.current()
         self._edit_content_signature=self.db._order_content_signature(order)
+        if any(self.db.order_book_info(order,row)['guncel_kod']!=str(row.get('kod'))
+               for row in order.get('kitaplar',[])):
+            self.body_lay.addWidget(text('Bu sipariş eski kitap kodları içeriyor. Kitap satırları güvenlik için düzenlemeye kapalı. Doğru kitapları sipariş detayında görebilirsiniz.','Muted',wrap=True))
+            self.body_lay.addStretch()
+            return
         status = self.db.siparis_durumu(order)
         editable = status in ('havuz', 'aktif')
         header = text('GÖNDERİ VE SİPARİŞ BİLGİLERİ', 'OrderEditSection')

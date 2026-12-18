@@ -126,8 +126,8 @@ def build_dashboard(db, *, days=30, status='all', platform='all', order_kind='al
         total = 0
         for item in o.get('kitaplar', []):
             code = str(item.get('kod',''))
-            book = db.katalog.get(code, {})
-            page = max(0, int(num(book.get('sayfa'))))
+            book = db.order_book_info(o,item) if hasattr(db,'order_book_info') else db.katalog.get(code, {})
+            page = db._book_page_count(item,o) if hasattr(db,'order_book_info') else max(0, int(num(item.get('sayfa_birim') or book.get('sayfa'))))
             qty = max(0, int(num(item.get('adet'))))
             ready = max(0, min(qty, int(num(item.get('hazir')))))
             boxed = max(0, min(ready, int(num(item.get('koli')))))
@@ -138,7 +138,9 @@ def build_dashboard(db, *, days=30, status='all', platform='all', order_kind='al
             stats['boxed_'+kind] += boxed
             stats['pages_ready'] += ready*page
             stats['pages_boxed'] += boxed*page
-            entry = books[code]
+            display_code=str(book.get('guncel_kod') or code)
+            identity=(display_code,book.get('isim','')) if book.get('eslesme_bekliyor') else (display_code,'')
+            entry = books[identity]
             entry['name'] = book.get('isim') or f'Kitap #{code}'
             entry['group'] = book.get('grup') or 'Diğer'
             entry[kind] += qty
@@ -196,7 +198,7 @@ def build_dashboard(db, *, days=30, status='all', platform='all', order_kind='al
                       'created':trends_created[d], 'completed':trends_completed[d],
                       'gross':round(trends_revenue[d],2), 'shipping':round(trends_shipping[d],2)})
     all_books = sorted(
-        ({'code':k, **v, 'total':v['sb']+v['rnk']} for k,v in books.items()),
+        ({'code':k[0], **v, 'total':v['sb']+v['rnk']} for k,v in books.items()),
         key=lambda b:(-b['total'],-b['pages'],b['name']))
     top_books = all_books[:15]
     all_groups = sorted(({'name':key, 'orders':len(value['orders']),

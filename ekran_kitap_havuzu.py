@@ -154,6 +154,14 @@ class SiparisKitapHavuzu(QDialog):
     def _print_changed(self,*_):
         self.refresh(reset=True)
 
+    def _row_identity(self,order,item):
+        raw=str(item.get('kod','')).strip()
+        book=self.db.order_book_info(order,item)
+        if book['guncel_kod']==raw:
+            return raw,book
+        # A separate UI key, never sent to Firebase or used as a PDF filename.
+        return f"{raw}|{book['guncel_kod'] or '?'}|{book['isim']}",book
+
     def _aggregate(self):
         all_items = {}
         print_kind=self.print_filter.currentData() or 'all'
@@ -174,9 +182,9 @@ class SiparisKitapHavuzu(QDialog):
                     continue
                 if not qty:
                     continue
-                book = self.db.katalog.get(code,{'kod':code,'isim':f'Kitap #{code}'})
-                row = all_items.setdefault(code,{
-                    'kod':code,'book':book,'name':book.get('isim',code),
+                row_key,book=self._row_identity(order,item)
+                row = all_items.setdefault(row_key,{
+                    'kod':row_key,'book':book,'name':book.get('isim',code),
                     'group':book.get('grup',''),'sb':0,'rnk':0,
                     'sb_ready':0,'rnk_ready':0,'sb_boxed':0,'rnk_boxed':0,
                     'sb_active':0,'rnk_active':0,'sb_active_ready':0,'rnk_active_ready':0,
@@ -322,7 +330,7 @@ class SiparisKitapHavuzu(QDialog):
             if self.db.siparis_durumu(order) != 'aktif':
                 continue
             for item in order.get('kitaplar',[]):
-                if str(item.get('kod')) == str(code) and str(item.get('tur','SB')).upper() == kind:
+                if self._row_identity(order,item)[0]==str(code) and str(item.get('tur','SB')).upper()==kind:
                     choices.append((order,item))
         choices.sort(key=lambda pair: str(pair[0].get('tarih','')))
         if delta < 0:
@@ -341,7 +349,7 @@ class SiparisKitapHavuzu(QDialog):
                     continue
                 next_ready=ready
             try:
-                self.db.siparis_ilerleme_degistir(order,code,kind,next_ready,next_boxed)
+                self.db.siparis_ilerleme_degistir(order,str(item['kod']),kind,next_ready,next_boxed)
             except Exception as exc:
                 QMessageBox.warning(self,'İşlem yapılamadı',str(exc))
                 return
@@ -432,7 +440,7 @@ class SiparisKitapHavuzu(QDialog):
         title.setMaximumHeight(45)
         title.setToolTip(row['name'])
         left.addWidget(title)
-        sub = text(f"#{row['kod']} · {row['book'].get('sayfa',0)} sayfa", 'PoolBookInfo')
+        sub = text(f"{row['book']['kod_etiketi']} · {row['book'].get('sayfa',0)} sayfa", 'PoolBookInfo')
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         left.addWidget(sub)
         grp = text(str(row['group']), 'PoolBookInfo', wrap=True)
@@ -489,7 +497,7 @@ class SiparisKitapHavuzu(QDialog):
                     control.setFixedSize(23, 23)
                     control.setEnabled(row['eligible'].get((key,field,delta),False))
                     var_state['buttons'][(field,delta)]=control
-                    control.setAccessibleName(f"#{row['kod']} {label} {caption} {'azalt' if delta<0 else 'artır'}")
+                    control.setAccessibleName(f"{row['book']['kod_etiketi']} {label} {caption} {'azalt' if delta<0 else 'artır'}")
                     control.clicked.connect(lambda checked=False,c=row['kod'],k=key.upper(),f=field,d=delta:
                                             self.change_progress(c,k,f,d))
                     row_controls.addWidget(control)
@@ -524,7 +532,8 @@ class SiparisKitapHavuzu(QDialog):
         footer.addStretch()
         pdf = button('PDF Aç  ↗', 'PoolPdfAction')
         pdf.setMinimumWidth(130)
-        pdf.clicked.connect(lambda checked=False,c=row['kod']:self.open_pdf(c))
+        pdf.setEnabled(bool(row['book']['guncel_kod']))
+        pdf.clicked.connect(lambda checked=False,c=row['book']['guncel_kod']:self.open_pdf(c))
         footer.addWidget(pdf)
         outer.addLayout(footer)
         return frame

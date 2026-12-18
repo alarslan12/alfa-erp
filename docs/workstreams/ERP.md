@@ -8,6 +8,12 @@
 
 **Korunacaklar:** Onaylanan Katalog/Siparişler arayüzü, ortak Havuz, personel/owner rolleri, Firebase Auth/RTDB, offline işlem kuyruğu, iade/kargo/ciro hesabı, FlexFlow hareketli gün/takvim filtresi ve günlük değerlendirme.
 
+## Son iş: Katalog kodu değişiminden sonra geçmiş sipariş kimliği · 18.12.2026
+- Dal: integration/erp-historical-book-identity-20261218; üretim tabanı 2c18afa01e38a7ea0af3b506810e08a5898cfeba, Suite v2.5.8. Açık Banner PR #78'e dokunulmadı. database.py kapsam sınıflandırması nedeniyle integration dalı; değişiklikler yalnız ERP kaynakları ve testlerinde.
+- Firebase sipariş satırındaki değişmez kitap adı/sayfa snapshot'ı tam çekimde, sürümü değişmemiş yerel sipariş dahil, ayrı yerel metadata olarak alınır. Ham kodlar, adet, ilerleme, ciro, tarih, bulut işlem kuyruğu ve ödeme günü imzası değişmez. Yeni katalogda tekil, tam normalize edilmiş isim (bilinen Protetik/Restoratif kısaltmaları dahil) üzerinden güncel kod/kapak/PDF gösterilir; belirsiz kodda yanlış dosya açılmaz, eşleşme bekliyor etiketi kullanılır.
+- Kart, arşiv/detay, arama, aktif kitap havuzu ve raporlar birbirine karışan eski kodları ayırır. Katalog revision değişince açık/cache kartları yeniden eşleştirilir. Eski kodlu aktif satırlarda yapısal düzenleme güvenlik nedeniyle engellenir. Ham kodlar ilerleme olayları için korunur; PDF derleme yalnız doğrulanmış güncel kodu kullanır.
+- Yerel regresyonlarda kod değişimi, aynı sürüm cache onarımı, katalog-only delta, kitap adı çakışması/eksikliği, eski kod silinmesi, farklı SB/RNK sayfaları, ödeme imzası ve outbox korunması test edildi. Canlı siparişler veya Windows cihazları üzerinde fiilen işletilmedi. Eksik/çok anlamlı snapshot'lar için doğrulanmış eski-yeni eşleştirme dosyası gerekir. Firebase Rules, Hosting, canlı RTDB, mobil kaynaklar ve Suite sürümü değiştirilmedi; Windows CI ayrı doğrulanacak.
+
 ## Son iş: Personel çakışma bildirimi ve protan erişilebilirliği · 18.12.2026
 - Dal: fix/erp-protan-accessibility-conflict-notice-20261218; üretim tabanı 2fb31b8259bb4c719bdffe570fc72422ff58b9a2, v2.5.8. Açık Banner PR #78 ayrı kapsamda.
 - Yeni çakışma bildirimi 14 saniye: oturum başında arşivdeki kayıtlar bilinen durum olarak alınır, içerik parmak izi kopyalanan kayıtların yeniden uyarılmasını önler. Yeni reddedilen işlem görünür, süre sonunda gerçek çevrimiçi/çevrimdışı/kuyruk durumuna dönülür. Yerel arşiv, reddedilen/bekleyen işlemler ve Firebase verisi değiştirilmedi.

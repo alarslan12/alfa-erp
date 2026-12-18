@@ -71,6 +71,7 @@ class Covers:
         self.index={**self.auto_index,**self.manual_index}
 
     def path(self,book):
+        if book.get('eslesme_bekliyor'):return None
         code=str(book['kod'])
         title=normal(book['isim'])
         cache_key=(code,title)

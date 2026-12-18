@@ -323,16 +323,17 @@ def completed_summary(db, start, end):
         platform[label]['orders'] += 1; platform[label]['gross'] += gross
         for item in order.get('kitaplar', []):
             qty = max(0, int(num(item.get('adet'))))
-            book = db.katalog.get(str(item.get('kod')), {})
-            page = max(0, int(num(item.get('sayfa_birim') if item.get('sayfa_birim') is not None else book.get('sayfa'))))
+            book = db.order_book_info(order,item) if hasattr(db,'order_book_info') else db.katalog.get(str(item.get('kod')), {})
+            page = db._book_page_count(item,order) if hasattr(db,'order_book_info') else max(0, int(num(item.get('sayfa_birim') if item.get('sayfa_birim') is not None else book.get('sayfa'))))
             pages = qty * page
             kind = 'rnk' if str(item.get('tur','SB')).upper() == 'RNK' else 'sb'
             counts[kind] += qty; counts['pages_'+kind] += pages
             counts['pages'] += pages; counts['books'] += qty
             day[kind] += qty; day['pages'] += pages
             day['books'] = day.get('books', 0) + qty
-            code = str(item.get('kod', ''))
-            bentry = book_totals.setdefault(code, {
+            code = str(book.get('guncel_kod') or item.get('kod', ''))
+            identity=(code,book.get('isim','')) if book.get('eslesme_bekliyor') else (code,'')
+            bentry = book_totals.setdefault(identity, {
                 'kod': code, 'isim': str(book.get('isim') or f'Kitap #{code}'),
                 'sb': 0, 'rnk': 0, 'pages': 0,
             })
