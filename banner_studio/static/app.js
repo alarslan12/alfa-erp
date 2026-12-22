@@ -145,11 +145,17 @@ function containsTokenSequence(haystack,needle){
  }
  return true;
 }
+// Excel import normalizes absent or invalid page counts to null.
+function matchesPageVisibility(book){
+ const mode=$('pageVisibility').value;
+ const ready=Number.isInteger(book.pages)&&book.pages>0&&book.pages<=100000;
+ return mode==='ready'?ready:mode==='missing'?!ready:true;
+}
 function filteredBooks(){
  const g=$('groupFilter').value;
  const q=$('bookSearch').value.trim();
  const base=state.catalog.filter(b=>!g||b.group===g);
- if(!q)return base;
+ if(!q)return base.filter(matchesPageVisibility);
  const terms=searchTokens(q);
  if(!terms.length)return [];
  const uniqueGroups=[...new Set(base.map(b=>b.group).filter(Boolean))];
@@ -157,16 +163,16 @@ function filteredBooks(){
  // "YDUS" must never match a book belonging to a different group just
  // because YDUS appears in its title. Same for "DUSDATA 1+2".
  const matchingGroups=new Set(uniqueGroups.filter(name=>containsTokenSequence(name,terms)));
- if(matchingGroups.size)return base.filter(b=>matchingGroups.has(b.group));
+ if(matchingGroups.size)return base.filter(b=>matchingGroups.has(b.group)&&matchesPageVisibility(b));
  // Otherwise search strictly by book code/title, never by group substring.
- return base.filter(b=>containsTokenSequence(b.code,terms)||containsTokenSequence(b.name,terms));
+ return base.filter(b=>matchesPageVisibility(b)&&(containsTokenSequence(b.code,terms)||containsTokenSequence(b.name,terms)));
 }
 function renderCatalog(){
  const results=filteredBooks();$('catalogCount').textContent=results.length+' kayıt';
  const panel=$('catalogList');panel.innerHTML='';
  for(const book of results){
   const el=document.createElement('button');el.className='catalog-item';
-  el.innerHTML=`<span class="name">${escapeHTML(book.name)}<small style="display:block;color:#9db4bc;font-size:10px;margin-top:3px">Grup: ${escapeHTML(book.group||"Tanımsız")}</small></span><span class="plus">+</span>`;
+  el.innerHTML=`<span class="name">${escapeHTML(book.name)}<small style="display:block;color:#9db4bc;font-size:10px;margin-top:3px">Grup: ${escapeHTML(book.group||"Tanımsız")}${book.pages==null?" · Sayfa sayısı girilmemiş":""}</small></span><span class="plus">+</span>`;
   el.title='Excel alt grubu: '+book.group;
   el.onclick=()=>addBook(book);panel.append(el)
  }
@@ -272,8 +278,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')hideCoverMenu()});
 function addSelectedGroup(){
  const name=$('quickGroup').value;
  if(!name){toast('Önce grup seçiniz.');return}
- const books=state.catalog.filter(b=>b.group===name);
- if(!books.length){toast('Grup boş.');return}
+ const books=state.catalog.filter(b=>b.group===name&&matchesPageVisibility(b));
+ if(!books.length){toast('Bu grupta seçili sayfa filtresine uygun kitap yok.');return}
  let added=0;
  for(const book of books){
   if(state.books.length>=30)break;
@@ -653,7 +659,7 @@ async function downloadArchiveSelection(){
 }
 async function uploadBinary(url,file){return api(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file})}
 function bindUI(){
- $('bookSearch').addEventListener('input',renderCatalog);$('groupFilter').addEventListener('change',renderCatalog);
+ $('bookSearch').addEventListener('input',renderCatalog);$('groupFilter').addEventListener('change',renderCatalog);$('pageVisibility').addEventListener('change',renderCatalog);
  $('addFiltered').onclick=()=>{let n=0;for(const item of filteredBooks()){if(state.books.length>=30)break;if(!state.books.some(x=>x.id===item.id)){state.books.push({...item});n++}}afterBooksChanged();toast(n+' kitap eklendi.')};
  $('addQuickGroup').onclick=addSelectedGroup;
  $('studioCheckUpdate').onclick=studioCheckUpdate;

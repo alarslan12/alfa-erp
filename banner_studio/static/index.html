@@ -46,6 +46,7 @@
    <div class="row split"><div class="section-kicker" style="margin:0 0 9px">01 · Kitap Seç</div><span class="pill" id="catalogCount">—</span></div>
    <label class="field"><input id="bookSearch" class="control" placeholder="🔎  Kitap adı veya grup ara" autocomplete="off"></label>
    <label class="field"><select class="control" id="groupFilter"><option value="">Tüm gruplar</option></select></label>
+   <label class="field"><span>Kitap görünürlüğü</span><select class="control" id="pageVisibility" aria-label="Kitap görünürlüğü"><option value="all" selected>Tüm kitaplar</option><option value="ready">Sayfa sayısı girilmiş kitaplar</option><option value="missing">Sayfa sayısı girilmemiş kitaplar</option></select></label>
    <div class="row split"><small class="muted">Çift tık gerektirmez; + ile ekle</small><button class="btn compact ghost" id="addFiltered">Görünenleri ekle</button></div>
    <div id="catalogList" class="scroll-list"></div>
   </div>
@@ -181,5 +182,5 @@
   <div id="libraryList" class="library-grid"></div>
  </section>
 </div>
-<script src="/app.js?v=3.17"></script>
+<script src="/app.js?v=3.17-page-visibility"></script>
 </body></html>
