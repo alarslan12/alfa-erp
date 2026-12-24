@@ -116,7 +116,7 @@ class NumberAndTariffTests(unittest.TestCase):
                 apply_visual_preferences(dict(tema=theme,colorblind_mode=True))
                 QTest.qWait(50)
                 entry=view.track_variant_widgets[(code,'SB')]
-                for stage,color,ink in [('hazir','#ffdf32','#332800'),('koli','#65dfff','#082332')]:
+                for stage,color,ink in [('hazir','#ffdf32','#332800'),('koli','#004b78','#ffffff')]:
                     step=entry['buttons'][stage,1]
                     self.assertTrue(step.isEnabled())
                     frame=step.grab().toImage()

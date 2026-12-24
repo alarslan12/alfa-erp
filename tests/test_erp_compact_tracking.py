@@ -110,7 +110,7 @@ class CompactStaffOrderTests(unittest.TestCase):
             hub=SiparisTakipSekmeleri(db,Covers(db,root),lambda:None)
             self.addCleanup(hub.close)
             for ref in ('T01','T02'):
-                order=db.yeni_siparis_olustur({'kod':ref,'platform':'Manuel','ciro':50,'siparis_turu':''},
+                order=db.yeni_siparis_olustur({'kod':ref,'platform':'Manuel','ciro':50,'siparis_turu':'','yarim_baski':ref=='T02'},
                     [{'kod':code,'tur':'SB','adet':2,'hazir':0,'koli':0}])
                 db.siparis_durumunu_degistir(order,'aktif')
                 hub.add_order(order['id'])
@@ -119,18 +119,19 @@ class CompactStaffOrderTests(unittest.TestCase):
             before=deepcopy(order)
             page=hub.tabs.currentWidget()
             self.assertFalse(any('Derle' in w.text() for w in page.findChildren(QPushButton)))
-            page.half_print.click()
-            self.assertIn('102 yüz',page.half_print.text())
-            self.assertIn('101 → 51',page.page_labels[0][0].text())
+            from PySide6.QtWidgets import QLabel
+            self.assertFalse(hasattr(page,'half_print'))
+            self.assertIn('102 yüz',page.half_status.text())
+            self.assertIn('101 → 51',' '.join(w.text() for w in page.findChildren(QLabel)))
             self.assertEqual(order,before)
-            self.assertFalse(hub.tabs.widget(0).half_print.isChecked())
+            self.assertIsNone(hub.tabs.widget(0).half_status)
             bar=hub.tabs.tabBar()
             bar.moveTab(1,0)
             bar.tabButton(0,bar.ButtonPosition.RightSide).click()
             self.assertNotIn(str(order['id']),hub.pages)
             self.assertEqual(hub.tabs.count(),1)
             hub.add_order(order['id'])
-            self.assertTrue(hub.tabs.currentWidget().half_print.isChecked())
+            self.assertIsNotNone(hub.tabs.currentWidget().half_status)
             hub.detach_order(0,QPoint(10,10))
             floating=next(iter(hub.detached.values()))
             next(w for w in hub.tabs.cornerWidget().findChildren(QPushButton) if w.text()=='×').click()
@@ -202,4 +203,121 @@ class CompactStaffOrderTests(unittest.TestCase):
             self.assertEqual(view.table.cellWidget(0,3).findChild(VendorChoice).currentText(),'A')
             store.set_completed(done,False)
             self.assertIsNone(store.get(done)['fasoncu'])
+            view.close()
+
+    def test_half_print_order_roundtrip_and_edit(self):
+        from test_order_notices_v2031 import FakeStation
+        from PySide6.QtWidgets import QApplication
+        from database import ERPDatabase
+        from ekran_katalog import SiparisBilgiDialog
+        from editor_siparis import SiparisEditor
+        from widgets import Covers
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as directory:
+            db=ERPDatabase(data_dir=directory)
+            code=next(iter(db.katalog))
+            station=FakeStation()
+            db.cloud_api=station
+            create=SiparisBilgiDialog(db,{code:{'SB':2}})
+            create.shipping.setText('TEST-123')
+            create.revenue.setValue(250)
+            create.half_print.click()
+            create.commit()
+            order=db.siparisler[-1]
+            self.assertTrue(order['yarim_baski'])
+            def send():
+                batch=db.next_outbox_batch()
+                self.assertEqual(batch['kind'],'commit')
+                db.confirm_outbox(batch,station.commit(batch['edits']))
+                self.assertEqual(db.pending_count,0)
+            send()
+            oid=order['bulut_id']
+            other=ERPDatabase(data_dir=Path(directory)/'staff')
+            def receive():
+                remote=station.rows[oid]
+                return other._convert_cloud_order(remote,list(remote['items'].values()))
+            self.assertTrue(receive()['yarim_baski'])
+            editor=SiparisEditor(db,Covers(db,Path(directory)),order['id'],lambda:None,mode='edit')
+            self.assertTrue(editor.half_print.isChecked())
+            editor.half_print.click()
+            with patch('editor_siparis.QMessageBox.information'):
+                editor.save_edit()
+            self.assertFalse(order['yarim_baski'])
+            station.role='staff'
+            send()
+            self.assertFalse(receive()['yarim_baski'])
+            station.rows[oid].pop('half_print')
+            self.assertFalse(receive()['yarim_baski'])
+            editor.close()
+            create.close()
+
+    def test_compact_vendor_summary_and_reflow(self):
+        from PySide6.QtWidgets import QApplication,QLabel
+        from database import ERPDatabase
+        from widgets import Covers
+        from ekran_derleme_havuzu import LocalDerlemeDialog,DerlemeHavuzuView
+        from siparis_derleme_havuzu import DerlemeHavuzu
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as directory:
+            db=ERPDatabase(data_dir=directory)
+            covers=Covers(db,Path(directory))
+            store=DerlemeHavuzu(directory)
+            items=[dict(kod=k,tur='SB',adet=1) for k in list(db.katalog)[:7]]
+            sid=store.add(dict(kod='TEST-456',ciro=700),items,db.katalog)
+            view=DerlemeHavuzuView(store,directory,catalog=lambda:db.katalog,covers=covers)
+            title=store.get(sid)['kitaplar'][0]['isim']
+            self.assertIn(title,view.table.item(0,1).toolTip())
+            self.assertNotIn(title,[w.text() for w in view.table.cellWidget(0,1).findChildren(QLabel)])
+            detail=LocalDerlemeDialog(store.get(sid),db.katalog,covers)
+            detail.show()
+            app.processEvents()
+            grid=detail.card_grid
+            self.assertIn(title,[w.text() for w in grid.findChildren(QLabel)])
+            self.assertEqual(len(grid.cards),7)
+            self.assertGreater(grid.columns,1)
+            self.assertEqual(grid.cards[0].y(),grid.cards[1].y())
+            self.assertGreater(grid.cards[1].x(),grid.cards[0].x())
+            wide=grid.columns
+            detail.resize(640,560)
+            app.processEvents()
+            self.assertLess(grid.columns,wide)
+            self.assertTrue(all(c.geometry().right()<grid.width() for c in grid.cards))
+            detail.close()
+            view.close()
+
+    def test_protan_gamma_and_minimum_contrast(self):
+        from ayar_yonetimi import (accessible_ink,minimum_protan_contrast,
+                                   relative_luminance,ACCESSIBLE_SURFACES)
+        self.assertAlmostEqual(relative_luminance('#808080'),.2158605,places=6)
+        self.assertAlmostEqual(relative_luminance('#0a0a0a'),10/255/12.92,places=8)
+        for light in (False,True):
+            for color in ('#ed1700','#36a86e','#a5b8c7','#ffffff','#000000'):
+                for minimum in (3,4.5):
+                    ink=accessible_ink(color,light,minimum)
+                    for bg in ACCESSIBLE_SURFACES[light]:
+                        self.assertGreaterEqual(minimum_protan_contrast(ink,bg),minimum)
+        for bg,fg in (('#ffdf32','#332800'),('#004b78','#ffffff')):
+            self.assertGreaterEqual(minimum_protan_contrast(bg,fg),7)
+        self.assertGreaterEqual(minimum_protan_contrast('#ffdf32','#004b78'),5)
+
+    def test_catalog_half_print_is_opt_in_per_order(self):
+        from PySide6.QtWidgets import QApplication
+        from database import ERPDatabase
+        from widgets import Covers
+        from ekran_katalog import KatalogView
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as directory:
+            db=ERPDatabase(data_dir=directory)
+            code=next(iter(db.katalog))
+            view=KatalogView(db,Covers(db,Path(directory)))
+            for i,half in enumerate((True,False)):
+                view.cart[code]={'SB':1}
+                view.update_cart()
+                self.assertFalse(view.local_half.isChecked())
+                view.local_half.setChecked(half)
+                view.shipping.setText('ALFA-TEST-'+str(i))
+                view.revenue.setValue(100)
+                view.make_order()
+                self.assertIs(db.siparisler[-1]['yarim_baski'],half)
+                self.assertFalse(view.local_half.isChecked())
             view.close()

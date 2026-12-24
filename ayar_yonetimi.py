@@ -1,5 +1,6 @@
 """Kullanıcı ayarları ve taşınabilir yerel yedek (internet gerekmez)."""
 from pathlib import Path
+from functools import lru_cache
 import json
 import os
 import tempfile
@@ -826,15 +827,54 @@ ACCESSIBLE_SURFACES = {
 }
 
 
+# Machado, Oliveira & Fernandes (2009), DOI 10.1109/TVCG.2009.113.
+# Supplementary checks in linear sRGB. Never filter cover artwork or the display.
+_PROTAN = (
+    ((.458064,.679578,-.137642),(.092785,.846313,.060902),(-.007494,-.016807,1.024301)),
+    ((.152286,1.052583,-.204868),(.114503,.786281,.099216),(-.003882,-.048116,1.051998)),
+)
+
+
+@lru_cache(maxsize=4096)
+def _linear_rgb(color):
+    rgb = (int(color[i:i+2],16)/255 for i in (1,3,5))
+    return tuple(v/12.92 if v <= .04045 else ((v+.055)/1.055)**2.4 for v in rgb)
+
+
+def _luminance(rgb):
+    return sum(v*w for v,w in zip(rgb,(.2126,.7152,.0722)))
+
+
 def relative_luminance(color):
-    rgb = tuple(int(color[i:i+2], 16)/255 for i in (1,3,5))
-    linear = tuple(v/12.92 if v <= .04045 else ((v+.055)/1.055)**2.4 for v in rgb)
-    return sum(v*w for v,w in zip(linear,(.2126,.7152,.0722)))
+    return _luminance(_linear_rgb(color))
+
+
+def _ratio(a,b):
+    return (max(a,b)+.05)/(min(a,b)+.05)
 
 
 def contrast_ratio(first, second):
-    a,b = sorted((relative_luminance(first),relative_luminance(second)))
-    return (b+.05)/(a+.05)
+    return _ratio(relative_luminance(first),relative_luminance(second))
+
+
+@lru_cache(maxsize=4096)
+def _protan_levels(color):
+    rgb = _linear_rgb(color)
+    return (_luminance(rgb), *(_luminance(
+        max(0,min(1,sum(x*y for x,y in zip(row,rgb)))) for row in matrix
+    ) for matrix in _PROTAN))
+
+
+def minimum_protan_contrast(first, second):
+    """Minimum of original WCAG ratio and simulations at severities 0.5 and 1."""
+    return min(_ratio(a,b) for a,b in zip(_protan_levels(first),_protan_levels(second)))
+
+
+def _linear_mix(first,second,amount):
+    def encode(v):
+        return round(255*(12.92*v if v<=.0031308 else 1.055*v**(1/2.4)-.055))
+    return '#%02x%02x%02x'%tuple(encode(a+(b-a)*amount)
+                                for a,b in zip(_linear_rgb(first),_linear_rgb(second)))
 
 
 def _mix_color(first, second, amount):
@@ -843,22 +883,33 @@ def _mix_color(first, second, amount):
     return '#%02x%02x%02x'%tuple(rgb)
 
 
-def contrast_color(color, background, minimum=4.5):
-    """Adjust lightness toward black or white until the specified ratio holds."""
-    if contrast_ratio(color,background)>=minimum:return color
-    end=max(('#ffffff','#000000'),key=lambda c:contrast_ratio(c,background))
+@lru_cache(maxsize=2048)
+def _contrast_fit(color, backgrounds, minimum):
+    def score(candidate):
+        return min(minimum_protan_contrast(candidate,bg) for bg in backgrounds)
+    if score(color)>=minimum:
+        return color
+    end=max(('#ffffff','#000000'),key=score)
     low,high=0.,1.
-    for _ in range(12):
+    for _ in range(16):
         mid=(low+high)/2
-        if contrast_ratio(_mix_color(color,end,mid),background)>=minimum:high=mid
-        else:low=mid
-    return _mix_color(color,end,high)
+        if score(_linear_mix(color,end,mid))>=minimum:
+            high=mid
+        else:
+            low=mid
+    return _linear_mix(color,end,high)
+
+
+def contrast_color(color, background, minimum=4.5):
+    return _contrast_fit(color,(background,),minimum)
 
 
 def accessible_ink(color, light, minimum=4.5, background=None):
-    """Protan-friendly graphic/text color, measured against its actual surface."""
-    background=background or ACCESSIBLE_SURFACES[light][1]
-    return contrast_color(replace_red_green(color),background,minimum)
+    # Bound all three fill families, including saturated warning and status panels.
+    surfaces = (background,) if background else (
+        ACCESSIBLE_SURFACES[light][1], *(
+            ('#ffe29a','#c2ebff') if light else ('#57420b','#064767')))
+    return _contrast_fit(replace_red_green(color),surfaces,minimum)
 
 
 def accessible_status_colors(light=False):
@@ -1029,9 +1080,10 @@ def stage_styles(light=False):
     rules = []
     for name, stage, edge, fill, action, ink, line in (
         ('TrackActionReady','hazir',gold,warm,'#ffdf32','#332800','dashed'),
-        ('TrackActionBoxed','koli',blue,cool,'#65dfff','#082332','solid'),
+        ('TrackActionBoxed','koli',blue,cool,'#004b78','#ffffff','solid'),
     ):
         group = 'QFrame#TrackActionToolbar QFrame#'+name
+        focus = '#171717' if stage=='hazir' else '#ffffff'
         rules.append(f"""
 {group}, {group}:hover {{background:{fill};border:2px {line} {edge};}}
 {group} QPushButton#TrackBulkPositive:enabled,
@@ -1045,8 +1097,10 @@ QLabel#TrackStepCount[stepStage="{stage}"] {{
     color:{edge};background:{fill};border:1px {line} {edge};border-radius:5px;
 }}
 {group} QPushButton#TrackBulkNegative:enabled {{background:{fill};color:{edge};border:1px solid {edge};}}
-{group} QPushButton:focus,QPushButton#TrackStep[stepStage="{stage}"]:focus {{
-    border:2px dotted {ink};
+{group} QCheckBox {{color:{edge};background:transparent;}}
+{group} QPushButton#TrackBulkNegative:focus {{border:2px dotted {edge};}}
+{group} QPushButton#TrackBulkPositive:focus,QPushButton#TrackStep[stepStage="{stage}"]:focus {{
+    border:2px dotted {focus};
 }}
 """)
     return ''.join(rules)

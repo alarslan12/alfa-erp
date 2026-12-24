@@ -4,6 +4,14 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
+## 25.12.2026 · Fasoncu kartları, yarım baskı ve protan renkleri
+
+- `03edff48` tabanlı `integration/erp-compact-vendor-protan` dalı. Önceki PR #88. ERP Personel ve Yönetici ile ortak masaüstü kayıt katmanı. Diğer uygulamalar, sürüm, Hosting ve Rules değişmedi.
+- Yerel listede adetli kapaklar, referans, kitap ve yüz toplamı ile ZIP durumu bulunur. Tam adlar ipucunda ve genişliğe göre dizilen ayrıntı kartlarında. SQLite şeması değişmedi.
+- Katalog ve düzenleme yarım baskıyı siparişe kaydeder. Masaüstü istemcisi RTDB orders kayıtlarında isteğe bağlı boolean `half_print` alanını kullanır. Alan yoksa kapalıdır. Önceki kişisel INI görünümü ortak talimata dönüştürülmez. İki bilgisayarın da yeni istemciyi kullanması gerekir. Katalog ve ciro değişmez.
+- WCAG 2.2 1.4.3 ve 1.4.11 eşikleri özgün sRGB ile ölçülür. Ek kontrol Machado vd. (2009) doğrusal sRGB protan 0,5 ve 1,0 benzetimiyle yapılır. Hazırla sarı, Kolile koyu mavi. Çizgi, sıra işareti ve metin korunur. Fiziksel ekran kalibrasyonu yapılmadı.
+- Yerel Qt, sipariş kuyruğu ve sahte RTDB ile oluşturma, düzenleme ve geri okuma testleri. Canlı kayıt kullanılmadı. Ortak kurulum ayrı yayın gerektirir.
+
 ## 24.12.2026 · Sipariş penceresi ve fasoncu yönetimi
 
 - `058664f5` tabanlı `feature/erp-track-tabs-vendors`. ERP Personel ve Yönetici. Önceki PR #87. Diğer uygulamalara ve Suite sürümüne bağımlılık yok.

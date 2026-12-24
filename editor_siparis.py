@@ -2,7 +2,7 @@
 from utils import siparis_numarasi
 from pathlib import Path
 from utils import otomatik_platform_bul, format_kargo_kodu, metin_eslesiyor_mu, tr_kucult
-from PySide6.QtCore import Qt, QUrl, QTimer, QMimeData, Signal, QSettings, QStringListModel, QEvent
+from PySide6.QtCore import Qt, QUrl, QTimer, QMimeData, Signal, QStringListModel, QEvent
 from PySide6.QtGui import QDesktopServices, QColor, QDrag, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget, QFrame, QLabel, QScrollArea,
@@ -173,6 +173,7 @@ class SiparisEditor(QDialog):
 
         self._rendered_status = self.db.siparis_durumu(order)
         self._rendered_notice = (revision(order),pending_notice(order))
+        self._rendered_half = order.get('yarim_baski') is True
         self._rendered_fee = order.get('kargo_ucreti')
         self._rendered_book_identity=self.db.order_book_display_signature(order)
         if self.mode == 'edit':
@@ -185,6 +186,13 @@ class SiparisEditor(QDialog):
             self.header_summary.setMinimumWidth(0)
             self.header_summary.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
             self.header_lay.addWidget(self.header_summary,1)
+            self.half_status = None
+            if self._rendered_half:
+                faces = sum(billed_pages(self.db._book_page_count(item,order),True)*int(item['adet'])
+                            for item in order['kitaplar'])
+                self.half_status = text(f'½ Yarım baskı · {faces} yüz', 'TrackTabsCount')
+                self.half_status.setToolTip('Her kitapta 2 sayfa / yüz · Siparişi düzenle ekranından değiştirilebilir.')
+                self.header_lay.addWidget(self.half_status)
         if self.mode == 'edit':
             self.header_lay.addStretch()
             close = button('Kapat', 'Secondary')
@@ -477,35 +485,8 @@ class SiparisEditor(QDialog):
         if getattr(self,'track_scroll',None) is not None:
             self.reflow_track()
 
-    def show_print_pages(self, checked=None):
-        half = self.half_print.isChecked()
-        if checked is not None:
-            if half:
-                self.print_settings.setValue(self.print_key, True)
-            else:
-                self.print_settings.remove(self.print_key)
-            self.print_settings.sync()
-        total = 0
-        for label, group in self.page_labels:
-            pages = group['sayfa_birim']
-            faces = billed_pages(pages, half)
-            total += faces * group['adet']
-            detail = f'{pages} → {faces} yüz' if half else f'{pages} sayfa'
-            label.setText(f"{group['kod_etiketi']} · {detail}")
-            label.setToolTip(f"{group['adet']} adet × {faces} baskı yüzü")
-        self.half_print.setText(('✓ ½ Yarım baskı' if half else '½ Yarım baskı') + f'  ·  {total} yüz')
-
     def build_track(self):
         order = self.current()
-        self.page_labels = []
-        self.print_settings = QSettings(str(Path(self.db.sepet_dosyasi).parent/'erp_view_preferences.ini'),
-                                        QSettings.Format.IniFormat)
-        self.print_key = f"half_print/{self.sid}_{order.get('tarih', '')}"
-        self.half_print = QCheckBox()
-        self.half_print.setChecked(self.print_settings.value(self.print_key,False,type=bool))
-        self.half_print.setToolTip('Bu bilgisayarda her kitabın sayfasını ikiye bölüp yukarı yuvarlar. Toplam tüm siparişi kapsar.')
-        self.half_print.toggled.connect(self.show_print_pages)
-        self.header_lay.addWidget(self.half_print)
         status = self.db.siparis_durumu(order)
 
         toolbar = QFrame()
@@ -653,7 +634,6 @@ class SiparisEditor(QDialog):
         for group in self.db.siparis_gruplari(order):
             card = self.make_track_card(group, status)
             self._track_cards.append(card)
-        self.show_print_pages()
         self._filter_empty_label = text('Bu filtreye uygun kitap bulunmuyor. Tümünü görmek için filtreyi kapatın.', 'TrackFilterEmpty')
         self._filter_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._filter_empty_label.setMinimumHeight(96)
@@ -705,7 +685,11 @@ class SiparisEditor(QDialog):
         name.setToolTip(group['isim'])
         cover_layout.addWidget(name)
         details = QLabel(f"{group['kod_etiketi']} · {group['sayfa_birim']} sayfa")
-        self.page_labels.append((details, group))
+        if self._rendered_half:
+            pages = group['sayfa_birim']
+            faces = billed_pages(pages, True)
+            details.setText(f"{group['kod_etiketi']} · {pages} → {faces} yüz")
+            details.setToolTip(f"{group['adet']} adet × {faces} baskı yüzü")
         details.setObjectName('TrackBookInfo')
         details.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         cover_layout.addWidget(details)
@@ -1196,7 +1180,11 @@ class SiparisEditor(QDialog):
         self.note_edit.setReadOnly(not self.can_edit_note)
         self.note_edit.setEnabled(editable)
         if not self.can_edit_note:self.note_edit.setToolTip('Mevcut sipariş notunu yalnız Yönetici değiştirebilir.')
-        info_grid.addWidget(text('SİPARİŞ NOTU (OPSİYONEL)', 'Tiny'),4,0,1,2)
+        info_grid.addWidget(text('SİPARİŞ NOTU (OPSİYONEL)', 'Tiny'),4,0)
+        self.half_print = QCheckBox('Yarım baskı · 2 sayfa / yüz')
+        self.half_print.setChecked(self._rendered_half)
+        self.half_print.setEnabled(editable)
+        info_grid.addWidget(self.half_print,4,1)
         info_grid.addWidget(self.note_edit,5,0,1,2)
         self.body_lay.addWidget(info_panel)
 
@@ -1407,6 +1395,7 @@ class SiparisEditor(QDialog):
                 {'kod': format_kargo_kodu(self.shipping.text()), 'platform': self.platform_value,
                  'ciro': 0.0 if 'telafi' in self.kind.currentText().casefold()
                          else ciro_metinini_sayiya_cevir(self.revenue.text()),
+                 'yarim_baski': self.half_print.isChecked(),
                  'siparis_turu': self.kind.currentText(), 'order_note':self.note_edit.toPlainText() if self.can_edit_note else current.get('order_note','')},
                 items,
             )
@@ -1671,7 +1660,8 @@ class SiparisTakipSekmeleri(QDialog):
         if sid in self.pages:
             page=self.pages[sid]
             current=page.current()
-            if current and getattr(page,'_rendered_notice',None)!=(revision(current),pending_notice(current)):
+            if current and (getattr(page,'_rendered_notice',None)!=(revision(current),pending_notice(current))
+                            or page._rendered_half != (current.get('yarim_baski') is True)):
                 page.build_ui()
             if sid in self.detached:
                 show_popup(self.detached[sid])

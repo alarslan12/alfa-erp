@@ -147,6 +147,13 @@ def fallback_cover_pixmap(book, w, h):
     font = QFont('Segoe UI', 17)
     font.setBold(True)
     painter.setFont(font)
+    if book and book.get('_compact_preview'):
+        painter.setPen(QColor('#16324c' if light else '#f4f9ff'))
+        font.setPixelSize(12)
+        painter.setFont(font)
+        painter.drawText(1,h-28,w-2,24,Qt.AlignmentFlag.AlignCenter,'#'+str(book.get('kod','')))
+        painter.end()
+        return pix
     painter.drawText(8, 26, 'A')
     font = QFont('Segoe UI', max(6, min(9, w // 10)))
     font.setBold(True)
@@ -485,8 +492,9 @@ def order_edit_card(book, covers, variants, *, editable=True, external=False, re
 
 class OrderCardGrid(QWidget):
     """Responsive fixed-card grid; reflow reuses live fields and their values."""
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, card_width=EDIT_CARD_WIDTH, card_height=EDIT_CARD_HEIGHT):
         super().__init__(parent)
+        self.card_width, self.card_height = card_width, card_height
         self.cards = []
         self.columns = 0
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -497,12 +505,12 @@ class OrderCardGrid(QWidget):
         self.grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
     def reflow(self):
-        columns = max(1, (self.width() - 6 + 8) // (EDIT_CARD_WIDTH + 8))
+        columns = max(1, (self.width() - 6 + 8) // (self.card_width + 8))
         if columns == self.columns and self.grid.count() == len(self.cards):
             return
         self.columns = columns
         rows = (len(self.cards) + columns - 1) // columns
-        self.setMinimumHeight(6 + rows * EDIT_CARD_HEIGHT + max(0, rows-1)*8)
+        self.setMinimumHeight(6 + rows * self.card_height + max(0, rows-1)*8)
         while self.grid.count():
             self.grid.takeAt(0)
         for index, card in enumerate(self.cards):

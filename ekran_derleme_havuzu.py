@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
 
 from temali_combo import AlfaTemaliCombo
 from pdf_kitap import PdfKutuphane
+from kart_siparis import OrderMiniCover
 from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
     DEFAULT_RATES, spiral_bands, billed_pages, export_folder, pdf_page_count)
 from widgets import button, confirm, error, text, cover_label, scrollable, order_edit_card, OrderCardGrid, configure_popup_window
@@ -378,14 +379,8 @@ class LocalDerlemeDialog(QDialog):
                 note.setReadOnly(True)
                 note.setFixedHeight(76)
                 layout.addWidget(note)
-        self.card_grid = OrderCardGrid() if editing else None
-        content = self.card_grid if editing else QWidget()
-        if not editing:
-            self.book_layout = QVBoxLayout(content)
-            self.book_layout.setContentsMargins(3, 3, 6, 3)
-            self.book_layout.setSpacing(6)
-            self.book_layout.addStretch()
-        area = scrollable(content)
+        self.card_grid = OrderCardGrid() if editing else OrderCardGrid(card_width=172, card_height=248)
+        area = scrollable(self.card_grid)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(area, 1)
         grouped = {}
@@ -457,34 +452,32 @@ class LocalDerlemeDialog(QDialog):
             self.card_grid.add_card(card)
             return
         card = QFrame()
-        card.setObjectName('PoolOverviewBook')
-        card.setMinimumHeight(84)
-        line = QHBoxLayout(card)
-        line.setContentsMargins(8, 5, 10, 5)
-        line.setSpacing(10)
-        if external:
-            marker = _plain('PDF', 'Title')
-            marker.setFixedWidth(52)
-            line.addWidget(marker)
-        else:
-            line.addWidget(cover_label(book, self.covers, 52, 74))
-        info = QVBoxLayout()
-        info.setSpacing(3)
-        info.addWidget(_plain(book['isim'], 'TrackBookName', True))
-        source_label = 'Dış PDF' if external else f'#{code}'
-        faces = f' · ½ baskı · {billed_pages(page, True)} yüz/adet' if self.order.get('yarim_baski') else ''
-        info.addWidget(_plain(f'{source_label} · {_number(page)} sayfa/adet{faces}', 'TrackBookInfo', True))
-        line.addLayout(info, 1)
-        row = dict(card=card, variants=variants, page=page, book=book, spins={})
-        self.rows[code] = row
-        for kind in ('SB', 'RNK'):
-            qty = variants.get(kind, {}).get('adet', 0)
-            if qty:
-                line.addWidget(_plain(f'{kind}  × {qty}', 'LocalDerlemeCounts'))
-        total = sum(i['adet'] for i in variants.values())
-        pages = sum(i['adet'] * i['sayfa_birim'] for i in variants.values())
-        line.addWidget(_plain(f'{total} kitap · {_number(pages)} sayfa', 'Muted'))
-        self.book_layout.insertWidget(self.book_layout.count()-1, card)
+        card.setObjectName('EditPortraitCard')
+        card.setFixedSize(self.card_grid.card_width, self.card_grid.card_height)
+        stack = QVBoxLayout(card)
+        stack.setContentsMargins(6, 6, 6, 6)
+        stack.setSpacing(3)
+        def caption(value, role, height):
+            label = _plain(value, role, True)
+            label.setFixedHeight(height)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setToolTip(value)
+            stack.addWidget(label)
+        caption(book['isim'], 'EditPortraitName', 40)
+        media = _plain('PDF','EditPortraitPdf') if external else cover_label(book,self.covers,88,124)
+        media.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        media.setFixedSize(88,124)
+        stack.addWidget(media,0,Qt.AlignmentFlag.AlignHCenter)
+        source = 'PDF' if external else f'#{code}'
+        half = self.order.get('yarim_baski')
+        pages = f'½ · {billed_pages(page,True)} yüz' if half else f'{page} sayfa'
+        caption(f'{source} · {pages}', 'EditPortraitPages', 19)
+        quantities = '   '.join(f"{kind} × {variants[kind]['adet']}" for kind in ('SB','RNK') if kind in variants)
+        caption(quantities, 'LocalDerlemeCounts', 24)
+        original = sum(v['adet']*v['sayfa_birim'] for v in variants.values())
+        caption(f'Toplam {_number(original)} sayfa', 'TrackBookInfo', 17)
+        self.rows[code] = dict(card=card, variants=variants, page=page, book=book, spins={})
+        self.card_grid.add_card(card)
 
     def remove_row(self, code):
         row = self.rows.pop(code)
@@ -725,6 +718,24 @@ class VendorChoice(AlfaTemaliCombo):
         event.ignore()
 
 
+class VendorOrderStrip(QWidget):
+    """Reserve room for the reference and totals when the table narrows."""
+    def __init__(self):
+        super().__init__()
+        self.covers = []
+        self.book_count = 0
+        self.more = _plain('', 'TrackBookName')
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        visible = min(len(self.covers), max(0,(self.width()-212)//56))
+        for index, cover in enumerate(self.covers):
+            cover.setVisible(index < visible)
+        extra = self.book_count - visible
+        self.more.setVisible(extra > 0)
+        self.more.setText(f'+{extra}' if extra else '')
+
+
 class DerlemeHavuzuView(QWidget):
     def __init__(self, store, pdf_data_dir, parent=None, *, catalog=None, covers=None):
         super().__init__(parent)
@@ -839,7 +850,7 @@ class DerlemeHavuzuView(QWidget):
         h.setMinimumSectionSize(55)
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
         self.table.setColumnWidth(3, 175)
-        self.table.verticalHeader().setDefaultSectionSize(106)
+        self.table.verticalHeader().setDefaultSectionSize(82)
         self.table.itemSelectionChanged.connect(self._update_actions)
         self.table.cellDoubleClicked.connect(lambda *_: self.show_detail())
         root.addWidget(self.table, 1)
@@ -928,42 +939,44 @@ class DerlemeHavuzuView(QWidget):
         self.refresh()
 
     def order_card(self, order, total):
-        card = QWidget()
+        card = VendorOrderStrip()
         card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         strip = QHBoxLayout(card)
-        strip.setContentsMargins(8, 4, 8, 4)
-        books = order['kitaplar']
+        strip.setContentsMargins(7, 3, 7, 3)
+        strip.setSpacing(6)
+        grouped = {}
         titles = []
-        for i, book in enumerate(books):
-            titles.append(f"{book['adet']}× {book['tur']} · {book['isim']}")
-            if i >= 4:
-                continue
-            column = QVBoxLayout()
-            column.setSpacing(1)
+        for item in order['kitaplar']:
+            titles.append(f"{item['adet']}× {item['tur']} · {item['isim']}")
+            book, counts = grouped.setdefault(item['kod'], (item, dict(sb=0,rnk=0,adet=0)))
+            counts[item['tur'].lower()] += item['adet']
+            counts['adet'] += item['adet']
+        for book, counts in list(grouped.values())[:4]:
             if book.get('external_pdf'):
-                cover = _plain('PDF')
-                cover.setFixedSize(46, 65)
+                cover = _plain(f"PDF\n{counts['adet']}×", 'TrackBookInfo')
+                cover.setFixedSize(50,70)
+                cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
             else:
-                cover = cover_label(book, self.covers, 46, 65)
-            column.addWidget(cover)
-            column.addWidget(_plain(f"{book['adet']}× {book['tur']}", 'TrackBookInfo'))
-            strip.addLayout(column)
-        if len(books) > 4:
-            strip.addWidget(_plain(f'+{len(books)-4}', 'TrackBookName'))
+                cover = OrderMiniCover(dict(book,_compact_preview=True),self.covers,counts,50,70)
+                cover.setAccessibleName(f"{book['isim']} · SB {counts['sb']} · RNK {counts['rnk']}")
+            strip.addWidget(cover)
+            card.covers.append(cover)
+        card.book_count = len(grouped)
+        strip.addWidget(card.more)
         details = QVBoxLayout()
         details.setSpacing(1)
+        state = 'Bitti' if self.completed else ('ZIP hazır' if order['last_zip_at'] else 'ZIP bekliyor')
         mode = ' · ½ baskı' if order['yarim_baski'] else ''
-        state = 'Bitti ' + _date(order['completed_at']) if self.completed else (
-            'ZIP ' + _date(order['last_zip_at']) if order['last_zip_at'] else 'ZIP bekliyor')
-        lines = [f"{order['kod']} · {_date(order['created_at'])}{mode}", '   /   '.join(titles),
-                 f"{total['kitap']} kitap · {total['sayfa']} s. · SB {total['sb_sayfa']} / RNK {total['rnk_sayfa']}",
-                 state + ' · ' + order['order_note'].replace(chr(10), ' ')]
+        note = ' · Not var' if order['order_note'].strip() else ''
+        lines = [order['kod'], f"{total['kitap']} kitap · {total['baski_sayfa']} yüz{mode}", state+note]
         for i, line in enumerate(lines):
             label = _plain(line, 'TrackBookName' if i == 0 else 'TrackBookInfo')
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             details.addWidget(label)
         strip.addLayout(details, 1)
-        return card, '\n'.join(lines)
+        extra = [_date(order['created_at']), f"{total['sayfa']} sayfa · SB {total['sb_sayfa']} / RNK {total['rnk_sayfa']}",
+                 *titles, order['order_note']]
+        return card, '\n'.join(lines + extra)
 
     def refresh(self):
         try:

@@ -217,6 +217,8 @@ class SiparisBilgiDialog(QDialog):
         self.order_type.currentTextChanged.connect(self._update_order_kind)
         form.addRow('Kargo kodu / adres',self.shipping)
         form.addRow('Ciro',self.revenue);form.addRow('Sipariş türü',self.order_type)
+        self.half_print=QCheckBox('Yarım baskı · 2 sayfa / yüz')
+        form.addRow(self.half_print)
         self.note=QPlainTextEdit();self.note.setObjectName('OrderNoteInput')
         self.note.setPlaceholderText('İsteğe bağlı sipariş notu');self.note.setFixedHeight(78)
         form.addRow('Not (opsiyonel)',self.note)
@@ -249,7 +251,7 @@ class SiparisBilgiDialog(QDialog):
         try:
             saved=self.db.yeni_siparis_olustur({'kod':code,'platform':self.platform_value,
                 'ciro':0 if 'telafi' in self.order_type.currentText().casefold()
-                else self.revenue.value(),'siparis_turu':self.order_type.currentText(),'order_note':self.note.toPlainText()},items)
+                else self.revenue.value(),'siparis_turu':self.order_type.currentText(),'yarim_baski':self.half_print.isChecked(),'order_note':self.note.toPlainText()},items)
             if not saved or not saved.get('id'):raise ValueError('Sipariş kaydı doğrulanamadı.')
         except Exception as exc:return error(self,str(exc))
         self.accept()
@@ -334,15 +336,14 @@ class KatalogView(QWidget):
             if opened:self.note.setFocus()
         self.note_toggle.toggled.connect(show_note)
         side_l.addWidget(self.note_toggle);side_l.addWidget(self.note)
+        self.local_half=QCheckBox('Yarım baskı · 2 sayfa / yüz')
+        self.local_half.setToolTip('Her kitap ayrı hesaplanır. Tek sayıda son baskı yüzü yukarı yuvarlanır.')
+        side_l.addWidget(self.local_half)
         self.order_btn=button('🚀  Siparişi Sisteme Kaydet','Success')
         self.order_btn.clicked.connect(lambda _=False:self.make_order());side_l.addWidget(self.order_btn)
         self.local_order_btn=None
-        self.local_half=None
         if self._local_order_sink is not None:
             self.order_btn.setText('Normal siparişi ortak havuza kaydet')
-            self.local_half=QCheckBox('Sayfa sayısını yarım hesapla (yerel)')
-            self.local_half.setToolTip('Yalnız yerel derleme: 1 yüzde 2 sayfa; baskı ve spiral maliyeti yarım sayfadan hesaplanır.')
-            side_l.addWidget(self.local_half)
             self.local_order_btn=button('Derleme havuzuna kaydet · Yerel','Accent')
             self.local_order_btn.setToolTip('Yalnız bu bilgisayarda saklanır; Personel ve Firebase siparişlerine gönderilmez.')
             self.local_order_btn.clicked.connect(lambda _=False:self.make_order(local=True))
@@ -414,6 +415,7 @@ class KatalogView(QWidget):
         if not changed:return error(self,'Bu kitaplarda seçilen baskı türü bulunmuyor.')
         self.db.sepeti_yaz(self.cart);self._cart_timer.start();self.refresh_grid()
     def update_cart(self):
+        if not self.cart:self.local_half.setChecked(False)
         clear_layout(self.cart_layout)
         total=pages=0;groups={}
         for code,variant in self.cart.items():
@@ -529,11 +531,10 @@ class KatalogView(QWidget):
               'platform':self.platform_value,
               'ciro':0.0 if self.special_btn.isChecked() else self.revenue.value(),
               'siparis_turu':'Telafi Sipariş' if self.special_btn.isChecked() else 'Normal Sipariş',
-              'order_note':self.note.toPlainText()}
+              'order_note':self.note.toPlainText(), 'yarim_baski':self.local_half.isChecked()}
         if local:
             # Never pass outsourcing orders through the shared order database.
             info['kod']=self.shipping.text().strip()
-            info['yarim_baski']=self.local_half.isChecked()
             try:
                 local_id=self._local_order_sink(info,items)
                 if not local_id:raise ValueError('Yerel kayıt doğrulanamadı.')
