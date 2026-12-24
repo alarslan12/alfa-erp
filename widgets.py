@@ -1,7 +1,7 @@
 """Tekrarlanan masaüstü bileşenleri, kapak eşleme ve düzen yardımcıları."""
 from pathlib import Path
 from functools import lru_cache
-import shutil, re, unicodedata
+import shutil, re, unicodedata, json
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QLinearGradient, QImageReader, QKeySequence, QShortcut
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFrame, QScrollArea, QPushButton, QMessageBox, QApplication, QInputDialog, QGridLayout, QSizePolicy, QLayout
@@ -63,10 +63,24 @@ class Covers:
                 if file.is_file() and file.suffix.lower() in IMAGE_SUFFIXES:
                     self.manual_index[normal(file.stem)]=file
         automated=self.user/'pdf_otomatik'
+        self._auto_titles={}
         if automated.is_dir():
+            try:
+                meta=json.loads((automated/'alfa_pdf_kapak_onbellek.json').read_text(encoding='utf-8'))
+                self._auto_titles={k:normal(v['auto_title']) for k,v in meta['books'].items()
+                                   if isinstance(v,dict) and v.get('auto_title')}
+            except (OSError,ValueError,KeyError,TypeError,AttributeError):
+                pass
             for file in automated.iterdir():
                 if file.is_file() and file.suffix.lower() in IMAGE_SUFFIXES:
                     self.auto_index[normal(file.stem)]=file
+        self._aliases=[]
+        for index in (self.manual_index,self.auto_index):
+            aliases={}
+            for key,file in index.items():
+                match=re.fullmatch(r'(?:kitap|kod|book)?0*([0-9]+)(?:kapak|cover)?',key)
+                if match:aliases.setdefault(match.group(1),file)
+            self._aliases.append(aliases)
         # Backward-compatible index for non-cover callers.
         self.index={**self.auto_index,**self.manual_index}
 
@@ -82,14 +96,12 @@ class Covers:
     def _find_path(self,code,title):
         # Manual overrides have priority EVEN if named after the book
         # rather than its numeric code. Auto renders are a fallback only.
-        for index in (self.manual_index,self.auto_index):
+        for index,aliases in zip((self.manual_index,self.auto_index),self._aliases):
+            if index is self.auto_index and self._auto_titles.get(code,title)!=title:
+                continue  # A reused catalog number must not show the previous book.
             for key in (normal(code),title):
                 if key in index:return index[key]
-            for key,file in index.items():
-                if re.fullmatch(
-                    r'(?:kitap|kod|book)?0*'+re.escape(code)+
-                    r'(?:kapak|cover)?',key):
-                    return file
+            if code in aliases:return aliases[code]
         return None
 
     def import_file(self, book, source):
@@ -243,13 +255,15 @@ def refresh_cover_placeholders():
             refresh()
 
 
-def refresh_all_cover_labels():
+def refresh_all_cover_labels(codes=None):
     """Reload automatically extracted covers without rebuilding order cards."""
     app=QApplication.instance()
     if app is None:return
     for widget in app.allWidgets():
         reload=getattr(widget,'reload_cover_from_disk',None)
         if callable(reload):
+            if codes is not None and str((getattr(widget,'book',None) or {}).get('kod')) not in codes:
+                continue
             try:reload()
             except RuntimeError:pass
 

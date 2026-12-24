@@ -4,6 +4,7 @@
 31 kodu asla 131 / 310 numaralı dosyayla eşleşmez.
 """
 from pathlib import Path
+from functools import lru_cache
 import json
 import os
 import re
@@ -92,6 +93,32 @@ def match_score(stem, code):
     return None
 
 
+@lru_cache(maxsize=8192)
+def _file_keys(stem):
+    # Only leading numbers and supported prefixes can pass match_score.
+    number = re.match(r'^\s*(?:(?:kitap|kod|book|pdf|alfa)[\s._-]*)?(\d+)', stem, re.I)
+    code = str(int(number.group(1))) if number else None
+    return code, _topic_signature(stem), frozenset(_title_keys(stem))
+
+
+def affected_books(changed_paths, titles):
+    """A new PDF can also invalidate an existing, formerly unique title."""
+    numbers, topics, names = set(), set(), set()
+    for path in changed_paths:
+        code, topic, keys = _file_keys(Path(path).stem)
+        if code:numbers.add(code)
+        if topic:topics.add(topic)
+        names.update(keys)
+    if not names and not topics:
+        return numbers
+    for code,title in titles.items():
+        if not title:continue
+        if (names.intersection(_title_keys(title)) or ''.join(_title_words(title)) in names
+                or (topics and _topic_signature(title) in topics)):
+            numbers.add(code)
+    return numbers
+
+
 class PdfKutuphane:
     def __init__(self, data_dir):
         self.data_dir = Path(data_dir)
@@ -101,6 +128,7 @@ class PdfKutuphane:
         self._name_index = {}
         self._topic_index = {}
         self._files = []
+        self._directories = {}
         self._scanned = False
         self._read_settings()
 
@@ -127,36 +155,68 @@ class PdfKutuphane:
             if os.path.exists(name):
                 os.unlink(name)
         self.folder = folder
-        self.scan()
+        self._scanned = False
+        self._directories.clear()
+
+    def invalidate_directory(self, path):
+        self._directories.pop(Path(path),None)
+
+    @property
+    def directories(self):
+        return tuple(self._directories)
+
+    def inventory(self, force=False):
+        """Reuse unchanged directory listings. Never follow directory symlinks."""
+        current, files = {}, []
+        pending = [self.folder] if self.folder else []
+        while pending:
+            directory = pending.pop()
+            try:
+                stamp = directory.stat().st_mtime_ns
+                cached = self._directories.get(directory)
+                if force or not cached or cached[0] != stamp:
+                    children, pdfs = [], []
+                    with os.scandir(directory) as rows:
+                        for row in rows:
+                            if row.is_dir(follow_symlinks=False):
+                                children.append(Path(row.path))
+                            elif row.name.lower().endswith('.pdf') and row.is_file():
+                                pdfs.append(Path(row.path))
+                    cached = (stamp, children, pdfs)
+                current[directory] = cached
+                pending.extend(cached[1])
+                files.extend(cached[2])
+            except FileNotFoundError:
+                continue
+        self._directories = current
+        if not self._scanned or set(files) != set(self._files):
+            self._files = sorted(files)
+            self._scanned = False
+        return self._files
 
     def scan(self):
+        self.inventory(force=True)
+        self.index_files()
+
+    def index_files(self):
         self._index = {}
         self._name_index = {}
         self._topic_index = {}
-        self._files = []
+        for file in self._files:
+            code, topic, keys = _file_keys(file.stem)
+            if topic is not None:
+                self._topic_index.setdefault(topic, set()).add(file)
+            for key in keys:
+                self._name_index.setdefault(key, set()).add(file)
+            if code is not None:
+                score = match_score(file.stem,code)
+                prev = self._index.get(code)
+                if score is not None and (prev is None or (score,str(file)) < (prev[0],str(prev[1]))):
+                    self._index[code] = score,file
         self._scanned = True
-        if self.folder is None or not self.folder.is_dir():
-            return
-        # Klasör içinde alt klasörler de desteklenir.
-        for file in sorted(self.folder.rglob('*')):
-            if file.is_file() and file.suffix.lower() == '.pdf':
-                self._files.append(file)
-                topic_key = _topic_signature(file.stem)
-                if topic_key is not None:
-                    self._topic_index.setdefault(topic_key, set()).add(file)
-                for name_key in _title_keys(file.stem):
-                    self._name_index.setdefault(name_key, set()).add(file)
-                for part in re.findall(r'\d+', file.stem):
-                    code = str(int(part))
-                    score = match_score(file.stem, code)
-                    if score is None:
-                        continue
-                    prev = self._index.get(code)
-                    if prev is None or (score, str(file)) < (prev[0], str(prev[1])):
-                        self._index[code] = score, file
 
     def find(self, code, title=None):
-        if self.folder is None or not self.folder.is_dir():
+        if self.folder is None:
             return None
         key = str(int(code)) if str(code).isdigit() else str(code)
         if not self._scanned:
@@ -189,6 +249,10 @@ class PdfKutuphane:
         return found[1] if found else None
 
     def resolve_many(self, codes):
+        # An order popup can stay open while more PDFs are copied in.
+        self.inventory()
+        if not self._scanned:
+            self.index_files()
         found, missing = [], []
         seen = set()
         for code in codes:

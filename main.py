@@ -570,6 +570,7 @@ class AlfaMain(QMainWindow):
         page=self.stack.currentWidget()
         catalog_changed='__katalog__' in ids
         if catalog_changed:
+            self.settings_page.schedule_cover_check()
             if page is self.catalog:
                 self.catalog.refresh_grid()
                 self.catalog.update_cart()
