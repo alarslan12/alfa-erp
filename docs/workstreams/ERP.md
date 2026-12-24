@@ -4,6 +4,10 @@
 
 **Son doğrulanmış kararlı Suite:** v2.5.9 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
+## 24.12.2026 · Açık tema denetimi
+
+PR #84 sonrası v2.6.0 yayın kontrolünde açık temada sayfa başlığı ve bekleyen iş filtrelerinin renkleri düzeltildi. Yerel kontrol 720, 1100 ve 1800 piksel genişlikte yapıldı. Kapsam ERP tema katmanıdır.
+
 ## 24.12.2026 · Sipariş takibi ve spiral tarifeleri
 
 - Üretim tabanı `587cab80` (PR #83), dal `feature/erp-spiral-tracking`. Merkezi v2.6.0 yayını istendi.
