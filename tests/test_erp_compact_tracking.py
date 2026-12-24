@@ -7,7 +7,7 @@ from unittest.mock import patch
 class CompactStaffOrderTests(unittest.TestCase):
     def test_staff_edit_permissions_and_compact_tracking(self):
         os.environ['QT_QPA_PLATFORM']='offscreen'
-        from PySide6.QtWidgets import QApplication, QMenu
+        from PySide6.QtWidgets import QApplication, QMenu, QPushButton
         from database import ERPDatabase
         from widgets import Covers
         from ekran_siparis import SiparisView
@@ -55,7 +55,29 @@ class CompactStaffOrderTests(unittest.TestCase):
                             self.assertTrue(control.isVisible())
                             self.assertGreaterEqual(control.width(),control.minimumSizeHint().width())
                             self.assertTrue(control.parentWidget().rect().contains(control.geometry()))
+                        for action in page.track_toolbar.findChildren(QPushButton):
+                            self.assertGreaterEqual(action.width(), action.fontMetrics().horizontalAdvance(action.text())+6,
+                                                    (theme, width, action.text()))
                         self.assertGreater(page.track_scroll.height(),100)
+                prepare, undo = page.stage_actions['hazir']
+                pack, unpack = page.stage_actions['koli']
+                self.assertFalse(prepare.isEnabled())
+                page.select_all.click()
+                self.assertTrue(prepare.isEnabled())
+                self.assertFalse(pack.isEnabled())
+                prepare.click()
+                self.assertFalse(prepare.isEnabled())
+                self.assertTrue(pack.isEnabled())
+                pack.click()
+                self.assertTrue(unpack.isEnabled())
+                with patch('editor_siparis.confirm', return_value=False):
+                    undo.click()
+                self.assertEqual(order['kitaplar'][0]['koli'],1)
+                unpack.click()
+                undo.click()
+                self.assertEqual(order['kitaplar'][0]['hazir'],0)
+                page.only_unprepared.click()
+                self.assertFalse(page._selected_variants())
             finally:
                 app.setStyleSheet(previous)
                 for w in list(view.windows.values()):w.close()

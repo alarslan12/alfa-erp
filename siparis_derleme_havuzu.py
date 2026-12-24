@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from bisect import bisect_left
 import json
 from pathlib import Path
 import sqlite3
@@ -73,17 +74,22 @@ def validate_local(info):
     return cents
 
 
+DEFAULT_LIMITS = (300, 400, 499)
+
+
+def spiral_limits(rates):
+    # V2.5 stored six prices. The optional suffix stores inclusive upper bounds.
+    limits = tuple(rates[6:]) if len(rates) != 6 else DEFAULT_LIMITS
+    if (len(limits) != 3 or any(type(n) is not int for n in limits)
+            or not 0 < limits[0] < limits[1] < limits[2] <= 999999):
+        raise ValueError('Spiral üst sınırları 1 ile 999999 arasında ve artan sırada olmalı.')
+    return limits
+
+
 def spiral_kurus(pages, rates=DEFAULT_RATES):
-    """One spiral per physical book: <=300, 301–400, 401–499, >=500."""
     if pages <= 0:
         raise ValueError('Spiral fiyatı için kitap sayfa sayısı gerekli.')
-    if pages <= 300:
-        return rates[2]
-    if pages <= 400:
-        return rates[3]
-    if pages < 500:
-        return rates[4]
-    return rates[5]
+    return rates[2 + bisect_left(spiral_limits(rates), pages)]
 
 
 def billed_pages(pages, half=False):
@@ -185,7 +191,8 @@ class DerlemeHavuzu:
 
     def save_vendor(self, name, rates, *, editing=False):
         name = vendor_name(name)
-        if len(rates)!=6 or any(type(v) is not int or not 0<=v<=99999999 for v in rates):
+        spiral_limits(rates)
+        if any(type(v) is not int or not 0 <= v <= 99999999 for v in rates[:6]):
             raise ValueError('Tarife tutarlarını kontrol edin.')
         raw = json.dumps(list(rates))
         with self._connection() as db:
