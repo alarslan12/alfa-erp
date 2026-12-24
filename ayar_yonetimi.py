@@ -164,6 +164,8 @@ def theme_styles(name):
             background:#f6f1e8; color:#23384f;
         }
         QLabel {color:#30465d;}
+        QLabel#PageTitle {color:#203950;}
+        QFrame#TrackPendingFilters {background:#e9dfcf; border-color:#a48e71;}
         QLabel#Muted, QLabel#Tiny, QLabel#AnalyticsHint, QLabel#AccountingHelp {color:#6d7d8f;}
         QPushButton {
             background:#f1e8d8; color:#294158; border:1px solid #c7b89e;
@@ -532,21 +534,21 @@ def theme_styles(name):
         QFrame#TrackActionToolbar {background:#f3e8d9; border:1px solid #c7af8f;}
         QLabel#TrackActionsHeading, QLabel#TrackControlsCaption {color:#36566f;}
         QLabel#TrackActionLabel {color:#36556d; background:transparent;}
-        QPushButton#TrackSelectAllToggle, QPushButton#TrackUnpreparedToggle {
+        QPushButton#TrackSelectAllToggle, QPushButton#TrackUnpreparedToggle, QPushButton#TrackUnboxedToggle {
             background:#e9dfcf; color:#304b62; border:1px solid #bfa98b;
             min-height:0; max-height:44px;
         }
-        QPushButton#TrackSelectAllToggle:hover, QPushButton#TrackUnpreparedToggle:hover {
+        QPushButton#TrackSelectAllToggle:hover, QPushButton#TrackUnpreparedToggle:hover, QPushButton#TrackUnboxedToggle:hover {
             background:#deceb9; color:#263f56; border-color:#a78c68;
         }
         QPushButton#TrackSelectAllToggle:checked {
             background:#d9c6ea; color:#533d73; border:1px solid #ac91c5;
         }
         QPushButton#TrackSelectAllToggle:checked:hover {background:#cdb6e2;}
-        QPushButton#TrackUnpreparedToggle:checked {
+        QPushButton#TrackUnpreparedToggle:checked, QPushButton#TrackUnboxedToggle:checked {
             background:#f1d6a7; color:#785123; border:1px solid #c7a06b;
         }
-        QPushButton#TrackUnpreparedToggle:checked:hover {background:#ebc68d;}
+        QPushButton#TrackUnpreparedToggle:checked:hover, QPushButton#TrackUnboxedToggle:checked:hover {background:#ebc68d;}
         QFrame#TrackActionReady {background:#e9e2f3; border:1px solid #b6a3d0;}
         QFrame#TrackActionReady:hover {background:#e0d4f1; border-color:#9d7bc6;}
         QFrame#TrackActionBoxed:hover {background:#c9e7da; border-color:#67a58c;}
