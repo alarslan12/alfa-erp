@@ -6,12 +6,12 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
     QHeaderView, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QVBoxLayout, QWidget, QPlainTextEdit,
     QButtonGroup, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox,
-    QAbstractSpinBox, QFormLayout, QCheckBox, QTabBar, QSizePolicy)
+    QAbstractSpinBox, QFormLayout, QCheckBox, QMenu, QTabBar, QSizePolicy)
 
 from temali_combo import AlfaTemaliCombo
 from pdf_kitap import PdfKutuphane
 from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
-    DEFAULT_RATES, spiral_bands, export_folder, pdf_page_count)
+    DEFAULT_RATES, spiral_bands, billed_pages, export_folder, pdf_page_count)
 from widgets import button, confirm, error, text, cover_label, scrollable, order_edit_card, OrderCardGrid, configure_popup_window
 from utils import metin_eslesiyor_mu
 
@@ -472,7 +472,8 @@ class LocalDerlemeDialog(QDialog):
         info.setSpacing(3)
         info.addWidget(_plain(book['isim'], 'TrackBookName', True))
         source_label = 'Dış PDF' if external else f'#{code}'
-        info.addWidget(_plain(f'{source_label} · {_number(page)} sayfa/adet', 'TrackBookInfo'))
+        faces = f' · ½ baskı · {billed_pages(page, True)} yüz/adet' if self.order.get('yarim_baski') else ''
+        info.addWidget(_plain(f'{source_label} · {_number(page)} sayfa/adet{faces}', 'TrackBookInfo', True))
         line.addLayout(info, 1)
         row = dict(card=card, variants=variants, page=page, book=book, spins={})
         self.rows[code] = row
@@ -511,8 +512,18 @@ class LocalDerlemeDialog(QDialog):
                     page = row['variants'].get(kind, {}).get('sayfa_birim', row['book'].get('sayfa', 0))
                     items.append(dict(tur=kind, adet=spin.value(), sayfa_birim=max(0, int(page or 0))))
             total = fason_totals([dict(tarife=self.order.get("tarife"), ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
+        if self.editing:
+            for code, row in self.rows.items():
+                pages = row['page']
+                label = row['card'].findChild(QLabel, 'EditPortraitPages')
+                source = 'Dış PDF' if any(v.get('external_pdf') for v in row['variants'].values()) else f'#{code}'
+                if label:
+                    detail = f'½ · {billed_pages(pages, True)} yüz' if self.half.isChecked() else f'{pages} sayfa'
+                    label.setText(f'{source} · {detail}')
+                    label.setToolTip(f'{pages} sayfa/adet')
+        mode = ' · ½ baskı' if total['yarim_siparis'] else ''
         self.summary.setText(f"{local_label(self.order['id'])} · {_money(total['ciro_kurus'])} · "
-                             f"{_number(total['kitap'])} kitap · {_number(total['sayfa'])} sayfa")
+                             f"{_number(total['kitap'])} kitap · {_number(total['sayfa'])} sayfa{mode}")
         self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} baskı yüzü · "
                                   f"Maliyet {_money(total['maliyet_kurus'])} · "
                                   f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
@@ -526,7 +537,7 @@ class TariffDialog(QDialog):
         self.store, self.name, self.saved = store, name, None
         self.rows = []
         rates = store.vendors()[name] if name else DEFAULT_RATES
-        self.setWindowTitle('Tarifeyi düzenle' if name else 'Yeni fasoncu')
+        self.setWindowTitle('Fasoncuyu düzenle' if name else 'Yeni fasoncu')
         self.setObjectName('VendorTariff')
         self.setMinimumWidth(490)
         self.setStyleSheet("""
@@ -552,7 +563,6 @@ class TariffDialog(QDialog):
         self.field.setMaxLength(60)
         self.field.setAccessibleName('Fasoncu adı')
         self.field.setPlaceholderText('Fasoncu adı')
-        self.field.setReadOnly(bool(name))
         root.addWidget(self.field)
         pages = QGridLayout()
         self.costs = []
@@ -703,7 +713,7 @@ class TariffDialog(QDialog):
         if not self.check():
             return
         try:
-            self.saved = self.store.save_vendor(self.field.text(),self.values(),editing=bool(self.name))
+            self.saved = self.store.save_vendor(self.field.text(),self.values(),editing=bool(self.name),original_name=self.name)
         except Exception as exc:
             return error(self,str(exc))
         self.accept()
@@ -761,14 +771,13 @@ class DerlemeHavuzuView(QWidget):
         self.vendor_tabs.setExpanding(False)
         self.vendor_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.vendor_tabs.setUsesScrollButtons(True)
+        self.vendor_tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.vendor_tabs.customContextMenuRequested.connect(self.vendor_menu)
         self.vendor_tabs.currentChanged.connect(self.refresh)
         vendors.addWidget(self.vendor_tabs, 1)
         self.add_vendor = button('+ Fasoncu')
         self.add_vendor.clicked.connect(lambda: self.vendor_dialog())
-        self.edit_vendor = button('Tarifeyi düzenle')
-        self.edit_vendor.clicked.connect(lambda: self.vendor_dialog(self.current_vendor()))
         vendors.addWidget(self.add_vendor)
-        vendors.addWidget(self.edit_vendor)
         root.addLayout(vendors)
 
         metrics = QGridLayout()
@@ -816,7 +825,7 @@ class DerlemeHavuzuView(QWidget):
         self.table = QTableWidget(0, 4)
         self.table.setObjectName('LocalDerlemeTable')
         for action in (self.detail_btn, self.edit_btn, self.delete_btn, self.compile_btn, self.complete_btn,
-                       self.refresh_btn, self.add_vendor, self.edit_vendor, self.import_btn):
+                       self.refresh_btn, self.add_vendor, self.import_btn):
             action.setStyleSheet('QPushButton {min-height:25px;max-height:25px;padding:2px 12px;border-radius:13px;}')
         self.table.setHorizontalHeaderLabels(['No', 'Sipariş ve kitaplar', 'Ciro ve giderler', 'Fasoncu'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -864,7 +873,6 @@ class DerlemeHavuzuView(QWidget):
         self.import_btn.setEnabled(not busy)
 
         self.add_vendor.setEnabled(not busy)
-        self.edit_vendor.setEnabled(not busy and bool(self.current_vendor()))
         self.vendor_tabs.setEnabled(not busy)
         self.table.setEnabled(not busy)
 
@@ -875,6 +883,30 @@ class DerlemeHavuzuView(QWidget):
     def show_new_orders(self):
         self.vendor_tabs.setCurrentIndex(0)
         self.set_completed(False)
+
+    def vendor_menu(self, point):
+        tabs = self.vendor_tabs
+        index = tabs.tabAt(point)
+        name = tabs.tabData(index) if index >= 0 else None
+        if self._worker is not None or not name or name not in self.vendors:
+            return
+        menu = QMenu(self)
+        edit = menu.addAction('Düzenle')
+        remove = menu.addAction('Sil')
+        choice = menu.exec(tabs.mapToGlobal(point))
+        menu.deleteLater()
+        try:
+            if choice is edit:
+                self.vendor_dialog(name)
+            elif choice is remove:
+                count = sum(row['fasoncu'] == name for row in self.store.list(False))
+                if confirm(self, f'“{name}” silinsin mi? {count} aktif iş Atanmadı grubuna geçer ve '
+                           'varsayılan tarifeye döner. Bitmiş işler ve ZIP dosyaları korunur.'):
+                    self.store.delete_vendor(name)
+                    self.refresh()
+        except Exception as exc:
+            error(self, str(exc))
+            self.refresh()
 
     def vendor_dialog(self, name=None):
         dlg = TariffDialog(self.store,name,self)
@@ -939,9 +971,12 @@ class DerlemeHavuzuView(QWidget):
             self.vendors = self.store.vendors()
             tabs = self.vendor_tabs
             selected = self.current_vendor()
-            if selected and selected not in self.vendors:
+            names = list(self.vendors)
+            if self.completed:
+                names.extend(sorted({r['fasoncu'] for r in rows if r['fasoncu']} - set(names)))
+            if selected and selected not in names:
                 selected = ''
-            options = [('', 'Tümü'), (None, 'Atanmadı')] + [(v,v) for v in self.vendors]
+            options = [('', 'Tümü'), (None, 'Atanmadı')] + [(v,v) for v in names]
             if [tabs.tabData(i) for i in range(tabs.count())] != [v for v,_ in options]:
                 tabs.blockSignals(True)
                 try:
@@ -950,7 +985,7 @@ class DerlemeHavuzuView(QWidget):
                     for value, label in options:
                         idx = tabs.addTab(label.replace('&', '&&'))
                         tabs.setTabData(idx, value)
-                        tabs.setTabToolTip(idx, label)
+                        tabs.setTabToolTip(idx, label + (' · Sağ tık ile düzenle veya sil' if value in self.vendors else ''))
                         if value == selected:
                             tabs.setCurrentIndex(idx)
                 finally:
@@ -998,7 +1033,7 @@ class DerlemeHavuzuView(QWidget):
             combo = VendorChoice()
             combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             combo.addItem('Atanmadı', None)
-            for vendor in self.vendors:
+            for vendor in names:
                 combo.addItem(vendor, vendor)
             combo.setCurrentIndex(combo.findText(order['fasoncu'] or 'Atanmadı'))
             combo.setEnabled(not self.completed)
