@@ -3,6 +3,7 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFrame,QGridLayou
  QScrollArea,QLabel,QCheckBox,QDialog,QFormLayout,QDoubleSpinBox,QFileDialog,QMessageBox,QSizePolicy,QButtonGroup,QPushButton,QGraphicsOpacityEffect,QApplication,QPlainTextEdit)
 from PySide6.QtCore import Qt, Signal, QTimer, QEvent, QPropertyAnimation, QRect, QEasingCurve
 from utils import metin_eslesiyor_mu, otomatik_platform_bul,format_kargo_kodu
+import re
 from datetime import datetime
 from ayar_yonetimi import colorblind_enabled, accessible_status_colors
 from PySide6.QtGui import QDoubleValidator
@@ -60,8 +61,7 @@ class FloatingPrice(QWidget):
 
     def value(self):
         raw=self.edit.text().strip().replace(' ','').replace(',','.')
-        try:return max(0.0,float(raw)) if raw else 0.0
-        except ValueError:return 0.0
+        return float(raw) if re.fullmatch(r'[0-9]{1,9}(?:[.][0-9]{1,2})?',raw) else 0.0
     def setValue(self,value):
         self.edit.setText('' if not value else str(value).replace('.',','))
     def clear(self):self.edit.clear()
@@ -247,9 +247,10 @@ class SiparisBilgiDialog(QDialog):
         if code and not _ask_before_duplicate_shipping_code(self,self.db,code):
             return
         try:
-            self.db.yeni_siparis_olustur({'kod':code,'platform':self.platform_value,
+            saved=self.db.yeni_siparis_olustur({'kod':code,'platform':self.platform_value,
                 'ciro':0 if 'telafi' in self.order_type.currentText().casefold()
                 else self.revenue.value(),'siparis_turu':self.order_type.currentText(),'order_note':self.note.toPlainText()},items)
+            if not saved or not saved.get('id'):raise ValueError('Sipariş kaydı doğrulanamadı.')
         except Exception as exc:return error(self,str(exc))
         self.accept()
 
@@ -509,6 +510,12 @@ class KatalogView(QWidget):
     def make_order(self, local=False):
         if not self.cart:return
         if local and self._local_order_sink is None:return
+        if not self.shipping.text().strip():
+            self.shipping.setFocus()
+            return error(self,'Sipariş kodunu veya açık adresi girin. Sepetiniz korundu.')
+        if not self.special_btn.isChecked() and not 0 < self.revenue.value() < 1_000_000_000:
+            self.revenue.edit.setFocus()
+            return error(self,'Geçerli bir ciro girin. Sepetiniz korundu.')
         items=[]
         for code,variants in self.cart.items():
             for kind in ('SB','RNK'):
@@ -523,14 +530,22 @@ class KatalogView(QWidget):
             # Never pass outsourcing orders through the shared order database.
             info['kod']=self.shipping.text().strip()
             info['yarim_baski']=self.local_half.isChecked()
-            try:local_id=self._local_order_sink(info,items)
+            try:
+                local_id=self._local_order_sink(info,items)
+                if not local_id:raise ValueError('Yerel kayıt doğrulanamadı.')
             except Exception as exc:return error(self,str(exc))
         else:
             if info['kod'] and not _ask_before_duplicate_shipping_code(self,self.db,info['kod']):
                 return
-            try:self.db.yeni_siparis_olustur(info,items)
+            try:
+                saved=self.db.yeni_siparis_olustur(info,items)
+                if not saved or not saved.get('id'):raise ValueError('Sipariş kaydı doğrulanamadı.')
             except Exception as exc:return error(self,str(exc))
-        self.cart.clear();self.db.sepeti_yaz(self.cart)
+        self.cart.clear()
+        try:
+            self.db.sepeti_yaz(self.cart)
+        except OSError:
+            error(self,'Sipariş kaydedildi ancak diskteki sepet temizlenemedi. Tekrar göndermeyin.')
         self.shipping.clear();self.revenue.clear();self.normal_btn.setChecked(True)
         self.note.clear();self.note_toggle.setChecked(False)
         if self.local_half is not None:self.local_half.setChecked(False)

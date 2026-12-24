@@ -39,17 +39,51 @@ SB_PAGE_KURUS = 45
 RNK_PAGE_KURUS = 55
 
 
-def spiral_kurus(pages):
+DEFAULT_RATES = (SB_PAGE_KURUS, RNK_PAGE_KURUS, 3000, 3500, 4000, 4500)
+
+
+def vendor_name(value):
+    name = ' '.join(str(value or '').split())
+    if (not name or len(name)>60 or name.endswith('.') or
+            re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or
+            re.fullmatch(r'(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?',name,re.I)
+            or name.casefold() in ('atanmadı','tümü')):
+        raise ValueError('Geçerli, benzersiz bir fasoncu adı girin (en fazla 60 karakter).')
+    return name
+
+
+def export_folder(desktop, order, batch):
+    root = Path(desktop)
+    vendor = order.get('fasoncu')
+    if not vendor and not batch:
+        return root
+    path = root / (vendor_name(vendor) if vendor else 'Atanmadı')
+    path.mkdir(exist_ok=True)
+    if path.is_symlink() or path.resolve().parent != root.resolve():
+        raise ValueError('Fasoncu klasörü güvenli bir yerel dizin değil.')
+    return path
+
+
+def validate_local(info):
+    if not str(info.get('kod') or '').strip():
+        raise ValueError('Sipariş kodunu veya adresi girin.')
+    cents = _amount_cents(info.get('ciro'))
+    if not cents and info.get('siparis_turu') != 'Telafi Sipariş':
+        raise ValueError('Sıfırdan büyük bir ciro girin.')
+    return cents
+
+
+def spiral_kurus(pages, rates=DEFAULT_RATES):
     """One spiral per physical book: <=300, 301–400, 401–499, >=500."""
     if pages <= 0:
         raise ValueError('Spiral fiyatı için kitap sayfa sayısı gerekli.')
     if pages <= 300:
-        return 3000
+        return rates[2]
     if pages <= 400:
-        return 3500
+        return rates[3]
     if pages < 500:
-        return 4000
-    return 4500
+        return rates[4]
+    return rates[5]
 
 
 def billed_pages(pages, half=False):
@@ -69,6 +103,7 @@ def fason_totals(orders):
     result.update(sb_sayfa=0, rnk_sayfa=0, baski_sayfa=0, yarim_siparis=0, eksik_kitap=0,
                   sb_maliyet_kurus=0, rnk_maliyet_kurus=0, spiral_kurus=0)
     for order in orders:
+        rates = order.get('tarife') or DEFAULT_RATES
         half = bool(order.get('yarim_baski', False))
         result['yarim_siparis'] += int(half)
         for item in order['kitaplar']:
@@ -80,10 +115,10 @@ def fason_totals(orders):
             pages = billed_pages(pages, half)
             result['baski_sayfa'] += pages * qty
             key = 'sb' if kind == 'SB' else 'rnk'
-            rate = SB_PAGE_KURUS if kind == 'SB' else RNK_PAGE_KURUS
+            rate = rates[0 if kind == 'SB' else 1]
             result[key + '_sayfa'] += pages * qty
             result[key + '_maliyet_kurus'] += pages * qty * rate
-            result['spiral_kurus'] += spiral_kurus(pages) * qty
+            result['spiral_kurus'] += spiral_kurus(pages, rates) * qty
     if result['eksik_kitap']:
         result.update(maliyet_kurus=None, kar_kurus=None, kar_marji=None)
     else:
@@ -139,6 +174,50 @@ class DerlemeHavuzu:
             if 'deleted_at' not in columns:
                 db.execute('ALTER TABLE orders ADD COLUMN deleted_at TEXT')
 
+            for name, definition in [('fasoncu', 'TEXT'), ('tarife', 'TEXT'), ('telafi','INTEGER NOT NULL DEFAULT 0')]:
+                if name not in columns:
+                    db.execute(f'ALTER TABLE orders ADD COLUMN {name} {definition}')
+            db.execute('CREATE TABLE IF NOT EXISTS vendors (name TEXT PRIMARY KEY, rates TEXT NOT NULL)')
+
+    def vendors(self):
+        with self._connection() as db:
+            return {row['name']:json.loads(row['rates']) for row in db.execute('SELECT * FROM vendors ORDER BY name')}
+
+    def save_vendor(self, name, rates, *, editing=False):
+        name = vendor_name(name)
+        if len(rates)!=6 or any(type(v) is not int or not 0<=v<=99999999 for v in rates):
+            raise ValueError('Tarife tutarlarını kontrol edin.')
+        raw = json.dumps(list(rates))
+        with self._connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            names = [r[0] for r in db.execute('SELECT name FROM vendors')]
+            if editing:
+                if name not in names:
+                    raise ValueError('Fasoncu bulunamadı.')
+                db.execute('UPDATE vendors SET rates=? WHERE name=?',(raw,name))
+                db.execute('UPDATE orders SET tarife=? WHERE fasoncu=? AND completed_at IS NULL AND deleted_at IS NULL',(raw,name))
+            else:
+                if any(x.casefold()==name.casefold() for x in names):
+                    raise ValueError('Bu fasoncu zaten kayıtlı.')
+                db.execute('INSERT INTO vendors VALUES (?,?)',(name,raw))
+        return name
+
+    def assign(self, ids, name):
+        with self._connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            rates = None
+            if name:
+                vendor = db.execute('SELECT rates FROM vendors WHERE name=?',(name,)).fetchone()
+                if not vendor:
+                    raise ValueError('Fasoncu bulunamadı.')
+                rates = vendor[0]
+            for sid in set(ids):
+                row = db.execute('SELECT fasoncu FROM orders WHERE id=? AND completed_at IS NULL AND deleted_at IS NULL',(sid,)).fetchone()
+                if not row:
+                    raise ValueError('Aktif sipariş bulunamadı. Listeyi yenileyin.')
+                if row[0] != name:
+                    db.execute('UPDATE orders SET fasoncu=?, tarife=?, last_zip_at=NULL, last_zip_path=NULL WHERE id=?',(name,rates,sid))
+
     @contextmanager
     def _connection(self):
         with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
@@ -184,14 +263,14 @@ class DerlemeHavuzu:
         return self._insert(info, books)
 
     def _insert(self, info, books):
-        cents = _amount_cents(info.get('ciro', 0))
+        cents = validate_local(info)
         with self._connection() as db:
             cursor = db.execute("""INSERT INTO orders
-                (kod, ciro_kurus, order_note, kitaplar, created_at, yarim_baski)
-                VALUES (?, ?, ?, ?, ?, ?)""",
+                (kod, ciro_kurus, order_note, kitaplar, created_at, yarim_baski, telafi)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (str(info.get('kod') or '').strip()[:500], cents,
                  str(info.get('order_note') or '').strip()[:2000],
-                 json.dumps(books, ensure_ascii=False), _now(), int(bool(info.get('yarim_baski', False)))))
+                 json.dumps(books, ensure_ascii=False), _now(), int(bool(info.get('yarim_baski', False))), int(info.get('siparis_turu')=='Telafi Sipariş')))
             return cursor.lastrowid
 
     def add_external(self, info, files, *, page_counter=pdf_page_count, cancel=None, progress=None):
@@ -202,7 +281,7 @@ class DerlemeHavuzu:
         """
         if not str(info.get('kod') or '').strip():
             raise ValueError('Sipariş kodu gerekli.')
-        _amount_cents(info.get('ciro', 0))
+        validate_local(info)
         files = list(files)
         if not files:
             raise ValueError('En az bir PDF seçin.')
@@ -253,6 +332,7 @@ class DerlemeHavuzu:
     @staticmethod
     def _decode(row):
         order = dict(row)
+        order["tarife"] = json.loads(order["tarife"]) if order["tarife"] else None
         order['kitaplar'] = json.loads(order['kitaplar'])
         return order
 
@@ -283,6 +363,8 @@ class DerlemeHavuzu:
                     + ('IS NULL' if completed else 'IS NOT NULL'), (stamp, sid))
                 if cursor.rowcount != 1:
                     raise ValueError('Sipariş bulunamadı veya durumu zaten değişti.')
+                if not completed:
+                    db.execute('UPDATE orders SET tarife=(SELECT rates FROM vendors WHERE name=orders.fasoncu) WHERE id=?',(sid,))
 
     def update(self, sid, info, items, catalog, *, expected=None):
         cents = _amount_cents(info.get('ciro', 0))
@@ -296,6 +378,7 @@ class DerlemeHavuzu:
             order = self._decode(row)
             if expected is not None and order != expected:
                 raise ValueError('Sipariş değişmiş. Yenileyip tekrar düzenleyin.')
+            validate_local({**info,'siparis_turu':'Telafi Sipariş' if order['telafi'] else ''})
             books = self._snapshot(items, catalog, order['kitaplar'])
             half = int(bool(info.get('yarim_baski', order['yarim_baski'])))
             changed = (code != order['kod'] or note != order['order_note'] or books != order['kitaplar'] or half != order['yarim_baski'])
@@ -319,7 +402,7 @@ class DerlemeHavuzu:
             db.execute('BEGIN IMMEDIATE')
             if expected is not None:
                 row = db.execute('SELECT * FROM orders WHERE id=? AND deleted_at IS NULL', (sid,)).fetchone()
-                if row is None or any(self._decode(row)[key] != expected[key] for key in ('kod', 'order_note', 'kitaplar', 'yarim_baski')):
+                if row is None or any(self._decode(row)[key] != expected[key] for key in ('kod', 'order_note', 'kitaplar', 'yarim_baski', 'fasoncu')):
                     raise ValueError('Sipariş derleme sırasında değişti; yeni ZIP gerekiyor.')
             cursor = db.execute(
                 'UPDATE orders SET last_zip_at=?, last_zip_path=? WHERE id=? AND deleted_at IS NULL',

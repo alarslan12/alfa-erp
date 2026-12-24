@@ -2,7 +2,15 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.8 (18.12.2026; GitHub latest). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.5.9 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+
+## 24.12.2026 · Yerel derleme havuzu ve sipariş kaydı
+
+- Üretim tabanı `196521bd` · `integration/erp-fason-20261224`. Kapsam ERP ve yerel SQLite. `database.py` kapsam denetiminde entegrasyon dosyasıdır.
+- Kod/adres ve pozitif ciro kontrolü, açık Telafi istisnası, kayıt hatasında sepet koruması, eşitleme bekleme bildirimi.
+- Kapaklı özetler, fasoncu sekmeleri, ayrı SB/RNK ve dört spiral ücreti. Aktif işler güncel tarifeyi, bitenler kayıtlı tarifeyi kullanır. Eski kayıtlar Atanmadı grubunda kalır.
+- Masaüstünde fasoncu başına klasör ve sipariş başına ZIP. Atanmamış toplu işler Atanmadı klasörüne gider.
+- Yerel regresyon ve Qt kontrolleri. Canlı RTDB, Hosting, Suite sürümü ve kurulum paketi değişmedi.
 
 **Kod sahipliği:** `main.py`, `ekran_katalog.py`, `ekran_siparis.py`, `ekran_analitik.py`, `ekran_verimlilik.py`, `flexflow*.py`, ERP/Firebase istemcisi, analitik/muhasebe ve ilgili testler.
 

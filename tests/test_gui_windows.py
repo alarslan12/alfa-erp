@@ -307,7 +307,29 @@ class WindowsGuiTests(unittest.TestCase):
                     self.assertIsNone(win._derleme_store)
                     code=next(iter(win.db.katalog))
                     win.catalog.cart={code:{'SB':2,'RNK':0}}
+                    with patch('ekran_katalog.error') as alert:
+                        for local in (True, False):
+                            win.catalog.shipping.clear()
+                            win.catalog.make_order(local=local)
+                            win.catalog.shipping.setText('REF')
+                            win.catalog.make_order(local=local)
+                            self.assertEqual(win.catalog.cart[code]['SB'],2)
+                        self.assertEqual(alert.call_count,4)
+                    self.assertIsNone(win._derleme_store)
+                    with patch('ekran_katalog.confirm', return_value=True), \
+                         patch.object(win.catalog, 'update_cart', wraps=win.catalog.update_cart) as rendered:
+                        win.catalog.clear_cart()
+                        rendered.assert_called_once()
+                        self.assertFalse(win.catalog.cart)
+                    win.catalog.cart={code:{'SB':2,'RNK':0}}
                     win.catalog.revenue.setValue(35.50)
+                    with patch('ekran_katalog.error') as alert, \
+                         patch.object(win.catalog, '_local_order_sink', return_value=None), \
+                         patch.object(win.db, 'yeni_siparis_olustur', return_value=None):
+                        win.catalog.make_order(local=True)
+                        win.catalog.make_order()
+                        self.assertEqual(alert.call_count,2)
+                        self.assertEqual(win.catalog.cart[code]['SB'],2)
                     before=len(win.db.siparisler)
                     with patch.object(win.db,'yeni_siparis_olustur',side_effect=AssertionError('Cloud route used')) as cloud:
                         win.catalog.make_order(local=True)
@@ -323,11 +345,22 @@ class WindowsGuiTests(unittest.TestCase):
                     from ekran_derleme_havuzu import _money, _margin, _number
                     from siparis_derleme_havuzu import fason_totals
                     totals=fason_totals(win._derleme_store.list())
-                    self.assertEqual(view.table.columnCount(),12)
-                    self.assertEqual(view.table.item(0,4).text(),_number(totals['sb_sayfa']))
-                    self.assertEqual(view.table.item(0,5).text(),'0')
-                    self.assertEqual(view.table.item(0,8).text(),_money(totals['maliyet_kurus']))
+                    self.assertIn('SB '+str(totals['sb_sayfa'])+' / RNK 0',view.table.item(0,1).toolTip())
+                    self.assertIn(_money(totals['maliyet_kurus']),view.table.item(0,2).text())
+                    from ekran_derleme_havuzu import VendorChoice
+                    self.assertEqual(view.table.cellWidget(0,3).findChild(VendorChoice).currentText(),'Atanmadı')
                     self.assertEqual(view.metrics['kar_marji'].text(),_margin(totals['kar_marji']))
+                    win._derleme_store.save_vendor('Test', [10,20,100,200,300,400])
+                    view.refresh()
+                    choice=view.table.cellWidget(0,3).findChild(VendorChoice)
+                    choice.activated.emit(1)
+                    self.assertEqual(win._derleme_store.get(1)['fasoncu'],'Test')
+                    view.vendor_tabs.setCurrentIndex(1)
+                    self.assertEqual(view.table.rowCount(),0)
+                    view.vendor_tabs.setCurrentIndex(2)
+                    self.assertEqual(view.table.rowCount(),1)
+                    view.table.cellWidget(0,3).findChild(VendorChoice).activated.emit(0)
+                    view.show_new_orders()
                     from ekran_derleme_havuzu import LocalDerlemeDialog
                     from widgets import ThemedCoverLabel
                     order=win._derleme_store.get(1)

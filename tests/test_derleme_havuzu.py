@@ -24,7 +24,7 @@ class DerlemeHavuzuTests(unittest.TestCase):
                       {'kod': '11', 'tur': 'RNK', 'adet': 1}]
 
     def add(self, price=100):
-        return self.store.add({'kod': '', 'ciro': price, 'order_note': 'Fason notu'},
+        return self.store.add({'kod': 'REF', 'siparis_turu':'Telafi Sipariş' if price==0 else 'Normal Sipariş', 'ciro': price, 'order_note': 'Fason notu'},
                               self.items, self.catalog)
 
     def test_separate_persistent_groups_and_snapshot_totals(self):
@@ -79,10 +79,10 @@ class DerlemeHavuzuTests(unittest.TestCase):
 
     def test_invalid_orders_leave_no_rows(self):
         for info, items in [
-            ({'ciro': 'NaN'}, self.items),
-            ({'ciro': -1}, self.items),
-            ({'ciro': 10}, []),
-            ({'ciro': 10}, [{'kod': '12', 'tur': 'RNK', 'adet': 1}]),
+            ({'kod':'REF','ciro': 'NaN'}, self.items),
+            ({'kod':'REF','ciro': -1}, self.items),
+            ({'kod':'REF','ciro': 10}, []),
+            ({'kod':'REF','ciro': 10}, [{'kod': '12', 'tur': 'RNK', 'adet': 1}]),
         ]:
             with self.assertRaises(ValueError):
                 self.store.add(info, items, self.catalog)
@@ -107,7 +107,7 @@ class DerlemeHavuzuTests(unittest.TestCase):
             self.store.record_zip(sid, 'stale.zip', expected=old)
         self.store.record_zip(sid, 'current.zip', expected=edited)
         with self.assertRaises(ValueError):
-            self.store.update(sid, {'ciro': 1}, self.items, self.catalog, expected=old)
+            self.store.update(sid, {'kod':'REF','ciro': 1}, self.items, self.catalog, expected=old)
         self.assertEqual(self.store.get(sid)['last_zip_path'], 'current.zip')
 
     def test_soft_delete_atomic_and_does_not_reuse_number(self):
@@ -129,7 +129,8 @@ class DerlemeHavuzuTests(unittest.TestCase):
 
     def test_existing_v220_database_migrates_without_changing_rows(self):
         with closing(sqlite3.connect(self.store.path)) as db, db:
-            db.execute('ALTER TABLE orders DROP COLUMN deleted_at')
+            for col in ('deleted_at', 'tarife', 'fasoncu', 'telafi'):
+                db.execute(f'ALTER TABLE orders DROP COLUMN {col}')
             db.execute("""INSERT INTO orders (id, kod, ciro_kurus, order_note, kitaplar, created_at)
                         VALUES (?, ?, ?, ?, ?, ?)""",
                        (7, 'OLD', 500, 'Not', json.dumps([dict(kod='11', tur='SB', adet=1,
@@ -137,7 +138,83 @@ class DerlemeHavuzuTests(unittest.TestCase):
         reopened = DerlemeHavuzu(self.root)
         self.assertEqual(local_label(reopened.get(7)['id']), 'D007')
         self.assertEqual(reopened.get(7)['kod'], 'OLD')
-        self.assertEqual(reopened.add({'ciro': 1}, self.items, self.catalog), 8)
+        self.assertIsNone(reopened.get(7)['fasoncu'])
+        self.assertIsNone(reopened.get(7)['tarife'])
+        self.assertEqual(reopened.add({'kod':'REF','ciro': 1}, self.items, self.catalog), 8)
+
+    def test_order_save_failure_does_not_queue_a_missing_order(self):
+        from database import ERPDatabase
+        from unittest.mock import patch
+        db = ERPDatabase(data_dir=self.root)
+        db.katalog = self.catalog
+        db.cloud_api = object()
+        write = db._atomik_json_yaz
+
+        def fail_orders(path, data):
+            if path == db.siparis_dosyasi:
+                raise OSError('disk full')
+            write(path, data)
+
+        with patch.object(db, '_atomik_json_yaz', side_effect=fail_orders):
+            with self.assertRaises(OSError):
+                db.yeni_siparis_olustur(dict(kod='A', ciro=5), self.items)
+        self.assertFalse(db.siparisler)
+        self.assertEqual(db.pending_count, 0)
+        self.assertFalse(json.loads(db._pending_file.read_text('utf-8'))['edits'])
+        created = db.yeni_siparis_olustur(dict(kod='A', ciro=5), self.items)
+        reopened = ERPDatabase(data_dir=self.root)
+        self.assertEqual(reopened.siparisler[0]['id'], created['id'])
+        self.assertEqual(reopened.pending_count, 1)
+
+    def test_required_fields_for_both_destinations(self):
+        from database import ERPDatabase
+        for code, value in [(' ', 1), (None, 1), ('OK', None), ('OK', 0), ('OK', 'bad')]:
+            data = dict(kod=code, ciro=value)
+            with self.assertRaises(ValueError):
+                self.store.add(data, self.items, self.catalog)
+            with self.assertRaises(ValueError):
+                ERPDatabase.yeni_siparis_olustur(None, data, self.items)
+        self.assertEqual(self.store.list(), [])
+
+    def test_vendor_prices_and_completion(self):
+        a, b = self.add(), self.add()
+        self.store.save_vendor('A', [10,20,100,200,300,400])
+        self.store.save_vendor('B', [30,40,400,500,600,700])
+        self.store.assign([a], 'A')
+        self.store.assign([b], 'B')
+        total = fason_totals(self.store.list())
+        self.assertEqual(total['maliyet_kurus'], 120*(10*2+20+30*2+40)+1500)
+        self.store.set_completed(a, True)
+        self.store.save_vendor('A', [50]*6, editing=True)
+        self.assertEqual(DerlemeHavuzu(self.root).get(a)['tarife'][0], 10)
+        with self.assertRaises(ValueError):
+            self.store.assign([b,a], 'A')
+        self.assertEqual(self.store.get(b)['fasoncu'], 'B')
+        self.store.set_completed(a, False)
+        self.assertEqual(self.store.get(a)['tarife'][0], 50)
+        self.store.save_vendor('A', [60]*6, editing=True)
+        self.assertEqual(self.store.get(a)['tarife'][0], 60)
+        self.store.assign([a], None)
+        self.assertIsNone(self.store.get(a)['tarife'])
+
+    def test_batch_vendor_directories(self):
+        from siparis_derleme_havuzu import export_folder, DEFAULT_RATES
+        for bad in ('../X', 'CON', 'X:', 'Atanmadı', 'A/B', 'NUL.txt'):
+            with self.assertRaises(ValueError):
+                self.store.save_vendor(bad, DEFAULT_RATES)
+        a,b,c,d = [self.add() for _ in range(4)]
+        for name, ids in [('A',[a,b]), ('B',[c])]:
+            self.store.save_vendor(name, DEFAULT_RATES)
+            self.store.assign(ids, name)
+        (self.root/'11.pdf').write_bytes(b'%PDF-1.4\nexample')
+        for order in self.store.list():
+            out = export_folder(self.root, order, True)
+            path = derle_siparis(*compile_snapshot(order), self.root, out)
+            self.store.record_zip(order['id'], path, expected=order)
+        for name, count in [('A',2), ('B',1), ('Atanmadı',1)]:
+            self.assertEqual(len(list((self.root/name).glob('*.zip'))), count)
+        self.store.assign([a], 'B')
+        self.assertIsNone(self.store.get(a)['last_zip_path'])
 
     def test_spiral_tariff_boundaries(self):
         for pages, expected in [(1, 3000), (299, 3000), (300, 3000),
@@ -182,7 +259,7 @@ class DerlemeHavuzuTests(unittest.TestCase):
         self.assertEqual(zero['kar_kurus'], -26400)
         self.assertIsNone(zero['kar_marji'])
         self.catalog['12']['sayfa'] = 0
-        self.store.add({'ciro': 100}, [{'kod': '12', 'tur': 'SB', 'adet': 2}], self.catalog)
+        self.store.add({'kod':'REF','ciro': 100}, [{'kod': '12', 'tur': 'SB', 'adet': 2}], self.catalog)
         totals = fason_totals(self.store.list())
         self.assertEqual(totals['eksik_kitap'], 2)
         self.assertIsNone(totals['maliyet_kurus'])
