@@ -1574,6 +1574,11 @@ class SiparisTakipSekmeleri(QDialog):
         self.tabs.tabBar().setObjectName('OrderTrackTabBar')
         self.tabs.setDocumentMode(True)
         self.tabs.setStyleSheet("""
+            QTabBar#OrderTrackTabBar QToolButton {
+                background:#233b54; color:#ecf6ff; border:1px solid #7798bb;
+                border-radius:5px; margin:3px 0;
+            }
+            QTabBar#OrderTrackTabBar QToolButton:disabled {color:#8293a5; border-color:#445970;}
             QTabWidget#OrderTrackTabs::pane {border:0; padding:0; margin:0;}
             QTabBar#OrderTrackTabBar::tab {padding:6px 14px 6px 10px; margin:3px 4px 3px 0; border-width:1px;}
         """)
