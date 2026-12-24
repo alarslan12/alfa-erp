@@ -8,6 +8,8 @@ import sqlite3
 import uuid
 import re
 
+from siparis_baski_filtresi import billed_pages
+
 
 def _now():
     return datetime.now().astimezone().isoformat(timespec='seconds')
@@ -118,11 +120,6 @@ def spiral_kurus(pages, rates=DEFAULT_RATES):
     return None
 
 
-def billed_pages(pages, half=False):
-    """Round per physical book, not after summing copies."""
-    return (pages + 1) // 2 if half else pages
-
-
 def fason_totals(orders):
     """Current tariff estimate from the preserved local per-book snapshots.
 
@@ -219,7 +216,7 @@ class DerlemeHavuzu:
         with self._connection() as db:
             return {row['name']:json.loads(row['rates']) for row in db.execute('SELECT * FROM vendors ORDER BY name')}
 
-    def save_vendor(self, name, rates, *, editing=False):
+    def save_vendor(self, name, rates, *, editing=False, original_name=None):
         name = vendor_name(name)
         spiral_bands(rates)
         if any(type(v) is not int or not 0 <= v <= 99999999 for v in rates[:2]):
@@ -228,16 +225,28 @@ class DerlemeHavuzu:
         with self._connection() as db:
             db.execute('BEGIN IMMEDIATE')
             names = [r[0] for r in db.execute('SELECT name FROM vendors')]
+            old = (original_name or name) if editing else None
+            if editing and old not in names:
+                raise ValueError('Fasoncu bulunamadı.')
+            if any(x != old and x.casefold() == name.casefold() for x in names):
+                raise ValueError('Bu fasoncu zaten kayıtlı.')
             if editing:
-                if name not in names:
-                    raise ValueError('Fasoncu bulunamadı.')
-                db.execute('UPDATE vendors SET rates=? WHERE name=?',(raw,name))
+                db.execute('UPDATE vendors SET name=?, rates=? WHERE name=?',(name,raw,old))
+                if old != name:
+                    db.execute("""UPDATE orders SET fasoncu=?, last_zip_at=NULL, last_zip_path=NULL
+                                  WHERE fasoncu=? AND completed_at IS NULL AND deleted_at IS NULL""",(name,old))
                 db.execute('UPDATE orders SET tarife=? WHERE fasoncu=? AND completed_at IS NULL AND deleted_at IS NULL',(raw,name))
             else:
-                if any(x.casefold()==name.casefold() for x in names):
-                    raise ValueError('Bu fasoncu zaten kayıtlı.')
                 db.execute('INSERT INTO vendors VALUES (?,?)',(name,raw))
         return name
+
+    def delete_vendor(self, name):
+        with self._connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('DELETE FROM vendors WHERE name=?',(name,)).rowcount != 1:
+                raise ValueError('Fasoncu bulunamadı.')
+            db.execute("""UPDATE orders SET fasoncu=NULL, tarife=NULL, last_zip_at=NULL, last_zip_path=NULL
+                          WHERE fasoncu=? AND completed_at IS NULL AND deleted_at IS NULL""",(name,))
 
     def assign(self, ids, name):
         with self._connection() as db:
@@ -401,6 +410,8 @@ class DerlemeHavuzu:
                 if cursor.rowcount != 1:
                     raise ValueError('Sipariş bulunamadı veya durumu zaten değişti.')
                 if not completed:
+                    db.execute("""UPDATE orders SET fasoncu=NULL, last_zip_at=NULL, last_zip_path=NULL
+                                  WHERE id=? AND fasoncu NOT IN (SELECT name FROM vendors)""",(sid,))
                     db.execute('UPDATE orders SET tarife=(SELECT rates FROM vendors WHERE name=orders.fasoncu) WHERE id=?',(sid,))
 
     def update(self, sid, info, items, catalog, *, expected=None):

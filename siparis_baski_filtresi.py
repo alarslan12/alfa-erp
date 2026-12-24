@@ -1,4 +1,10 @@
 """ERP-only print-variant filtering. Never mutate order rows."""
+
+def billed_pages(pages, half=False):
+    """Round per physical book, not after summing copies."""
+    return (pages + 1) // 2 if half else pages
+
+
 def print_matches(item, kind='all', pending=None):
     if kind != 'all' and str(item.get('tur','SB')).upper() != kind:
         return False

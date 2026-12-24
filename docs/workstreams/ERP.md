@@ -4,6 +4,14 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
+## 24.12.2026 · Sipariş penceresi ve fasoncu yönetimi
+
+- `058664f5` tabanlı `feature/erp-track-tabs-vendors`. ERP Personel ve Yönetici. Önceki PR #87. Diğer uygulamalara ve Suite sürümüne bağımlılık yok.
+- Takip penceresinin başlık satırında kapatılabilir sekmeler yer alır. Ana kapatma ayrılmış pencereleri de kapatır. İki Tümü kutusu aynı filtrelenmiş seçimi yönetir. PDF açma ve yerel ZIP akışı korunur.
+- Aktif siparişin yarım baskı görünümü cihazdaki `erp_view_preferences.ini` içinde sipariş kimliği ve tarihiyle saklanır. Hesap her kopya için ayrı yuvarlanır. Yerel derlemede kayıtlı yarım baskı tercihi kullanılır.
+- Fasoncu sekmesinde sağ tıkla ad ve tarife düzenlenir veya silme onaylanır. Ad ve tarife değişikliği aktif işleri günceller. Silme aktif işleri varsayılan tarifeyle Atanmadı grubuna alır. Eski ZIP dosyaları ve tamamlanmış kayıtlar korunur. Artık bulunmayan bir fasoncuya bağlı iş tekrar açılırsa ataması kaldırılır.
+- Qt ekran testleri çevrimdışı örnek verilerle çalıştırıldı. Firebase, Hosting ve diğer uygulamalar değişmedi. Setup ortak yayın sürecinde hazırlanır.
+
 ## 24.12.2026 · Ortak sipariş numarası, renk körlüğü ve fason tarifeleri
 
 - `fae08446` tabanlı `integration/erp-order-number-vendor`. Kapsam ERP Personel ve Yönetici. Sürüm, Hosting ve Rules değişmez.

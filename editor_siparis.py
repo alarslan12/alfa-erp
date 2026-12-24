@@ -2,12 +2,12 @@
 from utils import siparis_numarasi
 from pathlib import Path
 from utils import otomatik_platform_bul, format_kargo_kodu, metin_eslesiyor_mu, tr_kucult
-from PySide6.QtCore import Qt, QUrl, QTimer, QMimeData, Signal, QThread, QStandardPaths, QStringListModel, QEvent
-from PySide6.QtGui import QDesktopServices, QColor, QDrag
+from PySide6.QtCore import Qt, QUrl, QTimer, QMimeData, Signal, QSettings, QStringListModel, QEvent
+from PySide6.QtGui import QDesktopServices, QColor, QDrag, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget, QFrame, QLabel, QScrollArea,
     QCheckBox, QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox, QFormLayout, QGridLayout, QAbstractSpinBox, QCompleter,
-    QMessageBox, QFileDialog, QTabWidget, QTabBar, QPushButton, QSizePolicy, QApplication, QPlainTextEdit, QProgressDialog
+    QMessageBox, QFileDialog, QTabWidget, QTabBar, QPushButton, QSizePolicy, QApplication, QPlainTextEdit
 )
 from widgets import (text, button, cover_label, scrollable, clear_layout, error, confirm,
                      order_edit_card, OrderCardGrid, configure_popup_window, show_popup)
@@ -17,7 +17,7 @@ from pdf_kitap import PdfKutuphane
 from ilerleme_kontrol import sonraki_ilerleme, buton_durumlari
 from siparis_uyari import pending_notice, revision, initial_note_notice
 from siparis_uyari_ui import plain
-from siparis_baski_filtresi import print_matches, filtered_group, print_filter_combo, print_filter_buttons
+from siparis_baski_filtresi import billed_pages, print_matches, filtered_group, print_filter_combo, print_filter_buttons
 from siparis_ilerleme_gostergesi import TrackProgressPills
 
 
@@ -50,35 +50,6 @@ def ciro_metinini_sayiya_cevir(raw):
     if not 0 <= amount < 1_000_000_000:
         raise ValueError('Ciro tutarı 0 ile 1 milyar TL arasında olmalıdır.')
     return round(amount, 2)
-
-
-class _DerlemeIsParcacigi(QThread):
-    """Copies PDF bytes to ZIP without blocking the GUI thread."""
-    completed = Signal(str)
-    failed = Signal(str)
-    progress = Signal(int, int, int, int)
-
-    def __init__(self, snapshot, catalog, folder, desktop, codes, parent=None):
-        super().__init__(parent)
-        self.snapshot = snapshot
-        self.catalog = catalog
-        self.folder = folder
-        self.desktop = desktop
-        self.codes = codes
-
-    def run(self):
-        try:
-            # The Personel build deliberately excludes this owner-only module.
-            from siparis_derle import derle_siparis
-            path = derle_siparis(
-                self.snapshot, self.catalog, self.folder, self.desktop,
-                codes=self.codes, progress=lambda a, b, c, d: self.progress.emit(a, b, c, d),
-                cancel=self.isInterruptionRequested,
-            )
-        except Exception as exc:
-            self.failed.emit(str(exc))
-        else:
-            self.completed.emit(str(path))
 
 
 class SiparisEditor(QDialog):
@@ -167,7 +138,7 @@ class SiparisEditor(QDialog):
         self.setWindowTitle(f'ALFA ERP · Sipariş #{number} · {title}')
         if self.header_lay.count():
             heading = self.header_lay.itemAt(0).widget()
-            if isinstance(heading, QLabel) and ' · ' in heading.text():
+            if heading is not self.header_summary and isinstance(heading, QLabel) and ' · ' in heading.text():
                 heading.setText(f"Sipariş #{number} · " + heading.text().split(' · ', 1)[1])
         if self.window().objectName() == 'DetachedOrderWindow':
             self.window().setWindowTitle(f'ALFA ERP · Sipariş #{number}')
@@ -209,28 +180,16 @@ class SiparisEditor(QDialog):
             self.header_lay.addWidget(text('Kargo, platform, ciro ve kitap adetlerini güncelle.', 'Muted'))
         else:
             summary = self.db.siparis_ozeti(order)
-            self.header_lay.addWidget(text(f'Sipariş #{siparis_numarasi(order)} · ' + ('Kitap Listesi' if self._rendered_status=='havuz' else 'Kitap Takibi'), 'PageTitle'))
-            badge_role = {'aktif':'OrderStatusBadgeActive', 'tamamlandi':'OrderStatusBadgeDone', 'havuz':'OrderStatusBadgePool'}.get(self._rendered_status, 'OrderStatusBadgePool')
-            stage_name = {'aktif':'● AKTİF', 'tamamlandi':'✓ TAMAMLANDI', 'havuz':'○ HAVUZ'}.get(self._rendered_status, '')
-            self.header_lay.addWidget(text(stage_name, badge_role))
             self.header_summary = text(f"SB {summary['sb']} · RNK {summary['rnk']} · Hazır {summary['hazir']}/{summary['adet']} · Koli {summary['koli']}/{summary['adet']}", 'Muted')
             self.header_summary.setWordWrap(True)
             self.header_summary.setMinimumWidth(0)
             self.header_summary.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
             self.header_lay.addWidget(self.header_summary,1)
-        if self.mode=='edit':self.header_lay.addStretch()
-        if self.mode != 'edit' and self._can_compile():
-            compile_button = button('▣  Siparişi Derle', 'PdfAction')
-            compile_button.setToolTip('Tüm kitapların orijinal PDF dosyalarını değiştirmeden ZIP olarak Masaüstüne kaydet')
-            compile_button.clicked.connect(lambda checked=False: self.compile_order())
-            self.header_lay.addWidget(compile_button)
-        if self.mode!='edit' and self.on_edit and self._rendered_status in ('havuz','aktif'):
-            edit=button('Düzenle','TrackHeaderAction')
-            edit.clicked.connect(lambda checked=False:self.on_edit(self.sid))
-            self.header_lay.addWidget(edit)
-        close = button('Kapat', 'TrackHeaderAction' if self.mode!='edit' else 'Secondary')
-        close.clicked.connect(lambda: self.track_host.close_order_tab(self.sid) if self.embedded and hasattr(self, 'track_host') else self.close())
-        self.header_lay.addWidget(close)
+        if self.mode == 'edit':
+            self.header_lay.addStretch()
+            close = button('Kapat', 'Secondary')
+            close.clicked.connect(self.close)
+            self.header_lay.addWidget(close)
 
         if self.mode != 'edit' and self._rendered_status=='aktif' and self.db.kargo_kategorisi(order)=='acik_adres':
             fee=order.get('kargo_ucreti')
@@ -397,11 +356,6 @@ class SiparisEditor(QDialog):
                     if entry.get(kind):info.addWidget(text(f'{label} · {entry[kind]} adet','TrackVariantTitleSB' if kind=='sb' else 'TrackVariantTitleRNK'))
                 info.addStretch()
                 lay.addLayout(info,1)
-                if self._can_compile():
-                    compile_book = button('▣ Derle', 'PdfAction')
-                    compile_book.setToolTip('Yalnız bu kitabı ZIP olarak hazırla')
-                    compile_book.clicked.connect(lambda checked=False,c=code:self.compile_order([c]))
-                    lay.addWidget(compile_book)
                 grid.addWidget(card,idx//3,idx%3)
             group_lay.addLayout(grid)
             outer.addWidget(group_frame)
@@ -451,11 +405,6 @@ class SiparisEditor(QDialog):
             info.addWidget(text(f"{group.get('adet',0)} kitap · {group.get('sayfa',group.get('adet',0)*group.get('sayfa_birim',0))} sayfa",'Muted'))
             info.addStretch()
             row.addLayout(info,1)
-            if self._can_compile():
-                compile_book = button('▣ Derle', 'PdfAction')
-                compile_book.setToolTip('Yalnız bu kitabı ZIP olarak hazırla')
-                compile_book.clicked.connect(lambda checked=False,c=code:self.compile_order([c]))
-                row.addWidget(compile_book)
             grid.addWidget(card,i//3,i%3)
         grid.setColumnStretch(0,1);grid.setColumnStretch(1,1);grid.setColumnStretch(2,1)
         self.body_lay.addWidget(scrollable(content),1)
@@ -528,10 +477,36 @@ class SiparisEditor(QDialog):
         if getattr(self,'track_scroll',None) is not None:
             self.reflow_track()
 
+    def show_print_pages(self, checked=None):
+        half = self.half_print.isChecked()
+        if checked is not None:
+            if half:
+                self.print_settings.setValue(self.print_key, True)
+            else:
+                self.print_settings.remove(self.print_key)
+            self.print_settings.sync()
+        total = 0
+        for label, group in self.page_labels:
+            pages = group['sayfa_birim']
+            faces = billed_pages(pages, half)
+            total += faces * group['adet']
+            detail = f'{pages} → {faces} yüz' if half else f'{pages} sayfa'
+            label.setText(f"{group['kod_etiketi']} · {detail}")
+            label.setToolTip(f"{group['adet']} adet × {faces} baskı yüzü")
+        self.half_print.setText(('✓ ½ Yarım baskı' if half else '½ Yarım baskı') + f'  ·  {total} yüz')
+
     def build_track(self):
         order = self.current()
+        self.page_labels = []
+        self.print_settings = QSettings(str(Path(self.db.sepet_dosyasi).parent/'erp_view_preferences.ini'),
+                                        QSettings.Format.IniFormat)
+        self.print_key = f"half_print/{self.sid}_{order.get('tarih', '')}"
+        self.half_print = QCheckBox()
+        self.half_print.setChecked(self.print_settings.value(self.print_key,False,type=bool))
+        self.half_print.setToolTip('Bu bilgisayarda her kitabın sayfasını ikiye bölüp yukarı yuvarlar. Toplam tüm siparişi kapsar.')
+        self.half_print.toggled.connect(self.show_print_pages)
+        self.header_lay.addWidget(self.half_print)
         status = self.db.siparis_durumu(order)
-        summary = self.db.siparis_ozeti(order)
 
         toolbar = QFrame()
         toolbar.setObjectName('TrackActionToolbar')
@@ -548,7 +523,7 @@ class SiparisEditor(QDialog):
             row_box=QWidget()
             row_box.setObjectName('TrackActionsRow')
             row_box.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
-            row_box.setFixedHeight(40)
+            row_box.setFixedHeight(44)
             row_layout=QHBoxLayout(row_box)
             row_layout.setContentsMargins(0,0,0,0)
             row_layout.setSpacing(7)
@@ -557,13 +532,7 @@ class SiparisEditor(QDialog):
             toolbar_lay.addWidget(row_box)
             row_box.setVisible(index==0)
 
-        self.select_all = button('☐  Hepsini seç', 'TrackSelectAllToggle')
-        self.select_all.setCheckable(True)
-        self.select_all.setFixedHeight(28)
-        self.select_all.setSizePolicy(QSizePolicy.Policy.Fixed,QSizePolicy.Policy.Fixed)
-        self.select_all.setAccessibleName('Hepsini seç')
-        self.select_all.setToolTip('Görünen kitapları toplu işlem için seç veya seçimi kaldır')
-        self.select_all.toggled.connect(self.select_everything)
+        self.stage_checks = {}
         # One pillbox split into two independent-looking, mutually exclusive
         # filters; no additional top-level toolbar item or width inflation.
         self.pending_filters = QFrame()
@@ -607,6 +576,15 @@ class SiparisEditor(QDialog):
             segment_row = QHBoxLayout(segment)
             segment_row.setContentsMargins(5, 2, 5, 2)
             segment_row.setSpacing(5)
+            check = QCheckBox('Tümü')
+            check.setFixedHeight(30)
+            check.setAccessibleName(f'{title} · Görünen kitapların tümünü seç')
+            check.setStyleSheet('QCheckBox {padding:0 3px; margin:0; spacing:5px; font-size:13px;}')
+            check.ensurePolished()
+            check.setMinimumWidth(check.sizeHint().width() + check.fontMetrics().horizontalAdvance('✓ ') + 4)
+            check.toggled.connect(self.select_everything)
+            self.stage_checks[operation] = check
+            segment_row.addWidget(check)
             plus = button(('①  ' if operation == 'hazir' else '②  ') + positive, 'TrackBulkPositive')
             plus.setAccessibleName(f'Seçilen kitapları {positive.lower()}')
             plus.clicked.connect(lambda checked=False,target=operation:self.bulk(target))
@@ -618,6 +596,7 @@ class SiparisEditor(QDialog):
             segment_row.addWidget(plus, 3)
             segment_row.addWidget(minus, 2)
             segments.append(segment)
+        self.select_all = self.stage_checks['hazir']
         pdf_actions = QWidget()
         pdf_actions_row = QHBoxLayout(pdf_actions)
         pdf_actions_row.setContentsMargins(0, 0, 0, 0)
@@ -627,23 +606,12 @@ class SiparisEditor(QDialog):
         pdf_bulk.setToolTip('Seçili kitapların yerel PDF dosyalarını açar')
         pdf_bulk.clicked.connect(self.open_selected_pdfs)
         pdf_actions_row.addWidget(pdf_bulk, 1)
-        if self._can_compile():
-            compile_selected = button('▣  Derle', 'PdfAction')
-            compile_selected.setFixedHeight(28)
-            compile_selected.setToolTip('Seçili kitapların orijinal PDF dosyalarını baskı talimatıyla tek ZIP yap')
-            compile_selected.clicked.connect(self.compile_selected_order)
-            pdf_actions_row.addWidget(compile_selected, 1)
         self.print_filter.buttons['SB'].setText('SB')
         self.print_filter.buttons['RNK'].setText('RNK')
-        self._bulk_widgets = [self.select_all, *segments, self.print_filter, self.pending_filters, pdf_actions]
-        # Keep theme colors and focus cues. A lower edge recedes on press.
+        self._bulk_widgets = [*segments, self.print_filter, self.pending_filters, pdf_actions]
         compact_rule = """
-            QPushButton {min-height:26px; max-height:26px; margin:0;
-                         padding:0 9px; font-size:13px; font-weight:750; border-radius:8px;}
-            QPushButton#TrackBulkPositive, QPushButton#TrackBulkNegative,
-            QPushButton#TrackSelectAllToggle, QPushButton#PdfAction {
-                border-bottom:3px solid rgba(0,0,0,95); border-top:1px solid rgba(255,255,255,90);}
-            QPushButton:pressed {border-bottom:1px solid rgba(0,0,0,80); padding-top:2px;}
+            QPushButton {min-height:28px; max-height:28px; margin:0; border-width:1px;
+                         padding:0 8px; font-size:13px; font-weight:750; border-radius:9px;}
             QPushButton:focus {border:2px solid #559de0;}
         """
         for control in self._bulk_widgets:
@@ -652,17 +620,15 @@ class SiparisEditor(QDialog):
             for action in buttons:
                 action.setStyleSheet(compact_rule)
                 action.ensurePolished()
-                sample = '☐ Hepsini seç' if action is self.select_all else action.text()
+                sample = action.text()
                 span = action.fontMetrics().horizontalAdvance(sample) + 6
                 action.setStyleSheet(compact_rule + f'QPushButton {{min-width:{span}px;}}')
                 action.ensurePolished()
             if control in (self.pending_filters,*segments):
-                control.setStyleSheet('QFrame {min-height:35px;max-height:35px;border-radius:16px;padding:0;margin:0;}')
+                control.setStyleSheet('QFrame {min-height:38px;max-height:38px;border-radius:16px;padding:0;margin:0;}')
             control.ensurePolished()
             if control.layout():
                 control.layout().activate()
-        self.select_all.setMinimumWidth(max(self.select_all.minimumWidth(),
-            self.select_all.fontMetrics().horizontalAdvance('✓ 9999 seçili') + 30))
         self.body_lay.addWidget(toolbar)
 
         self.code_checks = {}
@@ -687,6 +653,7 @@ class SiparisEditor(QDialog):
         for group in self.db.siparis_gruplari(order):
             card = self.make_track_card(group, status)
             self._track_cards.append(card)
+        self.show_print_pages()
         self._filter_empty_label = text('Bu filtreye uygun kitap bulunmuyor. Tümünü görmek için filtreyi kapatın.', 'TrackFilterEmpty')
         self._filter_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._filter_empty_label.setMinimumHeight(96)
@@ -738,6 +705,7 @@ class SiparisEditor(QDialog):
         name.setToolTip(group['isim'])
         cover_layout.addWidget(name)
         details = QLabel(f"{group['kod_etiketi']} · {group['sayfa_birim']} sayfa")
+        self.page_labels.append((details, group))
         details.setObjectName('TrackBookInfo')
         details.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         cover_layout.addWidget(details)
@@ -778,11 +746,6 @@ class SiparisEditor(QDialog):
         pdf.setToolTip(f'#{code} numaralı kitabın PDF dosyasını aç')
         pdf.clicked.connect(lambda checked=False,c=code:self.open_pdfs([c]))
         controls.addWidget(pdf)
-        if self._can_compile():
-            compile_book = button('▣  Derle', 'TrackPdfButton')
-            compile_book.setToolTip('Yalnız bu kitabın orijinal PDF dosyasını ZIP olarak Masaüstüne kaydet')
-            compile_book.clicked.connect(lambda checked=False,c=code:self.compile_order([c]))
-            controls.addWidget(compile_book)
         controls.addStretch()
         root.addWidget(control_zone, 1)
         return card
@@ -841,13 +804,13 @@ class SiparisEditor(QDialog):
             while layout.count():layout.takeAt(0)
         for index,group in enumerate(groups):
             for control in group:
-                self._bulk_action_rows[index].addWidget(control,0 if control is self.select_all else 1,Qt.AlignmentFlag.AlignVCenter)
+                self._bulk_action_rows[index].addWidget(control,1,Qt.AlignmentFlag.AlignVCenter)
                 control.show()
             self._bulk_action_rows[index].addStretch(0)
         for index,row in enumerate(self._bulk_row_widgets):
             row.setVisible(index<len(groups))
         margins=self.track_toolbar.layout().contentsMargins()
-        self.track_toolbar.setFixedHeight(margins.top()+margins.bottom()+2+40*len(groups)+3*(len(groups)-1))
+        self.track_toolbar.setFixedHeight(margins.top()+margins.bottom()+2+44*len(groups)+3*(len(groups)-1))
 
     def _needs_preparation(self, code):
         order=self.current()
@@ -902,14 +865,14 @@ class SiparisEditor(QDialog):
             return
         visible=self._visible_track_codes()
         all_selected=bool(visible) and all(self.code_checks[c].isChecked() for c in visible)
-        self.select_all.blockSignals(True)
-        self.select_all.setChecked(all_selected)
         count = sum(self.code_checks[c].isChecked() for c in visible)
-        self.select_all.setText(f'✓ {count} seçili' if all_selected else
-                                f'{count}/{len(visible)} seçili' if count else '☐ Hepsini seç')
-        self.select_all.setAccessibleName(f'Hepsini seç · {count} / {len(visible)} kitap seçili')
-        self.select_all.setEnabled(bool(visible))
-        self.select_all.blockSignals(False)
+        for check in self.stage_checks.values():
+            check.blockSignals(True)
+            check.setChecked(all_selected)
+            check.setText('✓ Tümü' if all_selected else ('– Tümü' if count else 'Tümü'))
+            check.setToolTip(f'Görünen kitapları seç veya bırak · {count}/{len(visible)} seçili')
+            check.setEnabled(bool(visible))
+            check.blockSignals(False)
         order = self.current()
         active = bool(order and self.db.siparis_durumu(order) == 'aktif' and not pending_notice(order))
         chosen = [item for item in (order or {}).get('kitaplar', [])
@@ -1022,8 +985,8 @@ class SiparisEditor(QDialog):
                 step.setProperty('stepStage', field)
                 step.setFixedSize(28, 28)
                 step.setAccessibleName(step.toolTip())
-                step.setStyleSheet("QPushButton {min-width:24px; max-width:24px; min-height:24px; max-height:24px; border-radius:8px; border-bottom:3px solid rgba(0,0,0,95);"
-                                   "padding:0; font-weight:800;} QPushButton:pressed {padding-top:2px;border-bottom:0;}")
+                step.setStyleSheet("QPushButton {min-width:24px; max-width:24px; min-height:24px; max-height:24px; border-radius:8px; border-width:1px;"
+                                   "padding:0; font-weight:800;} QPushButton:pressed {padding-top:1px;}")
             layout.addLayout(row)
             entry[field] = count_label
         self.track_variant_widgets[(code, kind)] = entry
@@ -1043,88 +1006,6 @@ class SiparisEditor(QDialog):
             return False
         QMessageBox.information(self, 'PDF klasörü', f'PDF dosyaları bu klasörde aranacak:\n{path}')
         return True
-
-    def _can_compile(self):
-        # The edition is assigned by the actual desktop entry point.
-        return bool(getattr(self.db, 'owner_admin_request', None))
-
-    def compile_selected_order(self):
-        if not self._can_compile():
-            return error(self, 'Sipariş derleme yalnız Yönetici uygulamasında kullanılabilir.')
-        codes = [code for code, checkbox in self.code_checks.items()
-                 if checkbox.isChecked()]
-        if not codes:
-            return error(self, 'Derlemek için önce kitapları seç.')
-        self.compile_order(codes)
-
-    def compile_order(self, codes=None):
-        """Local-only package; full order, selected books or a single book."""
-        if not self._can_compile():
-            return error(self, 'Sipariş derleme yalnız Yönetici uygulamasında kullanılabilir.')
-        order = self.current()
-        if not order:
-            return error(self, 'Sipariş bulunamadı.')
-        if self.pdfs.folder is None or not self.pdfs.folder.is_dir():
-            if not self.choose_pdf_folder():
-                return
-        desktop = QStandardPaths.writableLocation(
-            QStandardPaths.StandardLocation.DesktopLocation)
-        if not desktop or not Path(desktop).is_dir():
-            return error(self, 'Windows Masaüstü klasörüne erişilemiyor.')
-
-        application = QApplication.instance()
-        jobs = getattr(application, '_alfa_order_compile_jobs', None)
-        if jobs is None:
-            jobs = {}
-            application._alfa_order_compile_jobs = jobs
-        job_key = str(order.get('id'))
-        if job_key in jobs:
-            return error(self, 'Bu siparişin derlemesi halen devam ediyor.')
-
-        # Snapshot: Firebase/local order data is never edited by the worker.
-        snapshot = {
-            'id': order.get('id'), 'bulut_siparis_no': order.get('bulut_siparis_no'),
-            'kod': order.get('kod'),
-            'order_note': order.get('order_note'),
-            'kitaplar': [],
-        }
-        source={**order,'kitaplar':[row for row in order.get('kitaplar',[])
-                                  if codes is None or print_matches(row,self._print_kind)]}
-        try:
-            snapshot['kitaplar']=self.db.order_output_rows(source,codes)
-        except ValueError as exc:
-            return error(self,str(exc))
-        catalog = {str(code): dict(book) for code, book in self.db.katalog.items()}
-        worker = _DerlemeIsParcacigi(
-            snapshot, catalog, str(self.pdfs.folder), desktop,
-            None, application)
-        dialog = QProgressDialog('Sipariş PDF dosyaları yerelde hazırlanıyor...',
-                                 'İptal', 0, 0)
-        dialog.setWindowTitle('Sipariş Derleniyor')
-        dialog.setWindowModality(Qt.WindowModality.NonModal)
-        dialog.setMinimumDuration(0)
-        dialog.setAutoClose(False)
-        jobs[job_key] = (worker, dialog)
-        dialog.canceled.connect(worker.requestInterruption)
-        worker.progress.connect(
-            lambda index, total, page, pages: dialog.setLabelText(
-                f'Kitap {index}/{total} · Orijinal PDF ZIP içine ekleniyor...'))
-        worker.completed.connect(
-            lambda path: QMessageBox.information(
-                None, 'Sipariş Derlendi',
-                'Sipariş ZIP dosyası Masaüstüne kaydedildi:\n' + path))
-        worker.failed.connect(
-            lambda detail: QMessageBox.warning(
-                None, 'Sipariş Derlenemedi',
-                detail + '\nEksik bir ZIP Masaüstüne kaydedilmedi.'))
-        def finish():
-            dialog.close()
-            dialog.deleteLater()
-            jobs.pop(job_key, None)
-        worker.finished.connect(finish)
-        worker.finished.connect(worker.deleteLater)
-        dialog.show()
-        worker.start()
 
     def open_selected_pdfs(self):
         codes = [code for code, check in self.code_checks.items() if check.isChecked()]
@@ -1537,6 +1418,16 @@ class SiparisEditor(QDialog):
 
 
 
+class OrderTitleGrip(QLabel):
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.window().windowHandle().startSystemMove()
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.window().toggle_size()
+
+
 class OrderDockTabBar(QTabBar):
     """Reorder tabs normally; tear them off by dragging beyond the strip."""
     tearOff = Signal(int, object)
@@ -1548,7 +1439,20 @@ class OrderDockTabBar(QTabBar):
         self._down_point = None
         self.setAcceptDrops(True)
 
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.tabAt(event.position().toPoint()) < 0:
+            self.window().toggle_size()
+            return
+        super().mouseDoubleClickEvent(event)
+
     def mousePressEvent(self, event):
+        index = self.tabAt(event.position().toPoint())
+        if event.button() == Qt.MouseButton.MiddleButton and index >= 0:
+            self.tabCloseRequested.emit(index)
+            return
+        if index < 0 and event.button() == Qt.MouseButton.LeftButton:
+            self.window().windowHandle().startSystemMove()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             self._down_index = self.tabAt(event.position().toPoint())
             self._down_point = event.position().toPoint()
@@ -1662,28 +1566,50 @@ class SiparisTakipSekmeleri(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(5, 4, 5, 5)
         root.setSpacing(2)
-        tabs_header = QFrame()
-        tabs_header.setObjectName('TrackTabsHeader')
-        tabs_header_lay = QHBoxLayout(tabs_header)
-        tabs_header_lay.setContentsMargins(6, 2, 6, 2)
-        tabs_header_lay.setSpacing(6)
-        tabs_header_lay.addWidget(text('AÇIK SİPARİŞ DETAYLARI', 'TrackTabsHeading'))
-        tabs_header_lay.addStretch(1)
-        self.tabs_count = text('0 sekme', 'TrackTabsCount')
-        tabs_header_lay.addWidget(self.tabs_count)
-        root.addWidget(tabs_header)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+        self.setSizeGripEnabled(True)
         self.tabs = QTabWidget()
         self.tabs.setObjectName("OrderTrackTabs")
         self.tabs.setTabBar(OrderDockTabBar(self.tabs))
         self.tabs.tabBar().setObjectName('OrderTrackTabBar')
-        self.tabs.setDocumentMode(False)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setStyleSheet("""
+            QTabBar#OrderTrackTabBar QToolButton {
+                background:#233b54; color:#ecf6ff; border:1px solid #7798bb;
+                border-radius:5px; margin:3px 0;
+            }
+            QTabBar#OrderTrackTabBar QToolButton:disabled {color:#8293a5; border-color:#445970;}
+            QTabWidget#OrderTrackTabs::pane {border:0; padding:0; margin:0;}
+            QTabBar#OrderTrackTabBar::tab {padding:6px 14px 6px 10px; margin:3px 4px 3px 0; border-width:1px;}
+        """)
+        title = OrderTitleGrip('  ALFA ERP  ·  Sipariş Detayları   ')
+        title.setObjectName('TrackTabsHeading')
+        title.setStyleSheet('QLabel {min-height:38px; padding:0 9px; margin:0;}')
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.tabs.setCornerWidget(title, Qt.Corner.TopLeftCorner)
+        tools = QWidget()
+        controls = QHBoxLayout(tools)
+        controls.setContentsMargins(0,4,0,5)
+        controls.setSpacing(2)
+        for glyph, label, callback in (
+                ('−','Küçült',self.showMinimized), ('□','Büyüt / Geri yükle',self.toggle_size),
+                ('×','Tüm sipariş sekmelerini kapat',self.close)):
+            action = QPushButton(glyph)
+            action.setFixedSize(36,30)
+            action.setToolTip(label)
+            action.setAccessibleName(label)
+            action.setAutoDefault(False)
+            action.setStyleSheet('QPushButton {padding:0; margin:0; min-height:30px; max-height:30px; min-width:36px; max-width:36px; font-size:17px; border:0;}')
+            action.clicked.connect(callback)
+            controls.addWidget(action)
+        self.tabs.setCornerWidget(tools, Qt.Corner.TopRightCorner)
+        QShortcut(QKeySequence('Ctrl+W'),self,lambda:self._close_index(self.tabs.currentIndex()))
         self.tabs.tabBar().setDrawBase(False)
         self.tabs.tabBar().setUsesScrollButtons(True)
         self.tabs.tabBar().setExpanding(False)
         self.tabs.tabBar().tearOff.connect(self.detach_order)
         self.tabs.tabBar().reattachDrop.connect(self.reattach_order)
         self.tabs.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
-        self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.tabCloseRequested.connect(self._close_index)
         self.tabs.currentChanged.connect(lambda _index:self._retitle())
@@ -1705,12 +1631,40 @@ class SiparisTakipSekmeleri(QDialog):
                 self.move(frame.topLeft())
                 self._positioned_once = True
 
-    def closeEvent(self,event):
-        # A detached editor must not retain a pointer to a closing host.
-        # Dock live pages before this popup is destroyed.
-        for sid in list(self.detached):
-            self.reattach_order(sid)
-        super().closeEvent(event)
+    def done(self, result):
+        # Close floating pages without docking them back into a closing window.
+        for window in self.detached.values():
+            window.host = None
+            window.close()
+            window.deleteLater()
+        self.detached.clear()
+        self.tabs.blockSignals(True)
+        self.tabs.clear()
+        self.tabs.blockSignals(False)
+        for page in self.pages.values():
+            page.deleteLater()
+        self.pages.clear()
+        super().done(result)
+
+    def toggle_size(self):
+        if self.isMaximized() or self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def _dock(self, page):
+        index = self.tabs.addTab(page, f'#{siparis_numarasi(page.current())}')
+        close = QPushButton('×')
+        close.setAutoDefault(False)
+        close.setAccessibleName('Sipariş sekmesini kapat')
+        close.setToolTip('Sekmeyi kapat (Ctrl+W)')
+        close.setStyleSheet("""
+            QPushButton {min-width:20px; max-width:20px; min-height:20px; max-height:20px;
+                         border:0; margin:0; padding:0; border-radius:9px; background:transparent; font-size:16px;}
+            QPushButton:hover, QPushButton:focus {background:rgba(128,150,180,100);}
+        """)
+        close.clicked.connect(lambda: self.close_order_tab(page.sid))
+        self.tabs.tabBar().setTabButton(index, QTabBar.ButtonPosition.RightSide, close)
 
     def add_order(self, sid):
         sid = str(sid)
@@ -1730,7 +1684,7 @@ class SiparisTakipSekmeleri(QDialog):
         page = SiparisEditor(self.db, self.covers, sid, self.on_updated, self, mode='track', embedded=True, on_edit=self.on_edit)
         self.pages[sid] = page
         page.track_host = self
-        self.tabs.addTab(page, f'#{siparis_numarasi(page.current())}')
+        self._dock(page)
         self.tabs.setCurrentWidget(page)
         self._retitle()
 
@@ -1778,7 +1732,7 @@ class SiparisTakipSekmeleri(QDialog):
         if page is not None:
             window.layout().removeWidget(page)
             page.setParent(self.tabs)
-            self.tabs.addTab(page,f'#{siparis_numarasi(page.current())}')
+            self._dock(page)
             self.tabs.setCurrentWidget(page)
             page.show()
         window.host=None
@@ -1803,8 +1757,6 @@ class SiparisTakipSekmeleri(QDialog):
             self.tabs.tabBar().setTabTextColor(index,QColor(colors[state]))
 
     def _retitle(self):
-        count = self.tabs.count()
-        self.tabs_count.setText(f'{count} sekme · {len(self.detached)} ayrı pencere')
         light = bool(QApplication.instance() and QApplication.instance().property('alfa_theme') == 'acik')
         if light:
             stage_labels = {'aktif': ('AKTİF', '#276e9b', '●'),
