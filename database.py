@@ -1,4 +1,5 @@
 # database.py - ALFA ERP Yetki Korumalı Sepet Hafızalı ve Merged Hücre Çözümleyicili Veri Motoru
+from utils import siparis_numarasi
 import os
 import json
 import tempfile
@@ -848,12 +849,19 @@ class ERPDatabase:
                 continue  # Keep optimistic state until its pending work is acknowledged.
             elif local is None or int(local.get('bulut_version',0))!=int(row.get('version') or 0):
                 staged.append((uid,self._convert_cloud_order(row,items.get(uid,[]),local)))
-            elif uid in items:
+            elif uid in items or row.get('order_number'):
                 # A full sync also repairs already cached, same-version orders.
                 # Never replace their original lines or invalidate paid-day checks.
-                identities=self._cloud_book_identities(items[uid],local)
-                if identities!=local.get('kitap_gecmis_kimlikleri'):
-                    staged.append((uid,{**local,'kitap_gecmis_kimlikleri':identities}))
+                patch = {}
+                number = siparis_numarasi({'bulut_siparis_no':row.get('order_number')})
+                if number and number != str(local.get('bulut_siparis_no')):
+                    patch['bulut_siparis_no'] = int(number)
+                if uid in items:
+                    identities = self._cloud_book_identities(items[uid],local)
+                    if identities != local.get('kitap_gecmis_kimlikleri'):
+                        patch['kitap_gecmis_kimlikleri'] = identities
+                if patch:
+                    staged.append((uid,{**local, **patch}))
         if full_order_snapshot:
             # A complete RTDB response is authoritative, including zero rows.
             # Old local cloud orders omitted after production cutover are ghosts;
@@ -1442,7 +1450,7 @@ class ERPDatabase:
         return liste
 
     def siparis_ara_metin(self, siparis):
-        alanlar = [str(siparis.get("id", "")), str(siparis.get("platform", "")), str(siparis.get("kod", "")), str(siparis.get("siparis_turu", ""))]
+        alanlar = [siparis_numarasi(siparis), str(siparis.get("platform", "")), str(siparis.get("kod", "")), str(siparis.get("siparis_turu", ""))]
         for grup in self.siparis_gruplari(siparis):
             alanlar.extend([grup.get("kod", ""), grup.get("guncel_kod", ""), grup.get("isim", ""), grup.get("kitap_grubu", "")])
         return " ".join(str(x) for x in alanlar if x)

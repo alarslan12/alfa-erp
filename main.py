@@ -586,6 +586,7 @@ class AlfaMain(QMainWindow):
                 self._cloud_orders_dirty=False
             else:
                 self._cloud_orders_dirty=True
+                self.orders.refresh_open_track_progress()
             if self.bookpool and self.bookpool.isVisible():
                 self.bookpool.refresh()
         if page is self.analytics and (order_changed or '__muhasebe__' in ids):

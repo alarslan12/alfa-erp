@@ -1,4 +1,5 @@
 """Havuz / Aktif / Tamamlanan için kompakt, hizalı sipariş kartları."""
+from utils import siparis_numarasi
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -466,7 +467,7 @@ class SiparisKarti(QFrame):
             cb.stateChanged.connect(lambda state: on_check(str(siparis['id']), bool(state)))
             self._selected_checkbox = cb
             head.addWidget(cb)
-        head.addWidget(text('#' + str(siparis['id']), 'OrderID'))
+        head.addWidget(text('#' + siparis_numarasi(siparis), 'OrderID'))
         role = 'OrderPlatformDone' if status == 'tamamlandi' else 'OrderPlatform'
         head.addWidget(text(str(siparis.get('platform') or 'Manuel'), role))
         selected_tag = text('✓ Seçili', 'OrderSelectedTag')

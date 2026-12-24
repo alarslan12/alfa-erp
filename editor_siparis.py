@@ -1,4 +1,5 @@
 """Yerel Qt pencereleri: takip ve düzenleme ayrı açılır."""
+from utils import siparis_numarasi
 from pathlib import Path
 from utils import otomatik_platform_bul, format_kargo_kodu, metin_eslesiyor_mu, tr_kucult
 from PySide6.QtCore import Qt, QUrl, QTimer, QMimeData, Signal, QThread, QStandardPaths, QStringListModel, QEvent
@@ -128,12 +129,12 @@ class SiparisEditor(QDialog):
 
         if mode == 'edit':
             self.setObjectName('OrderEditWindow')
-            self.setWindowTitle(f'ALFA ERP · Sipariş #{sid} · Sipariş Düzenle')
+            self.setWindowTitle(f'ALFA ERP · Sipariş #{siparis_numarasi(self.current())} · Sipariş Düzenle')
             self.resize(1050, 780)
             self.setMinimumSize(760, 520)
         else:
             self.setObjectName('OrderTrackWindow')
-            self.setWindowTitle(f'ALFA ERP · Sipariş #{sid} · Kitap Takibi')
+            self.setWindowTitle(f'ALFA ERP · Sipariş #{siparis_numarasi(self.current())} · Kitap Takibi')
             self.resize(1180, 740)
             # Embedded pages must not force their parent tab pane to be wider
             # than the available window: that clipped the lower control bar.
@@ -155,6 +156,21 @@ class SiparisEditor(QDialog):
 
     def current(self):
         return next((x for x in self.db.siparisler if str(x.get('id')) == str(self.sid)), None)
+
+    def refresh_number(self):
+        order = self.current()
+        number = siparis_numarasi(order)
+        if not number or number == getattr(self, '_shown_number', None):
+            return
+        self._shown_number = number
+        title = 'Sipariş Düzenle' if self.mode=='edit' else 'Kitap Takibi'
+        self.setWindowTitle(f'ALFA ERP · Sipariş #{number} · {title}')
+        if self.header_lay.count():
+            heading = self.header_lay.itemAt(0).widget()
+            if isinstance(heading, QLabel) and ' · ' in heading.text():
+                heading.setText(f"Sipariş #{number} · " + heading.text().split(' · ', 1)[1])
+        if self.window().objectName() == 'DetachedOrderWindow':
+            self.window().setWindowTitle(f'ALFA ERP · Sipariş #{number}')
 
     def build_ui(self):
         # Cancel pending layouts before replacing their widgets.
@@ -189,11 +205,11 @@ class SiparisEditor(QDialog):
         self._rendered_fee = order.get('kargo_ucreti')
         self._rendered_book_identity=self.db.order_book_display_signature(order)
         if self.mode == 'edit':
-            self.header_lay.addWidget(text(f'Sipariş #{self.sid} · Düzenleme', 'PageTitle'))
+            self.header_lay.addWidget(text(f'Sipariş #{siparis_numarasi(order)} · Düzenleme', 'PageTitle'))
             self.header_lay.addWidget(text('Kargo, platform, ciro ve kitap adetlerini güncelle.', 'Muted'))
         else:
             summary = self.db.siparis_ozeti(order)
-            self.header_lay.addWidget(text(f'Sipariş #{self.sid} · ' + ('Kitap Listesi' if self._rendered_status=='havuz' else 'Kitap Takibi'), 'PageTitle'))
+            self.header_lay.addWidget(text(f'Sipariş #{siparis_numarasi(order)} · ' + ('Kitap Listesi' if self._rendered_status=='havuz' else 'Kitap Takibi'), 'PageTitle'))
             badge_role = {'aktif':'OrderStatusBadgeActive', 'tamamlandi':'OrderStatusBadgeDone', 'havuz':'OrderStatusBadgePool'}.get(self._rendered_status, 'OrderStatusBadgePool')
             stage_name = {'aktif':'● AKTİF', 'tamamlandi':'✓ TAMAMLANDI', 'havuz':'○ HAVUZ'}.get(self._rendered_status, '')
             self.header_lay.addWidget(text(stage_name, badge_role))
@@ -557,11 +573,13 @@ class SiparisEditor(QDialog):
         pending_row.setContentsMargins(0, 0, 0, 0)
         pending_row.setSpacing(0)
         self.only_unprepared = button('◯  Hazır değil', 'TrackUnpreparedToggle')
+        self.only_unprepared.setProperty('pendingStage', 'hazir')
         self.only_unprepared.setCheckable(True)
         self.only_unprepared.setFixedHeight(28)
         self.only_unprepared.setToolTip('Henüz hazırlanması tamamlanmayan kitaplar')
         self.only_unprepared.toggled.connect(self.toggle_unprepared)
         self.only_unboxed = button('◯  Koli bekliyor', 'TrackUnboxedToggle')
+        self.only_unboxed.setProperty('pendingStage', 'koli')
         self.only_unboxed.setCheckable(True)
         self.only_unboxed.setFixedHeight(28)
         self.only_unboxed.setToolTip('Henüz tamamı kolilenmeyen kitaplar')
@@ -589,7 +607,7 @@ class SiparisEditor(QDialog):
             segment_row = QHBoxLayout(segment)
             segment_row.setContentsMargins(5, 2, 5, 2)
             segment_row.setSpacing(5)
-            plus = button(positive, 'TrackBulkPositive')
+            plus = button(('①  ' if operation == 'hazir' else '②  ') + positive, 'TrackBulkPositive')
             plus.setAccessibleName(f'Seçilen kitapları {positive.lower()}')
             plus.clicked.connect(lambda checked=False,target=operation:self.bulk(target))
             minus = button('Geri al', 'TrackBulkNegative')
@@ -974,9 +992,12 @@ class SiparisEditor(QDialog):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(4)
             tag = text(label, 'TrackStepLabel')
-            tag.setMinimumWidth(max(40, tag.fontMetrics().horizontalAdvance(label)+6))
+            tag.setProperty('stepStage', field)
+            tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            tag.setMinimumWidth(max(44, tag.fontMetrics().horizontalAdvance(label)+6))
             row.addWidget(tag)
             count_label = text(f'{count}/{amount}', 'TrackStepCount')
+            count_label.setProperty('stepStage', field)
             count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             count_label.setMinimumWidth(max(40, count_label.fontMetrics().horizontalAdvance(f'{amount}/{amount}')+10))
             row.addWidget(count_label)
@@ -998,6 +1019,7 @@ class SiparisEditor(QDialog):
             entry['buttons'][(field, 1)] = plus
             row.addWidget(plus)
             for step in (minus, plus):
+                step.setProperty('stepStage', field)
                 step.setFixedSize(28, 28)
                 step.setAccessibleName(step.toolTip())
                 step.setStyleSheet("QPushButton {min-width:24px; max-width:24px; min-height:24px; max-height:24px; border-radius:8px; border-bottom:3px solid rgba(0,0,0,95);"
@@ -1061,7 +1083,7 @@ class SiparisEditor(QDialog):
 
         # Snapshot: Firebase/local order data is never edited by the worker.
         snapshot = {
-            'id': order.get('id'),
+            'id': order.get('id'), 'bulut_siparis_no': order.get('bulut_siparis_no'),
             'kod': order.get('kod'),
             'order_note': order.get('order_note'),
             'kitaplar': [],
@@ -1599,7 +1621,7 @@ class DetachedOrderWindow(QDialog):
         self.sid = str(page.sid)
         configure_popup_window(self)
         self.setObjectName('DetachedOrderWindow')
-        self.setWindowTitle(f'ALFA ERP · Sipariş #{self.sid}')
+        self.setWindowTitle(f'ALFA ERP · Sipariş #{siparis_numarasi(page.current())}')
         self.resize(1100,740)
         self.setMinimumSize(750,540)
         root = QVBoxLayout(self)
@@ -1708,7 +1730,7 @@ class SiparisTakipSekmeleri(QDialog):
         page = SiparisEditor(self.db, self.covers, sid, self.on_updated, self, mode='track', embedded=True, on_edit=self.on_edit)
         self.pages[sid] = page
         page.track_host = self
-        self.tabs.addTab(page, f'#{sid}')
+        self.tabs.addTab(page, f'#{siparis_numarasi(page.current())}')
         self.tabs.setCurrentWidget(page)
         self._retitle()
 
@@ -1756,7 +1778,7 @@ class SiparisTakipSekmeleri(QDialog):
         if page is not None:
             window.layout().removeWidget(page)
             page.setParent(self.tabs)
-            self.tabs.addTab(page,f'#{sid}')
+            self.tabs.addTab(page,f'#{siparis_numarasi(page.current())}')
             self.tabs.setCurrentWidget(page)
             page.show()
         window.host=None
@@ -1797,6 +1819,7 @@ class SiparisTakipSekmeleri(QDialog):
             sid = str(getattr(page, 'sid', ''))
             order = page.current() if page else None
             state = self.db.siparis_durumu(order) if order else 'havuz'
+            sid = siparis_numarasi(order) or sid
             label, color, symbol = stage_labels[state]
             if colorblind_enabled():
                 p=accessible_status_colors(light)
@@ -1808,7 +1831,7 @@ class SiparisTakipSekmeleri(QDialog):
                 page.build_ui()
         current = self.tabs.currentWidget()
         if current is not None:
-            sid = getattr(current, 'sid', '')
+            sid = siparis_numarasi(current.current())
             self.setWindowTitle(f'ALFA ERP · Sipariş Detayları · #{sid}')
         else:
             self.setWindowTitle('ALFA ERP · Sipariş Detayları')

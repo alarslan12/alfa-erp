@@ -4,6 +4,7 @@ Hiçbir Flet bağımlılığı veya çevrimiçi font/script gerektirmez.
 Bu çıktı, kargo firmasınca düzenlenen resmi barkodlu taşıma etiketi değil,
 siparişle koli eşleştirmek için dahili baskı şerididir.
 """
+from utils import siparis_numarasi
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -27,7 +28,7 @@ def olustur_html(siparisler, db):
             )
         kod = escape(str(s.get('kod', '') or 'KOD YOK'))
         platform = escape(str(s.get('platform', '—')))
-        siparis_no = escape(str(s.get('id', '—')))
+        siparis_no = escape(siparis_numarasi(s) or '—')
         tarih = escape(str(s.get('tarih', '—')).replace('T', ' ')[:16])
         ciro = float(s.get('ciro', 0) or 0)
         ciro_yazi = f'{ciro:,.2f} TL'

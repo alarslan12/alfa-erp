@@ -119,3 +119,12 @@ def metin_eslesiyor_mu(arama, kitap_veri):
         any(word.startswith(term) for word in word_set)
         for term in letters
     )
+
+
+def siparis_numarasi(order):
+    """Display only. Storage, edits and outbox keys always use local id."""
+    order = order or {}
+    number = str(order.get('bulut_siparis_no') or '').strip()
+    if number.isascii() and number.isdecimal() and number.strip('0'):
+        return number.lstrip('0')
+    return str(order.get('id', ''))

@@ -4,6 +4,7 @@ Mevcut siparişler için geçmiş üretmez; yalnızca bu sürümden sonraki baş
 kayıt işlemlerini yazar. Günlük, sipariş JSON'undan ayrı dosyadadır.
 """
 from collections import deque
+from utils import siparis_numarasi
 from datetime import datetime
 from pathlib import Path
 import json
@@ -41,12 +42,12 @@ def compare_orders(before, after):
         a, b = old.get(sid), new.get(sid)
         if a is None:
             add(sid, 'olusturuldu', 'Sipariş oluşturuldu',
-                f"#{sid} · {b.get('platform', 'Manuel')} · Havuz",
+                f"#{siparis_numarasi(b)} · {b.get('platform', 'Manuel')} · Havuz",
                 newval=b.get('durum', 'havuz'))
             continue
         if b is None:
             add(sid, 'silindi', 'Sipariş kalıcı olarak silindi',
-                f"#{sid} · Silinmeden önceki durum: {a.get('durum', 'aktif')}",
+                f"#{siparis_numarasi(a)} · Silinmeden önceki durum: {a.get('durum', 'aktif')}",
                 oldval=a.get('durum', 'aktif'),
                 metadata={'kitap_satiri': len(a.get('kitaplar', []))})
             continue

@@ -1,4 +1,5 @@
 """ALFA ERP V4.29 · Konuya göre sınıflandırılmış performans ve takvim muhasebesi."""
+from utils import siparis_numarasi
 import calendar
 from datetime import date, timedelta
 from pathlib import Path
@@ -1105,7 +1106,7 @@ class AnalitikView(QWidget):
         grid=QGridLayout()
         grid.setSpacing(8)
         for i,((day,key),(order,reason,value)) in enumerate(sorted(candidates.items(),reverse=True)):
-            control=button(f"#{order.get('id')} · {reason}\n{day} · {value}",'AccountingAdjustmentCard')
+            control=button(f"#{siparis_numarasi(order)} · {reason}\n{day} · {value}",'AccountingAdjustmentCard')
             control.setMinimumHeight(58)
             control.setToolTip('İlgili siparişi listede göster')
             control.setEnabled(bool(self.on_open_order) and any(str(o.get('id'))==str(order.get('id')) for o in self.db.siparisler))

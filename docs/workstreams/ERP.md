@@ -2,7 +2,15 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.5.9 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+
+## 24.12.2026 · Ortak sipariş numarası, renk körlüğü ve fason tarifeleri
+
+- `fae08446` tabanlı `integration/erp-order-number-vendor`. Kapsam ERP Personel ve Yönetici. Sürüm, Hosting ve Rules değişmez.
+- Eşitlemeden sonra ortak numara kart, arama, sıralama, takip, çıktı ve muhasebe bağlantılarında kullanılır. Yerel id seçim, veri ilişkileri, işlem kuyruğu ve düzenleme için korunur. D numaraları ayrıdır.
+- Hazırlama ve kolileme mavi/altın, çizgi deseni ve sıra işareti ile ayrılır. Üç tema ve modun açık ekranda değişmesi kontrol edilir.
+- Yerel SQLite tarifeleri yeni kayıtta [SB, RNK, [[alt, üst, kuruş], ...]] biçimindedir. Üst 0 açık uçtur. Eski 6 ve 9 değerli listeler okunur. Yeni tarifeler önceki sürümde desteklenmez. Tarife dışı kitaplarda maliyet ve kâr gösterilmez.
+- Çevrimdışı iki cihaz benzetimi ve Qt testleri. Canlı müşteri kayıtları kullanılmadı.
 
 ## 24.12.2026 · Açık tema denetimi
 

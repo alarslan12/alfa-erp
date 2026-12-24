@@ -2,7 +2,6 @@
 from contextlib import closing, contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from bisect import bisect_left
 import json
 from pathlib import Path
 import sqlite3
@@ -86,10 +85,37 @@ def spiral_limits(rates):
     return limits
 
 
+def spiral_bands(rates):
+    """Legacy 6/9 values or [SB, RNK, [[first, last (0 = open), cents], ...]]."""
+    if len(rates) == 3 and isinstance(rates[2], (list, tuple)):
+        bands = rates[2]
+    else:
+        a,b,c = spiral_limits(rates)
+        bands = [(1,a,rates[2]),(a+1,b,rates[3]),(b+1,c,rates[4]),(c+1,0,rates[5])]
+    if not bands:
+        raise ValueError('En az bir spiral aralığı ekleyin.')
+    previous = None
+    for i, row in enumerate(bands, 1):
+        if not isinstance(row,(tuple,list)) or len(row)!=3 or any(type(v) is not int for v in row):
+            raise ValueError('Spiral aralığı ve ücreti gerekli.')
+        low, high, cents = row
+        if not 1 <= low <= 1000000 or (high and not low <= high <= 1000000):
+            raise ValueError(f'{i}. aralığın üst sınırı başlangıçtan küçük olamaz.')
+        if previous is not None and (not previous or low != previous + 1):
+            raise ValueError(f'{i}. aralık önceki üst sınırın bir fazlasından başlamalı.')
+        if not 0 <= cents <= 99999999:
+            raise ValueError('Spiral ücretini kontrol edin.')
+        previous = high
+    return bands
+
+
 def spiral_kurus(pages, rates=DEFAULT_RATES):
     if pages <= 0:
         raise ValueError('Spiral fiyatı için kitap sayfa sayısı gerekli.')
-    return rates[2 + bisect_left(spiral_limits(rates), pages)]
+    for low, high, cents in spiral_bands(rates):
+        if low <= pages and (not high or pages <= high):
+            return cents
+    return None
 
 
 def billed_pages(pages, half=False):
@@ -106,7 +132,7 @@ def fason_totals(orders):
     """
     orders = list(orders)
     result = order_totals(orders)
-    result.update(sb_sayfa=0, rnk_sayfa=0, baski_sayfa=0, yarim_siparis=0, eksik_kitap=0,
+    result.update(sb_sayfa=0, rnk_sayfa=0, baski_sayfa=0, yarim_siparis=0, eksik_kitap=0, tarife_disi=0,
                   sb_maliyet_kurus=0, rnk_maliyet_kurus=0, spiral_kurus=0)
     for order in orders:
         rates = order.get('tarife') or DEFAULT_RATES
@@ -124,8 +150,12 @@ def fason_totals(orders):
             rate = rates[0 if kind == 'SB' else 1]
             result[key + '_sayfa'] += pages * qty
             result[key + '_maliyet_kurus'] += pages * qty * rate
-            result['spiral_kurus'] += spiral_kurus(pages, rates) * qty
-    if result['eksik_kitap']:
+            spiral = spiral_kurus(pages, rates)
+            if spiral is None:
+                result['tarife_disi'] += qty
+            else:
+                result['spiral_kurus'] += spiral * qty
+    if result['eksik_kitap'] or result['tarife_disi']:
         result.update(maliyet_kurus=None, kar_kurus=None, kar_marji=None)
     else:
         cost = result['sb_maliyet_kurus'] + result['rnk_maliyet_kurus'] + result['spiral_kurus']
@@ -191,8 +221,8 @@ class DerlemeHavuzu:
 
     def save_vendor(self, name, rates, *, editing=False):
         name = vendor_name(name)
-        spiral_limits(rates)
-        if any(type(v) is not int or not 0 <= v <= 99999999 for v in rates[:6]):
+        spiral_bands(rates)
+        if any(type(v) is not int or not 0 <= v <= 99999999 for v in rates[:2]):
             raise ValueError('Tarife tutarlarını kontrol edin.')
         raw = json.dumps(list(rates))
         with self._connection() as db:

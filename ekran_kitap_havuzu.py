@@ -1,4 +1,5 @@
 """Siparişlere Genel Bakış: bütün siparişlerin kitap kodu bazlı baskı havuzu."""
+from utils import siparis_numarasi
 from PySide6.QtCore import Qt, QTimer, QUrl, QEvent
 from PySide6.QtWidgets import (
     QWidget, QDialog, QFrame, QLabel, QVBoxLayout, QHBoxLayout, QComboBox, QLineEdit,
@@ -207,7 +208,7 @@ class SiparisKitapHavuzu(QDialog):
                     ):
                         elig[kind,field,delta] = bool(elig.get((kind,field,delta),False) or can)
                 row['orders'][str(order['id'])] = {
-                    'id':str(order['id']),'status':status,
+                    'id':str(order['id']),'number':siparis_numarasi(order),'status':status,
                     'platform':str(order.get('platform','')),
                 }
         return list(all_items.values())
@@ -515,11 +516,12 @@ class SiparisKitapHavuzu(QDialog):
         b.addWidget(text('Bulunduğu siparişler', 'PoolLinksTitle'))
         links = QGridLayout();links.setHorizontalSpacing(5);links.setVerticalSpacing(5)
         ids = sorted((sid for sid,o in row['orders'].items() if o['status'] != 'havuz'),
-                     key=lambda key:int(key) if key.isdigit() else 0,reverse=True)
+                     key=lambda key:int(row['orders'][key]['number']) if row['orders'][key]['number'].isdecimal() else 0,reverse=True)
         for n, sid in enumerate(ids):
             order = row['orders'][sid]
-            chip = button(f'#{sid}', 'PoolOrderLink')
-            chip.setToolTip(f"#{sid} · {order['platform']} · {self._status_name(order['status'])} — Siparişe git")
+            number = order['number']
+            chip = button(f'#{number}', 'PoolOrderLink')
+            chip.setToolTip(f"#{number} · {order['platform']} · {self._status_name(order['status'])} — Siparişe git")
             chip.clicked.connect(lambda checked=False,id=sid:self.on_open_order(id))
             links.addWidget(chip, n//5, n%5)
         if ids:
