@@ -62,3 +62,40 @@ class BannerCoverAliasesTest(unittest.TestCase):
         self.make('151 DUSDATA 33 Protetik.jpg')
         row['cover_override'] = self.make('frozen.jpg')
         self.assertEqual(get_cover(row, self.index([row])), row['cover_override'])
+
+    def test_current_code_shortened_farmakoloji(self):
+        row = {'code': '312', 'name': 'TIPAK Konu Farmakoloji'}
+        correct = self.make('312 TIPAK Konu Farma.png')
+        self.assertEqual(get_cover(row, self.index([row])), correct)
+
+    def test_abbreviation_never_uses_stale_code(self):
+        row = {'code': '312', 'name': 'TIPAK Konu Farmakoloji'}
+        self.make('999 TIPAK Konu Farma.png')
+        self.assertIsNone(get_cover(row, self.index([row])))
+
+    def test_abbreviation_ambiguous_between_titles(self):
+        row = {'code': '312', 'name': 'TIPAK Konu Farmakoloji'}
+        other = {'code': '313', 'name': 'TIPAK Konu Farmakognozi'}
+        self.make('312 TIPAK Konu Farma.png')
+        self.assertIsNone(get_cover(row, self.index([row, other])))
+
+    def test_abbreviation_does_not_steal_exact_title(self):
+        row = {'code': '312', 'name': 'TIPAK Konu Farmakoloji'}
+        other = {'code': '313', 'name': 'TIPAK Konu Farma'}
+        correct = self.make('312 TIPAK Konu Farma.png')
+        index = self.index([row, other])
+        self.assertIsNone(get_cover(row, index))
+        self.assertEqual(get_cover(other, index), correct)
+
+    def test_abbreviation_exact_current_cover_wins(self):
+        row = {'code': '312', 'name': 'TIPAK Konu Farmakoloji'}
+        correct = self.make('312 TIPAK Konu Farmakoloji.jpg', b'exact', 100)
+        self.make('312 TIPAK Konu Farma.png', b'newer', 200)
+        self.assertEqual(get_cover(row, self.index([row])), correct)
+
+    def test_abbreviation_cannot_cross_publisher_series_or_volume(self):
+        row = {'code': '312', 'name': 'TIPAK Konu Farmakoloji'}
+        for name in ('312 TUSDATA Konu Farma.png', '312 TIPAK Soru Farma.png',
+                     '312 TIPAK Konu 2 Farma.png', '312 TIPAK Konu Far.png'):
+            self.make(name)
+        self.assertIsNone(get_cover(row, self.index([row])))

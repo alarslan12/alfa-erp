@@ -130,8 +130,7 @@ function renderGroups(){
  if(groups.includes(prior))quick.value=prior;
 }
 function searchTokens(value){
- // Preserve set identities such as "1+2" as one token. No fuzzy matches,
- // substring aliases or accidental matches in an unrelated group/title.
+ // Preserve numeric set identities such as 1+2 as one token.
  return (normalize(value).replace(/\s*\+\s*/g,'+').match(/[a-z0-9]+(?:\+[a-z0-9]+)*/g)||[]);
 }
 function containsTokenSequence(haystack,needle){
@@ -145,21 +144,30 @@ function containsTokenSequence(haystack,needle){
  }
  return true;
 }
-function filteredBooks(){
- const g=$('groupFilter').value;
- const q=$('bookSearch').value.trim();
- const base=state.catalog.filter(b=>!g||b.group===g);
+function matchesBookWords(value,terms){
+ const tokens=searchTokens(value);
+ // Text fragments may be in any order. Numbers/compound sets never
+ // match partially (33 != 133, 1+2 != 1+20).
+ return terms.every(term=>tokens.some(token=>/^[a-z]+$/.test(term)?
+  /^[a-z]+$/.test(token)&&token.includes(term):token===term));
+}
+function searchCatalog(catalog,group,query){
+ const base=catalog.filter(b=>!group||b.group===group);
+ const q=String(query||'').trim();
  if(!q)return base;
  const terms=searchTokens(q);
  if(!terms.length)return [];
+ if(/^\d+(?:[.,]0+)?$/.test(q))
+  return base.filter(b=>normalizeCode(b.code)===normalizeCode(q));
  const uniqueGroups=[...new Set(base.map(b=>b.group).filter(Boolean))];
- // A recognized group/series query gets ONLY the matching Excel groups.
- // "YDUS" must never match a book belonging to a different group just
- // because YDUS appears in its title. Same for "DUSDATA 1+2".
  const matchingGroups=new Set(uniqueGroups.filter(name=>containsTokenSequence(name,terms)));
+ // Explicit complete group/series queries retain their original scope.
  if(matchingGroups.size)return base.filter(b=>matchingGroups.has(b.group));
- // Otherwise search strictly by book code/title, never by group substring.
- return base.filter(b=>containsTokenSequence(b.code,terms)||containsTokenSequence(b.name,terms));
+ return base.filter(b=>normalizeCode(b.code)===normalizeCode(q)||
+  matchesBookWords(b.name,terms)||matchesBookWords(b.group,terms));
+}
+function filteredBooks(){
+ return searchCatalog(state.catalog,$('groupFilter').value,$('bookSearch').value);
 }
 function renderCatalog(){
  const results=filteredBooks();$('catalogCount').textContent=results.length+' kayıt';
