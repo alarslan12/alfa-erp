@@ -43,3 +43,10 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Protetik/Restoratif Diş Tedavisi ile kısaltılmış başlıklar yalnız tam yayın/seri eşleşmesinde birleştirilir; yerel doğrulanmış kitap kimliği takma adları kapak indeksine eklenir.
 - Güncel kod ve doğrulanmış başlık eşleşiyorsa en yeni görsel seçilir; eski kodlu farklı içerikli çakışmalar manuel incelemeye bırakılır. Dondurulmuş arşiv görselleri korunur.
 - 6 odaklı regresyon senaryosu eklendi. Kullanıcı bilgisayarındaki kapak klasörü değiştirilmedi; CI ve sürüm yayını ayrıca doğrulanmalı.
+
+
+## 22.12.2026 — Kitap görünürlüğü filtresi
+- Kitap Seç bölümünde Tüm kitaplar (varsayılan), Sayfa sayısı girilmiş ve Sayfa sayısı girilmemiş seçenekleri.
+- Arama, grup filtresi, görünenleri ekleme ve hızlı grup ekleme aynı görünürlük kuralını kullanır. Seçili afiş kitapları ve arşiv filtre değişiminden etkilenmez.
+- Mevcut Banner Excel okuyucusu boş/geçersiz sayfa sayısını zaten null olarak alıyor; kod/başlık, kapak eşleştirme ve afiş üretimi korunur. Excel, ERP, mobil, satış ve fiyatlandırma kaynakları değişmedi.
+- Yerel Banner regresyonu: 13/13 geçti; boş sayfalı gerçek Excel kaydı, kapak görseli, render, arşiv ve JS filtre/toplu ekleme test edildi. Windows CI ve Suite yayını ayrı doğrulanacak.
