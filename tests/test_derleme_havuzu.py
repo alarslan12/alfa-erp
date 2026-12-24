@@ -176,6 +176,36 @@ class DerlemeHavuzuTests(unittest.TestCase):
                 ERPDatabase.yeni_siparis_olustur(None, data, self.items)
         self.assertEqual(self.store.list(), [])
 
+    def test_custom_spiral_limits_half_and_frozen_history(self):
+        from siparis_derleme_havuzu import DEFAULT_RATES
+        custom = [*DEFAULT_RATES, 60, 100, 120]
+        self.assertEqual([spiral_kurus(n, custom) for n in (1,60,61,100,101,120,121)],
+                         [3000,3000,3500,3500,4000,4000,4500])
+        self.store.save_vendor('Bir', custom)
+        self.store.save_vendor('İki', DEFAULT_RATES)
+        a, b = self.add(), self.add()
+        self.store.assign([a], 'Bir')
+        self.store.assign([b], 'İki')
+        self.assertEqual(fason_totals(self.store.list())['spiral_kurus'], 3*(4000+3000))
+        self.assertEqual(fason_totals([dict(self.store.get(a), yarim_baski=True)])['spiral_kurus'], 9000)
+        self.store.set_completed(a,True)
+        self.store.save_vendor('Bir', [*DEFAULT_RATES, 50, 75, 95], editing=True)
+        reopened = DerlemeHavuzu(self.root)
+        self.assertEqual(reopened.get(a)['tarife'], custom)
+        reopened.set_completed(a,False)
+        self.assertEqual(fason_totals([reopened.get(a)])['spiral_kurus'],13500)
+
+    def test_invalid_limits_keep_vendor_and_active_order(self):
+        from siparis_derleme_havuzu import DEFAULT_RATES
+        self.store.save_vendor('A',DEFAULT_RATES)
+        sid = self.add()
+        self.store.assign([sid], 'A')
+        for values in ([1], [0,2,3], [2,2,3], [10,20,15], [1,2,1000000], [1,2,3.5]):
+            with self.assertRaises(ValueError):
+                self.store.save_vendor('A', [*DEFAULT_RATES,*values], editing=True)
+            self.assertEqual(self.store.vendors()['A'],list(DEFAULT_RATES))
+            self.assertEqual(self.store.get(sid)['tarife'],list(DEFAULT_RATES))
+
     def test_vendor_prices_and_completion(self):
         a, b = self.add(), self.add()
         self.store.save_vendor('A', [10,20,100,200,300,400])

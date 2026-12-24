@@ -4,6 +4,13 @@
 
 **Son doğrulanmış kararlı Suite:** v2.5.9 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
+## 24.12.2026 · Sipariş takibi ve spiral tarifeleri
+
+- Üretim tabanı `587cab80` (PR #83), dal `feature/erp-spiral-tracking`. Merkezi v2.6.0 yayını istendi.
+- Fasoncu başına üç dahil üst sınır ve açık uçlu dördüncü aralık. Eski altı ücretli tarifeler 300, 400, 499 sınırlarıyla okunur. Tamamlanan işler kayıtlı fiyat ve sınırları korur.
+- Takip ekranında seçime bağlı işlem grupları, baskı filtreleri, geri alma onayı, dar pencerede satır düzeni. Katalog sayfalama ve derleme araç çubuğu düzeltmeleri.
+- Canlı Firebase, diğer uygulamaların iş mantığı ve ortak kurulum bu özellik dalında değişmez.
+
 ## 24.12.2026 · Yerel derleme havuzu ve sipariş kaydı
 
 - Üretim tabanı `196521bd` · `integration/erp-fason-20261224`. Kapsam ERP ve yerel SQLite. `database.py` kapsam denetiminde entegrasyon dosyasıdır.

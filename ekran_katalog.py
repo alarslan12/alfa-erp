@@ -367,11 +367,11 @@ class KatalogView(QWidget):
     def reset_results(self,*args):self.page=0;self.refresh_grid()
     def _column_count(self):
         # Görünür katalog genişliğini kullan; tüm pencere genişliğini değil.
-        available=max(400,self.scroller.viewport().width()-12)
-        return max(2,min(6,available//184))
+        available=max(1,self.scroller.viewport().width()-12)
+        return max(1,min(6,available//184))
     def refresh_grid(self):
         clear_layout(self.grid);self.last_filter=self.filtered();n=len(self.last_filter)
-        pages=max(1,(n+PAGE_SIZE-1)//PAGE_SIZE);self.page=min(self.page,pages-1)
+        pages=max(1,(n+PAGE_SIZE-1)//PAGE_SIZE);self.page=max(0,min(self.page,pages-1))
         shown=self.last_filter[self.page*PAGE_SIZE:(self.page+1)*PAGE_SIZE]
         columns=self._column_count()
         self._visible_cards=[]
@@ -380,7 +380,10 @@ class KatalogView(QWidget):
             self.grid.addWidget(card,i//columns,i%columns)
             self._visible_cards.append(card)
         for col in range(9):self.grid.setColumnStretch(col,1 if col<columns else 0)
-        self.grid.setRowStretch((len(shown)+columns-1)//columns,1)
+        if hasattr(self,'_spacer_row'):
+            self.grid.setRowStretch(self._spacer_row,0)
+        self._spacer_row=(len(shown)+columns-1)//columns
+        self.grid.setRowStretch(self._spacer_row,1)
         self.result_label.setText(f'{n} sonuç');self.page_text.setText(f'{self.page+1} / {pages}')
         self.prev.setEnabled(self.page>0);self.next.setEnabled(self.page+1<pages)
     def resizeEvent(self,event):
@@ -508,7 +511,8 @@ class KatalogView(QWidget):
         self.telafi_notice.setVisible(enabled)
 
     def make_order(self, local=False):
-        if not self.cart:return
+        if not self.cart:
+            return error(self,'Sepet boş. Önce kitap ekleyin.')
         if local and self._local_order_sink is None:return
         if not self.shipping.text().strip():
             self.shipping.setFocus()

@@ -532,10 +532,10 @@ class SiparisEditor(QDialog):
             row_box=QWidget()
             row_box.setObjectName('TrackActionsRow')
             row_box.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
-            row_box.setFixedHeight(34)
+            row_box.setFixedHeight(40)
             row_layout=QHBoxLayout(row_box)
             row_layout.setContentsMargins(0,0,0,0)
-            row_layout.setSpacing(4)
+            row_layout.setSpacing(7)
             self._bulk_row_widgets.append(row_box)
             self._bulk_action_rows.append(row_layout)
             toolbar_lay.addWidget(row_box)
@@ -556,12 +556,12 @@ class SiparisEditor(QDialog):
         pending_row = QHBoxLayout(self.pending_filters)
         pending_row.setContentsMargins(0, 0, 0, 0)
         pending_row.setSpacing(0)
-        self.only_unprepared = button('◯  Hazırlanmayanlar', 'TrackUnpreparedToggle')
+        self.only_unprepared = button('◯  Hazır değil', 'TrackUnpreparedToggle')
         self.only_unprepared.setCheckable(True)
         self.only_unprepared.setFixedHeight(28)
         self.only_unprepared.setToolTip('Henüz hazırlanması tamamlanmayan kitaplar')
         self.only_unprepared.toggled.connect(self.toggle_unprepared)
-        self.only_unboxed = button('◯  Kolilenmeyenler', 'TrackUnboxedToggle')
+        self.only_unboxed = button('◯  Koli bekliyor', 'TrackUnboxedToggle')
         self.only_unboxed.setCheckable(True)
         self.only_unboxed.setFixedHeight(28)
         self.only_unboxed.setToolTip('Henüz tamamı kolilenmeyen kitaplar')
@@ -574,38 +574,31 @@ class SiparisEditor(QDialog):
         self.only_unboxed.setChecked(self._pending_mode=='koli')
         self.only_unprepared.blockSignals(False)
         self.only_unboxed.blockSignals(False)
-        self.only_unprepared.setText(('●' if self._pending_mode=='hazir' else '◯')+'  Hazırlanmayanlar')
-        self.only_unboxed.setText(('●' if self._pending_mode=='koli' else '◯')+'  Kolilenmeyenler')
+        self.only_unprepared.setText(('●' if self._pending_mode=='hazir' else '◯')+'  Hazır değil')
+        self.only_unboxed.setText(('●' if self._pending_mode=='koli' else '◯')+'  Koli bekliyor')
 
-        segments=[]
-        for title,positive,negative,operation,role in (
-            ('HAZIRLAMA','Hazırla','Geri al','hazir','TrackActionReady'),
-            ('KOLİLEME','Kolile','Geri al','koli','TrackActionBoxed'),
+        segments = []
+        self.stage_actions = {}
+        for title, positive, operation, role in (
+            ('Hazırlama', 'Hazırla', 'hazir', 'TrackActionReady'),
+            ('Kolileme', 'Kolile', 'koli', 'TrackActionBoxed'),
         ):
             segment = QFrame()
             segment.setObjectName(role)
+            segment.setAccessibleName(title)
             segment_row = QHBoxLayout(segment)
-            segment.setFixedHeight(32)
-            segment_row.setContentsMargins(4,1,4,1)
-            segment_row.setSpacing(3)
-            caption = text(title, 'TrackActionLabel')
-            caption.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-            caption.setMinimumWidth(0)
-            segment_row.addWidget(caption)
-            plus = button(positive,'TrackBulkPositive')
-            plus.setFixedHeight(28)
+            segment_row.setContentsMargins(5, 2, 5, 2)
+            segment_row.setSpacing(5)
+            plus = button(positive, 'TrackBulkPositive')
             plus.setAccessibleName(f'Seçilen kitapları {positive.lower()}')
             plus.clicked.connect(lambda checked=False,target=operation:self.bulk(target))
-            minus = button(negative,'TrackBulkNegative')
-            minus.setFixedHeight(28)
+            minus = button('Geri al', 'TrackBulkNegative')
             minus.setAccessibleName(f'Seçilen kitapların {title.lower()} işlemini geri al')
+            minus.setToolTip(f'Seçili kitaplarda {title.lower()} durumunu sıfırla')
             minus.clicked.connect(lambda checked=False,target=operation:self.bulk_clear(target))
-            plus.setEnabled(status=='aktif')
-            minus.setEnabled(status=='aktif')
-            plus.setToolTip(f'Seçili kitapları {title.lower()} olarak işaretle')
-            minus.setToolTip(f'Seçili kitapların {title.lower()} işaretini geri al')
-            segment_row.addWidget(plus)
-            segment_row.addWidget(minus)
+            self.stage_actions[operation] = (plus, minus)
+            segment_row.addWidget(plus, 3)
+            segment_row.addWidget(minus, 2)
             segments.append(segment)
         pdf_actions = QWidget()
         pdf_actions_row = QHBoxLayout(pdf_actions)
@@ -622,21 +615,36 @@ class SiparisEditor(QDialog):
             compile_selected.setToolTip('Seçili kitapların orijinal PDF dosyalarını baskı talimatıyla tek ZIP yap')
             compile_selected.clicked.connect(self.compile_selected_order)
             pdf_actions_row.addWidget(compile_selected, 1)
-        self._bulk_widgets=[self.select_all,self.print_filter,self.pending_filters,*segments,pdf_actions]
-        # Qt's stylesheet geometry overrides QWidget.setFixedHeight during
-        # polish/theme changes. Use local size-only rules (colors still come
-        # from the app theme) before calculating each group's size hint.
-        compact_rule="QPushButton {min-height:26px;max-height:26px;padding:0 5px;margin:0;font-size:13px;font-weight:850;}"
+        self.print_filter.buttons['SB'].setText('SB')
+        self.print_filter.buttons['RNK'].setText('RNK')
+        self._bulk_widgets = [self.select_all, *segments, self.print_filter, self.pending_filters, pdf_actions]
+        # Keep theme colors and focus cues. A lower edge recedes on press.
+        compact_rule = """
+            QPushButton {min-height:26px; max-height:26px; margin:0;
+                         padding:0 9px; font-size:13px; font-weight:750; border-radius:8px;}
+            QPushButton#TrackBulkPositive, QPushButton#TrackBulkNegative,
+            QPushButton#TrackSelectAllToggle, QPushButton#PdfAction {
+                border-bottom:3px solid rgba(0,0,0,95); border-top:1px solid rgba(255,255,255,90);}
+            QPushButton:pressed {border-bottom:1px solid rgba(0,0,0,80); padding-top:2px;}
+            QPushButton:focus {border:2px solid #559de0;}
+        """
         for control in self._bulk_widgets:
             control.setParent(toolbar)
-            buttons=[control] if isinstance(control,QPushButton) else control.findChildren(QPushButton)
+            buttons = [control] if isinstance(control,QPushButton) else control.findChildren(QPushButton)
             for action in buttons:
                 action.setStyleSheet(compact_rule)
                 action.ensurePolished()
+                sample = '☐ Hepsini seç' if action is self.select_all else action.text()
+                span = action.fontMetrics().horizontalAdvance(sample) + 6
+                action.setStyleSheet(compact_rule + f'QPushButton {{min-width:{span}px;}}')
+                action.ensurePolished()
             if control in (self.pending_filters,*segments):
-                control.setStyleSheet("QFrame {min-height:30px;max-height:30px;padding:0;margin:0;}")
+                control.setStyleSheet('QFrame {min-height:35px;max-height:35px;border-radius:16px;padding:0;margin:0;}')
             control.ensurePolished()
-            if control.layout():control.layout().activate()
+            if control.layout():
+                control.layout().activate()
+        self.select_all.setMinimumWidth(max(self.select_all.minimumWidth(),
+            self.select_all.fontMetrics().horizontalAdvance('✓ 9999 seçili') + 30))
         self.body_lay.addWidget(toolbar)
 
         self.code_checks = {}
@@ -800,12 +808,13 @@ class SiparisEditor(QDialog):
         available=max(1,self.body.width()-14)
         groups=[[]]
         used=0
-        for control in controls:
-            width=max(control.minimumWidth(),control.minimumSizeHint().width(),control.sizeHint().width())
-            if groups[-1] and used+4+width>available:
+        widths = [max(c.minimumWidth(), c.minimumSizeHint().width(), c.sizeHint().width()) for c in controls]
+        wrap = sum(widths) + 7*(len(widths)-1) > available
+        for control, width in zip(controls, widths):
+            if groups[-1] and (used+7+width>available or (wrap and control is self.print_filter)):
                 groups.append([])
                 used=0
-            used+=width+(4 if groups[-1] else 0)
+            used+=width+(7 if groups[-1] else 0)
             groups[-1].append(control)
         signature=tuple(len(group) for group in groups)
         if self._bulk_toolbar_layout_mode==signature:return
@@ -820,7 +829,7 @@ class SiparisEditor(QDialog):
         for index,row in enumerate(self._bulk_row_widgets):
             row.setVisible(index<len(groups))
         margins=self.track_toolbar.layout().contentsMargins()
-        self.track_toolbar.setFixedHeight(margins.top()+margins.bottom()+2+34*len(groups)+3*(len(groups)-1))
+        self.track_toolbar.setFixedHeight(margins.top()+margins.bottom()+2+40*len(groups)+3*(len(groups)-1))
 
     def _needs_preparation(self, code):
         order=self.current()
@@ -846,10 +855,11 @@ class SiparisEditor(QDialog):
             self.only_unboxed.blockSignals(True)
             self.only_unboxed.setChecked(False)
             self.only_unboxed.blockSignals(False)
-            self.only_unboxed.setText('◯  Kolilenmeyenler')
+            self.only_unboxed.setText('◯  Koli bekliyor')
+        self.select_everything(False)
         self._pending_mode = 'hazir' if enabled else ('koli' if self.only_unboxed.isChecked() else None)
         self.only_unprepared.setText(
-            '●  Hazırlanmayanlar' if enabled else '◯  Hazırlanmayanlar')
+            '●  Hazır değil' if enabled else '◯  Hazır değil')
         self.reflow_track()
 
     def toggle_unboxed(self, enabled):
@@ -857,10 +867,11 @@ class SiparisEditor(QDialog):
             self.only_unprepared.blockSignals(True)
             self.only_unprepared.setChecked(False)
             self.only_unprepared.blockSignals(False)
-            self.only_unprepared.setText('◯  Hazırlanmayanlar')
+            self.only_unprepared.setText('◯  Hazır değil')
+        self.select_everything(False)
         self._pending_mode = 'koli' if enabled else ('hazir' if self.only_unprepared.isChecked() else None)
         self.only_unboxed.setText(
-            '●  Kolilenmeyenler' if enabled else '◯  Kolilenmeyenler')
+            '●  Koli bekliyor' if enabled else '◯  Koli bekliyor')
         self.reflow_track()
 
     def _visible_track_codes(self):
@@ -875,15 +886,34 @@ class SiparisEditor(QDialog):
         all_selected=bool(visible) and all(self.code_checks[c].isChecked() for c in visible)
         self.select_all.blockSignals(True)
         self.select_all.setChecked(all_selected)
-        self.select_all.setText('✓ Tümü' if all_selected else '☐ Hepsini seç')
+        count = sum(self.code_checks[c].isChecked() for c in visible)
+        self.select_all.setText(f'✓ {count} seçili' if all_selected else
+                                f'{count}/{len(visible)} seçili' if count else '☐ Hepsini seç')
+        self.select_all.setAccessibleName(f'Hepsini seç · {count} / {len(visible)} kitap seçili')
         self.select_all.setEnabled(bool(visible))
         self.select_all.blockSignals(False)
+        order = self.current()
+        active = bool(order and self.db.siparis_durumu(order) == 'aktif' and not pending_notice(order))
+        chosen = [item for item in (order or {}).get('kitaplar', [])
+                  if self._variant_matches(item) and str(item['kod']) in self.code_checks
+                  and self.code_checks[str(item['kod'])].isChecked()]
+        ready = all(int(row.get('hazir',0)) == int(row['adet']) for row in chosen)
+        for stage, (advance, undo) in self.stage_actions.items():
+            remaining = sum(int(row['adet']) - int(row.get(stage,0)) for row in chosen)
+            allowed = stage == 'hazir' or ready
+            advance.setEnabled(active and allowed and remaining > 0)
+            undo.setEnabled(active and any(int(row.get(stage,0)) > 0 for row in chosen))
+            advance.setToolTip('Önce kitap seçin' if not chosen else
+                               'Önce seçilen tüm kitapları hazırlayın' if not allowed else
+                               f'{remaining} adet kaldı')
 
     def reflow_track(self):
         if not self.track_scroll or not hasattr(self,'track_cards_grid'):
             return
         width=self.track_scroll.viewport().width()
-        cols=4 if width>=1480 else 3 if width>=1100 else 2 if width>=735 else 1
+        # Include margins, borders, translated labels and multi-digit counters.
+        minimum = max((max(370, card.minimumSizeHint().width()) for card in self._track_cards), default=370)
+        cols = min(4, max(1, (width-2)//(minimum+10)))
         visible_codes=self._visible_track_codes()
         matched={(str(i.get('kod')),str(i.get('tur','SB')).upper()) for i in (self.current() or {}).get('kitaplar',[]) if self._variant_matches(i)}
         for key,entry in self.track_variant_widgets.items():
@@ -944,11 +974,11 @@ class SiparisEditor(QDialog):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(4)
             tag = text(label, 'TrackStepLabel')
-            tag.setFixedWidth(40)
+            tag.setMinimumWidth(max(40, tag.fontMetrics().horizontalAdvance(label)+6))
             row.addWidget(tag)
             count_label = text(f'{count}/{amount}', 'TrackStepCount')
             count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            count_label.setMinimumWidth(34)
+            count_label.setMinimumWidth(max(40, count_label.fontMetrics().horizontalAdvance(f'{amount}/{amount}')+10))
             row.addWidget(count_label)
             pills=TrackProgressPills(field,count,amount,frame)
             entry[field+'_pills']=pills
@@ -967,6 +997,11 @@ class SiparisEditor(QDialog):
                                  self.step_progress(c, k, f, 1))
             entry['buttons'][(field, 1)] = plus
             row.addWidget(plus)
+            for step in (minus, plus):
+                step.setFixedSize(28, 28)
+                step.setAccessibleName(step.toolTip())
+                step.setStyleSheet("QPushButton {min-width:24px; max-width:24px; min-height:24px; max-height:24px; border-radius:8px; border-bottom:3px solid rgba(0,0,0,95);"
+                                   "padding:0; font-weight:800;} QPushButton:pressed {padding-top:2px;border-bottom:0;}")
             layout.addLayout(row)
             entry[field] = count_label
         self.track_variant_widgets[(code, kind)] = entry
@@ -1137,6 +1172,11 @@ class SiparisEditor(QDialog):
             return error(self,'Önce sipariş güncellemesini okuyup onaylayın.')
         chosen = [item for item in order.get('kitaplar', [])
                   if str(item.get('kod')) in codes and self._variant_matches(item)]
+        if not chosen:
+            return
+        if target == 'hazir' and any(int(item.get('koli',0)) for item in chosen):
+            if not confirm(self, 'Hazırlamayı geri almak seçili kitapların kolilemesini de sıfırlar. Devam edilsin mi?'):
+                return
         originals = [(item, int(item.get('hazir',0)), int(item.get('koli',0)))
                      for item in chosen]
         try:
