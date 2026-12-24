@@ -20,7 +20,7 @@ class IncrementalCovers(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root=Path(tmp.name)
+        self.root=Path(tmp.name).resolve()
         self.pdf=self.root/'pdfs'
         self.pdf.mkdir()
         self.lib=PdfKutuphane(self.root)
@@ -141,11 +141,12 @@ class IncrementalCovers(unittest.TestCase):
             for _ in range(180):
                 QTest.qWait(25)
                 if ready() and page._cover_worker is None:return
-            self.fail(page.pdf_status.text())
+            self.fail((page.pdf_status.text(),page._cover_watch.directories(),str(sub),
+                       page._cover_timer.isActive(),page._cover_worker is not None))
         page.generate_pdf_covers()
         self.books.append(dict(kod='4',isim='Ek',sayfa=110))
         page.generate_pdf_covers()
-        wait_for(lambda:page._cover_library and str(sub) in page._cover_watch.directories()
+        wait_for(lambda:page._cover_library and sub in {Path(p).resolve() for p in page._cover_watch.directories()}
                  and not page._cover_timer.isActive())
         (sub/'4.pdf').write_bytes(b'added after startup')
         wait_for(lambda:(self.target/'4.jpg').exists())

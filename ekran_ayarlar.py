@@ -308,7 +308,7 @@ class SettingsPage(QWidget):
 
     def _directory_changed(self, path):
         # A burst of copies or moves should produce just one background check.
-        self._changed_dirs.add(path)
+        self._changed_dirs.add(Path(path))
         self.schedule_cover_check()
 
     def schedule_cover_check(self):
@@ -339,9 +339,10 @@ class SettingsPage(QWidget):
             self._cover_library.invalidate_directory(path)
         self._changed_dirs.clear()
         # Don't start another pass for JPEGs and the manifest written by this worker.
-        output=str(self.pdf.data_dir/'kapaklar'/'pdf_otomatik')
-        if output in self._cover_watch.directories():
-            self._cover_watch.removePath(output)
+        output=self.pdf.data_dir/'kapaklar'/'pdf_otomatik'
+        watched={Path(raw):raw for raw in self._cover_watch.directories()}
+        if output in watched:
+            self._cover_watch.removePath(watched[output])
         worker=CoverWorker(self.pdf.data_dir,codes,self,library=self._cover_library,force=self._cover_force)
         self._cover_force=False
         self._cover_worker=worker
@@ -360,12 +361,15 @@ class SettingsPage(QWidget):
         if counts.get('message'):
             self.pdf_status.setText(counts['message'])
             return
-        wanted={str(path) for path in self._cover_library.directories}
+        # Compare Windows paths by components and case, keep Qt's exact handles for removal.
+        wanted=set(self._cover_library.directories)
         manual=self.pdf.data_dir/'kapaklar'
-        wanted.update((str(manual),str(manual/'pdf_otomatik')))
-        watched=set(self._cover_watch.directories())
-        if watched-wanted:self._cover_watch.removePaths(list(watched-wanted))
-        if wanted-watched:self._cover_watch.addPaths(list(wanted-watched))
+        wanted.update((manual,manual/'pdf_otomatik'))
+        watched={Path(raw):raw for raw in self._cover_watch.directories()}
+        remove=watched.keys()-wanted
+        add=wanted-watched.keys()
+        if remove:self._cover_watch.removePaths([watched[p] for p in remove])
+        if add:self._cover_watch.addPaths([str(p) for p in add])
         result=(
             f"PDF klasörü: {counts.get('pdf_found',0)} dosya · "
             f"Eşleşen kitap: {counts.get('matched',0)} · "
@@ -404,7 +408,7 @@ class SettingsPage(QWidget):
         if self._cover_worker is worker:
             self._cover_worker=None
             output=self.pdf.data_dir/'kapaklar'/'pdf_otomatik'
-            if not self._cover_stopping and str(output) not in self._cover_watch.directories() and output.is_dir():
+            if not self._cover_stopping and output not in map(Path,self._cover_watch.directories()) and output.is_dir():
                 self._cover_watch.addPath(str(output))
             if self._cover_pending:
                 self._cover_pending=False
