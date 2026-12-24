@@ -499,11 +499,7 @@ class KatalogView(QWidget):
         self.cart.pop(code,None);self.db.sepeti_yaz(self.cart);self.update_cart();self.refresh_grid()
     def clear_cart(self):
         if self.cart and not confirm(self,'Sepetteki tüm kitaplar temizlensin mi?'):return
-        self.cart.clear()
-        try:
-            self.db.sepeti_yaz(self.cart)
-        except OSError:
-            error(self,'Sipariş kaydedildi ancak diskteki sepet temizlenemedi. Tekrar göndermeyin.');self.update_cart();self.refresh_grid()
+        self.cart.clear();self.db.sepeti_yaz(self.cart);self.update_cart();self.refresh_grid()
     def _compensation_changed(self,enabled):
         # The normal price must never leak into the compensation order.
         if enabled:

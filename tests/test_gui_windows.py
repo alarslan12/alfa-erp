@@ -316,7 +316,20 @@ class WindowsGuiTests(unittest.TestCase):
                             self.assertEqual(win.catalog.cart[code]['SB'],2)
                         self.assertEqual(alert.call_count,4)
                     self.assertIsNone(win._derleme_store)
+                    with patch('ekran_katalog.confirm', return_value=True), \
+                         patch.object(win.catalog, 'update_cart', wraps=win.catalog.update_cart) as rendered:
+                        win.catalog.clear_cart()
+                        rendered.assert_called_once()
+                        self.assertFalse(win.catalog.cart)
+                    win.catalog.cart={code:{'SB':2,'RNK':0}}
                     win.catalog.revenue.setValue(35.50)
+                    with patch('ekran_katalog.error') as alert, \
+                         patch.object(win.catalog, '_local_order_sink', return_value=None), \
+                         patch.object(win.db, 'yeni_siparis_olustur', return_value=None):
+                        win.catalog.make_order(local=True)
+                        win.catalog.make_order()
+                        self.assertEqual(alert.call_count,2)
+                        self.assertEqual(win.catalog.cart[code]['SB'],2)
                     before=len(win.db.siparisler)
                     with patch.object(win.db,'yeni_siparis_olustur',side_effect=AssertionError('Cloud route used')) as cloud:
                         win.catalog.make_order(local=True)
