@@ -6,6 +6,15 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.6.1", "Otomatik kapak kontrolü, sipariş takibi ve fasoncu yönetimi", [
+        "Excel kataloğu güncellenince yeni kitaplar, sayfa bilgisi eklenen kayıtlar ve eksik kapaklar kontrol edilir. PDF klasörüne eklenen dosyalar otomatik algılanır. Sağlam kapaklar ve elle eklenen görseller korunur.",
+        "Personel ve Yönetici eşitleme sonrasında aynı ortak sipariş numarasını gösterir. Yerel derlemeler D numaralarıyla ayrı kalır.",
+        "Sipariş sekmeleri pencere başlığına taşındı. Hazırla ve Kolile gruplarındaki Tümü kutuları görünen kitapları seçer. Ana pencerenin kapatma düğmesi tüm detay sekmelerini kapatır. ZIP işlemleri Yerel Derlemeler ekranında kalır.",
+        "Yarım baskı sipariş oluştururken veya düzenlerken seçilir. Yalnızca seçili siparişlerde durum etiketi ve kitap başına baskı yüzü gösterilir.",
+        "Fasoncu sekmesine sağ tıklayarak adı ve fiyatları değiştirebilir veya fasoncuyu silebilirsiniz. Spiral aralıkları ayrı ayrı ayarlanır. Aktif işler silme sonrasında Atanmadı grubuna geçer. Bitmiş işlerin tarifeleri korunur.",
+        "Yerel derleme listesinde aynı kitabın SB ve RNK adetleri tek kapakta gösterilir. Kitaplar ayrıntı ekranında yan yana dizilir.",
+        "Kırmızı renk körlüğü modunda hazırlama ve kolileme için sarı ve koyu mavi düğmeler, farklı çizgi desenleri ve yazılı durumlar kullanılır.",
+    ]),
     ("2.6.0", "Fasoncu tarifeleri ve sipariş takibi", [
         "Yerel derlemede kapaklı sipariş kartları, fasoncu ataması ve her fasoncuya ayrı sekme eklendi. Toplu ZIP dosyaları masaüstünde fasoncu adına göre ayrılır.",
         "SB ve renkli sayfa fiyatları, dört spiral ücreti ve ilk üç aralığın son sayfası fasoncuya özel kaydedilir. Yarım baskıda kitap başına baskı yüzü sayısı kullanılır. Bitmiş işler önceki tarifesini korur.",
