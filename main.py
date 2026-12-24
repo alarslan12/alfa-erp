@@ -710,9 +710,13 @@ class AlfaMain(QMainWindow):
         return self._derleme_store
 
     def add_local_derleme(self,info,items):
-        return self._local_derleme_store().add(info,items,self.db.katalog)
+        store=self._local_derleme_store()
+        sid=store.add(info,items,self.db.katalog)
+        return store.get(sid)['id']
 
     def local_derleme_created(self,sid):
+        if self._derleme_view is not None:
+            self._derleme_view.show_new_orders()
         self.statusBar().showMessage(f'✓ D{sid:03d} yerel derleme havuzuna kaydedildi.',6000)
 
     def open_derleme_status(self,status):
@@ -809,7 +813,7 @@ class AlfaMain(QMainWindow):
         toast=self._order_saved_toast
         bg,fg,edge,border=('#005477','#ffffff','#9be7ff',2) if colorblind_enabled() else ('#155740','#f4fff9','#55d6a7',1)
         toast.setStyleSheet(f'QLabel#OrderSavedToast {{background:{bg};color:{fg};border:{border}px solid {edge};border-radius:10px;font-size:14px;font-weight:800;padding:13px 21px;}}')
-        toast.setText('✓  Siparişiniz oluşturuldu.')
+        toast.setText('Sipariş kaydedildi · Bulut eşitlemesi bekleniyor' if self.db.pending_count else '✓  Siparişiniz oluşturuldu.')
         toast.adjustSize()
         host=self.centralWidget()
         toast.move(max(12,host.width()-toast.width()-24),

@@ -1667,15 +1667,15 @@ class ERPDatabase:
 
     def yeni_siparis_olustur(self, alanlar, kitaplar):
         """Katalog sepetini havuza ekler; eski JSON şemasını aynen kullanır."""
-        if not str(alanlar.get("kod", "")).strip():
+        if not str(alanlar.get("kod") or "").strip():
             raise ValueError("Kargo kodu / adres boş olamaz.")
-        is_telafi = "telafi" in tr_kucult(alanlar.get("siparis_turu", ""))
+        is_telafi = alanlar.get("siparis_turu") == "Telafi Sipariş"
         try:
             ciro = 0.0 if is_telafi else float(str(alanlar.get("ciro", 0)).replace(",", "."))
         except (TypeError, ValueError) as exc:
             raise ValueError("Ciro sayısal olmalı.") from exc
-        if not 0 <= ciro < 1_000_000_000:
-            raise ValueError("Ciro geçerli aralıkta değil.")
+        if not 0 <= ciro < 1_000_000_000 or (not is_telafi and ciro < 0.01):
+            raise ValueError("Normal sipariş için sıfırdan büyük bir ciro girin.")
         temiz = self._temiz_kitaplar(kitaplar)
         # ID yazımıyla sipariş kaydını tek dosyada bütünlüklü tutar.
         sid = max([0, self._son_id] + [int(s['id']) for s in self.siparisler if str(s.get('id','')).isdigit()]) + 1
@@ -1688,11 +1688,19 @@ class ERPDatabase:
         if note:
             yeni["order_note"] = note
             yeni["order_notice"] = make_notice(None, yeni)
+        previous_pending = self._pending.get(str(sid))
         self.siparisler.append(yeni)
         try:
             self.siparisleri_kaydet()
         except Exception:
             self.siparisler.pop()
+            # The outbox is persisted before the order file. Undo only this insert.
+            if self._pending.get(str(sid)) != previous_pending:
+                if previous_pending is None:
+                    self._pending.pop(str(sid), None)
+                else:
+                    self._pending[str(sid)] = previous_pending
+                self._write_outbox()
             raise
         # Sipariş dosyası otoritedir. Sayaç güncellemesi başarısız olsa bile
         # kalıcı siparişi var olmadığı sanıp tekrar oluşturmayız.
