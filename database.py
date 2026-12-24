@@ -256,7 +256,7 @@ class ERPDatabase:
                 str(order.get('siparis_turu') or ''),
                 round(float(order.get('ciro') or 0),2),
                 str(order.get('tarih') or ''), str(order.get('order_note') or ''),
-                revision(order), items)
+                revision(order), items, order.get('yarim_baski') is True)
 
     def _queue_changes(self,before):
         """No HTTP here: record current local state and a durable outbox only."""
@@ -571,6 +571,7 @@ class ERPDatabase:
             if (str(row.get('kod',''))!=str(remote.get('shipping_reference') or '') or
                 str(row.get('platform',''))!=str(remote.get('platform') or '') or
                 str(row.get('siparis_turu',''))!=str(remote.get('order_type') or '') or
+                (row.get('yarim_baski') is True)!=(remote.get('half_print') is True) or
                 abs(float(row.get('ciro') or 0)-float(remote.get('gross_amount') or 0))>0.009):
                 continue
             remote_lines=lines.get(str(row['bulut_id']),{})
@@ -706,6 +707,7 @@ class ERPDatabase:
             book=self.order_book_info(order,{'kod':code})
             catalog[code]=book
         converted=convert_mobile_order(row,lines,catalog)
+        converted['yarim_baski'] = row.get('half_print') is True
         for item in converted['kitaplar']:
             key=(str(item['kod']),str(item['tur']))
             record=identities[key[0]]
@@ -853,6 +855,8 @@ class ERPDatabase:
                 # A full sync also repairs already cached, same-version orders.
                 # Never replace their original lines or invalidate paid-day checks.
                 patch = {}
+                if 'half_print' in row and (local.get('yarim_baski') is True) != (row['half_print'] is True):
+                    patch['yarim_baski'] = row['half_print'] is True
                 number = siparis_numarasi({'bulut_siparis_no':row.get('order_number')})
                 if number and number != str(local.get('bulut_siparis_no')):
                     patch['bulut_siparis_no'] = int(number)
@@ -1258,6 +1262,7 @@ class ERPDatabase:
             "kod": str(alanlar["kod"]).strip(),
             "ciro": ciro,
             "siparis_turu": str(alanlar.get("siparis_turu", "")).strip(),
+            "yarim_baski": alanlar.get("yarim_baski", siparis.get("yarim_baski")) is True,
             "kitaplar": temiz,
         })
         try:
@@ -1691,6 +1696,7 @@ class ERPDatabase:
                 "platform": str(alanlar.get("platform", "Manuel"))[:100],
                 "kod": str(alanlar["kod"]).strip()[:500], "ciro": ciro,
                 "siparis_turu": str(alanlar.get("siparis_turu", ""))[:100],
+                "yarim_baski": alanlar.get("yarim_baski") is True,
                 "durum": "havuz", "kitaplar": temiz}
         note = clean_note(alanlar.get("order_note"))
         if note:

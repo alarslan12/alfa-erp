@@ -445,6 +445,8 @@ class Workstation:
                         previous["order_note"] = note
                     previous["platform"] = str(local.get("platform") or "")
                     previous["shipping_reference"] = str(local.get("kod") or "")
+                    if "yarim_baski" in local:
+                        previous["half_print"] = local["yarim_baski"] is True
                     previous["order_type"] = str(local.get("siparis_turu") or "")
                     previous["gross_amount"] = float(local.get("ciro") or 0)
                     previous["items"] = self._make_items(
@@ -490,6 +492,7 @@ class Workstation:
                          "status":str(local.get("durum") or "havuz"),
                          "platform":str(local.get("platform") or "Manuel"),
                          "shipping_reference":str(local.get("kod") or ""),
+                         "half_print":local.get("yarim_baski") is True,
                          "order_type":str(local.get("siparis_turu") or ""),
                          "gross_amount":float(local.get("ciro") or 0),
                          "shipping_fee":local.get("kargo_ucreti"),
