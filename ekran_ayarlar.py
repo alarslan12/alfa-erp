@@ -1,7 +1,7 @@
 """ALFA ERP desktop settings: appearance, notification tones and local PDF covers."""
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal, QTimer, Qt
+from PySide6.QtCore import QThread, Signal, QTimer, Qt, QFileSystemWatcher
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QComboBox,
     QFileDialog, QMessageBox, QStackedWidget, QLabel, QPushButton, QLineEdit, QCheckBox, QScrollArea, QSplitter
@@ -23,10 +23,12 @@ class CoverWorker(QThread):
     completed=Signal(dict)
     failed=Signal(str)
 
-    def __init__(self,data_dir,codes,parent=None):
+    def __init__(self,data_dir,codes,parent=None,*,library=None,force=False):
         super().__init__(parent)
         self.data_dir=Path(data_dir)
         self.codes=tuple(codes)
+        self.library=library
+        self.force=force
 
     def run(self):
         def progress(done,total):
@@ -35,7 +37,8 @@ class CoverWorker(QThread):
             if done==total or done%20==0:
                 self.progress.emit(done,total)
         try:
-            outcome=refresh_pdf_covers(self.data_dir,self.codes,progress=progress)
+            outcome=refresh_pdf_covers(self.data_dir,self.codes,progress=progress,
+                                       library=self.library,force=self.force)
             if not self.isInterruptionRequested():
                 self.completed.emit(outcome)
         except InterruptedError:
@@ -66,6 +69,18 @@ class SettingsPage(QWidget):
         self.config=config
         self.pdf=PdfKutuphane(Path(db.siparis_dosyasi).parent)
         self._cover_worker=None
+        self._cover_library=None
+        self._cover_timer=QTimer(self)
+        self._cover_timer.setSingleShot(True)
+        self._cover_timer.timeout.connect(self.generate_pdf_covers)
+        self._cover_watch=QFileSystemWatcher(self)
+        self._cover_watch.directoryChanged.connect(self._directory_changed)
+        if self.pdf.folder:
+            self._cover_watch.addPath(str(self.pdf.folder))
+        self._cover_pending=False
+        self._changed_dirs=set()
+        self._cover_force=False
+        self._cover_stopping=False
         self._excel_job=None
         self._excel_rows=[]
         root=QVBoxLayout(self)
@@ -166,7 +181,7 @@ class SettingsPage(QWidget):
         controls.addWidget(text('PDF kütüphanesi ve otomatik kitap kapakları','SettingsHeading'))
         note=QLabel('PDF dosya adında kitap kodu bulunması yeterli: '
             '31.pdf, kitap_31.pdf veya 31-endodonti.pdf. '
-            'Yalnızca ilk sayfa JPEG kapağa dönüştürülür. '
+            'Yeni PDF ve Excel değişiklikleri otomatik kontrol edilir. Sağlam kapaklar korunur. '
             'Elle eklediğin kapaklar korunur; PDF dosyaları internete yüklenmez.')
         note.setObjectName('SettingsHint')
         note.setWordWrap(True)
@@ -208,7 +223,7 @@ class SettingsPage(QWidget):
         if app:
             app.aboutToQuit.connect(self._stop_cover_worker)
         if self.pdf.folder:
-            QTimer.singleShot(2400,self.generate_pdf_covers)
+            self._cover_timer.start(2400)
         # Release checks are owned by the main window HUD.
 
     def _set_unknown_page_visibility(self,checked):
@@ -291,21 +306,44 @@ class SettingsPage(QWidget):
         except Exception as exc:
             QMessageBox.warning(self,'PDF',str(exc))
 
+    def _directory_changed(self, path):
+        # A burst of copies or moves should produce just one background check.
+        self._changed_dirs.add(path)
+        self.schedule_cover_check()
+
+    def schedule_cover_check(self):
+        if self.pdf.folder and not self._cover_stopping:
+            self._cover_timer.start(900)
+
     def rescan_pdf(self):
+        self._cover_force=True
         self.generate_pdf_covers()
 
     def generate_pdf_covers(self):
-        if self._cover_worker and self._cover_worker.isRunning():
-            self.pdf_status.setText('PDF kapak taraması zaten devam ediyor.')
+        self._cover_timer.stop()
+        if self._cover_stopping:return
+        if self._cover_worker is not None:
+            self._cover_pending=True
+            self.pdf_status.setText('Kapak kontrolü sürüyor. Son değişiklikler sıraya alındı.')
             return
         if not self.pdf.folder:
             self.pdf_status.setText('Kapak oluşturmak için PDF klasörü seç.')
             return
         codes=[{'kod':str(book.get('kod') or ''),
-                'isim':str(book.get('isim') or '')} for book in self.db.kitaplar]
+                'isim':str(book.get('isim') or ''), 'sayfa':book.get('sayfa',0)} for book in self.db.kitaplar]
         self.pdf_status.setText(
             f'{len(codes)} kitap kodu için PDF kapakları kontrol ediliyor…')
-        worker=CoverWorker(self.pdf.data_dir,codes,self)
+        if self._cover_library is None or self._cover_library.folder!=self.pdf.folder:
+            self._cover_library=PdfKutuphane(self.pdf.data_dir)
+        for path in self._changed_dirs:
+            self._cover_library.invalidate_directory(path)
+        self._changed_dirs.clear()
+        # Don't start another pass for JPEGs and the manifest written by this worker.
+        output=str(self.pdf.data_dir/'kapaklar'/'pdf_otomatik')
+        if output in self._cover_watch.directories():
+            self._cover_watch.removePath(output)
+        worker=CoverWorker(self.pdf.data_dir,codes,self,library=self._cover_library,force=self._cover_force)
+        self._cover_force=False
         self._cover_worker=worker
         worker.progress.connect(self._cover_progress)
         worker.completed.connect(self._covers_done)
@@ -318,9 +356,20 @@ class SettingsPage(QWidget):
         self.pdf_status.setText(f'PDF klasörü kontrol ediliyor: {done}/{total}')
 
     def _covers_done(self,counts):
+        if self._cover_stopping:return
+        if counts.get('message'):
+            self.pdf_status.setText(counts['message'])
+            return
+        wanted={str(path) for path in self._cover_library.directories}
+        manual=self.pdf.data_dir/'kapaklar'
+        wanted.update((str(manual),str(manual/'pdf_otomatik')))
+        watched=set(self._cover_watch.directories())
+        if watched-wanted:self._cover_watch.removePaths(list(watched-wanted))
+        if wanted-watched:self._cover_watch.addPaths(list(wanted-watched))
         result=(
             f"PDF klasörü: {counts.get('pdf_found',0)} dosya · "
             f"Eşleşen kitap: {counts.get('matched',0)} · "
+            f"Yeniden eşleştirilen: {counts.get('checked',0)} · "
             f"Yeni/güncel kapak: {counts.get('created',0)} · "
             f"Önbellekten: {counts.get('unchanged',0)} · "
             f"Elle eklenmiş kapak: {counts.get('manual',0)} · "
@@ -343,9 +392,10 @@ class SettingsPage(QWidget):
         self.pdf_status.setToolTip(result+"\n"+self.pdf_status.toolTip())
         main=self.window()
         covers=getattr(main,'covers',None)
-        if covers:
+        changed=set(counts.get('changed_codes',()))
+        if covers and changed:
             covers.refresh()
-            refresh_all_cover_labels()
+            refresh_all_cover_labels(changed)
 
     def _covers_failed(self,message):
         self.pdf_status.setText('PDF kapak taraması tamamlanamadı: '+message)
@@ -353,6 +403,12 @@ class SettingsPage(QWidget):
     def _cover_finished(self,worker):
         if self._cover_worker is worker:
             self._cover_worker=None
+            output=self.pdf.data_dir/'kapaklar'/'pdf_otomatik'
+            if not self._cover_stopping and str(output) not in self._cover_watch.directories() and output.is_dir():
+                self._cover_watch.addPath(str(output))
+            if self._cover_pending:
+                self._cover_pending=False
+                self.schedule_cover_check()
 
     def _excel_settings_page(self):
         return self._staff_excel_page()
@@ -447,6 +503,8 @@ class SettingsPage(QWidget):
         dialog.exec()
 
     def _stop_cover_worker(self):
+        self._cover_stopping=True
+        self._cover_timer.stop()
         worker=self._cover_worker
         if worker is not None:
             try:

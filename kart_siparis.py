@@ -176,6 +176,10 @@ class ProgressCover(QLabel):
         self.setPixmap(pix)
         self.update()
 
+    def reload_cover_from_disk(self):
+        self._path = self.covers_ref.path(self.book) if self.covers_ref else None
+        self.set_thumb_size(self._target_w,self._target_h,force=True)
+
     def refresh_cover_theme(self):
         # Gerçek kapakları önbellekten kullan; yalnızca çizilmiş placeholder
         # tema değişikliğinde yeniden üretilsin.

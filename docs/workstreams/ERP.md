@@ -4,6 +4,14 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
+## 25.12.2026 · Artımlı PDF kapak kontrolü
+
+- `4e131bd1` tabanlı `integration/erp-incremental-covers`. Önceki PR #89. Personel ve Yönetici aynı yerel PDF eşleştiricisini kullanır. Suite sürümü ve diğer uygulamalar değişmedi.
+- Katalog revizyonu uygulandığında, PDF klasörü değiştiğinde veya üretilen JPEG silindiğinde arka planda kontrol yapılır. Aktif işlem sırasında gelen değişiklikler tek sonraki kontrole alınır. Klasör bildirimini desteklemeyen disklerde Ayarlar içindeki Tara ve kapakları güncelle düğmesi yeniden listeleme yapar.
+- PDF yolu, boyutu, değişim zamanı, başlık, sayfa bilgisinin varlığı ve JPEG bilgisi karşılaştırılır. Eksik veya hatalı kayıtlar ve yeni adaylar yeniden sorgulanır. Hazır kartlarda yalnız etkilenen kodlar yenilenir. Eski v3 kayıtları okunur. Manuel kapaklar ve kaynak PDF dosyaları değiştirilmez.
+- Yerel testte 303 örnek dosya, sıcak önbellek, yedi kontrolün ortancası yaklaşık 114 ms → 30 ms. Tekrar eşleştirme ve JPEG üretimi sıfır. Bu ölçüm ilk PDF oluşturma süresini ve Windows disk gecikmesini kapsamaz.
+- Firebase, Rules ve Hosting değişmedi. Kurulum ayrı ortak yayınla dağıtılır.
+
 ## 25.12.2026 · Fasoncu kartları, yarım baskı ve protan renkleri
 
 - `03edff48` tabanlı `integration/erp-compact-vendor-protan` dalı. Önceki PR #88. ERP Personel ve Yönetici ile ortak masaüstü kayıt katmanı. Diğer uygulamalar, sürüm, Hosting ve Rules değişmedi.
