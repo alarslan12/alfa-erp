@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.6.0
+# ALFACOPYCENTER Suite v2.6.1
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,19 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_0.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_1.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.6.1 — Otomatik kapak kontrolü, sipariş takibi ve fasoncu yönetimi
+
+- Excel kataloğu güncellenince yeni kitaplar, sayfa bilgisi eklenen kayıtlar ve eksik kapaklar kontrol edilir. PDF klasörüne eklenen dosyalar otomatik algılanır. Sağlam kapaklar ve elle eklenen görseller korunur.
+- Personel ve Yönetici eşitleme sonrasında aynı ortak sipariş numarasını gösterir. Yerel derlemeler D numaralarıyla ayrı kalır.
+- Sipariş sekmeleri pencere başlığına taşındı. Hazırla ve Kolile gruplarındaki Tümü kutuları görünen kitapları seçer. Ana pencerenin kapatma düğmesi tüm detay sekmelerini kapatır. ZIP işlemleri Yerel Derlemeler ekranında kalır.
+- Yarım baskı sipariş oluştururken veya düzenlerken seçilir. Yalnızca seçili siparişlerde durum etiketi ve kitap başına baskı yüzü gösterilir.
+- Fasoncu sekmesine sağ tıklayarak adı ve fiyatları değiştirebilir veya fasoncuyu silebilirsiniz. Spiral aralıkları ayrı ayrı ayarlanır. Aktif işler silme sonrasında Atanmadı grubuna geçer. Bitmiş işlerin tarifeleri korunur.
+- Yerel derleme listesinde aynı kitabın SB ve RNK adetleri tek kapakta gösterilir. Kitaplar ayrıntı ekranında yan yana dizilir.
+- Kırmızı renk körlüğü modunda hazırlama ve kolileme için sarı ve koyu mavi düğmeler, farklı çizgi desenleri ve yazılı durumlar kullanılır.
 
 ## v2.6.0 — Fasoncu tarifeleri ve sipariş takibi
 

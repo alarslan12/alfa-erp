@@ -4,6 +4,12 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
 
+## 25.12.2026 · Suite v2.6.1 ortak yayın
+
+- `6e3ab5bc` tabanlı `integration/release-2-6-1`. Üretimdeki #87, #88, #89 ve #90 tek Windows paketinde toplanır.
+- Ortak kurulum sürümü, bileşen sürüm sabitleri ve yayın notları eşitlendi. Personel ve Yönetici birlikte güncellenmeli. Yeni spiral tarifeleri v2.6.0 ile geriye uyumlu değildir.
+- Banner Studio ve Print Center için işlev değişikliği yok. Firebase Rules ve Hosting etkilenmez. Yayın doğrulaması için GitHub Release ve SHA256SUMS.txt kontrol edilir.
+
 ## 25.12.2026 · Artımlı PDF kapak kontrolü
 
 - `4e131bd1` tabanlı `integration/erp-incremental-covers`. Önceki PR #89. Personel ve Yönetici aynı yerel PDF eşleştiricisini kullanır. Suite sürümü ve diğer uygulamalar değişmedi.
