@@ -279,7 +279,7 @@ class Sync(QObject):
             try:
                 self.db.confirm_outbox(batch,results)
                 notice_ids=[r.get('local_id') for r in results
-                            if isinstance(r,dict) and ('notice_state' in r or 'notice' in r or batch['kind'] in ('shipping_fee','return_state')) and r.get('local_id') is not None]
+                            if isinstance(r,dict) and ('order_number' in r or 'notice_state' in r or 'notice' in r or batch['kind'] in ('shipping_fee','return_state')) and r.get('local_id') is not None]
                 if notice_ids:
                     self.changed.emit(notice_ids)
                 self.isolate_batch=False

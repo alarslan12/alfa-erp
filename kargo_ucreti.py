@@ -1,4 +1,5 @@
 """Sipariş tamamlama sırasında güvenli, imleç kaydırmayan kargo gideri formu."""
+from utils import siparis_numarasi
 from decimal import Decimal, InvalidOperation
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -19,7 +20,7 @@ class ShippingCostDialog(QDialog):
         root=QVBoxLayout(self);root.setContentsMargins(20,20,20,18);root.setSpacing(12)
         caption='Telafi siparişi' if category=='telafi' else 'Normal açık adres siparişi'
         root.addWidget(text('▣  KARGO GİDERİNİ KAYDET','SettingsHeading'))
-        root.addWidget(text(f"Sipariş #{order.get('id')} · {caption}",'Muted'))
+        root.addWidget(text(f"Sipariş #{siparis_numarasi(order)} · {caption}",'Muted'))
         root.addWidget(text('Gerçekleşen kargo ücretini ekle veya düzelt.' if editing else 'Siparişi tamamlamadan önce gerçekleşen kargo ücretini gir.','SettingsHint',wrap=True))
         frame=QFrame();frame.setObjectName('OrderEditRevenueBox')
         row=QHBoxLayout(frame);row.setContentsMargins(10,6,10,6);row.setSpacing(5)

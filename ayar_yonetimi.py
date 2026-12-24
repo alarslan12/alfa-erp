@@ -905,7 +905,18 @@ def accessible_base_styles(styles, light=False):
         if role=='surface':
             # Preserve tonal hierarchy within the background band. In light
             # mode the original brighter colors remain nearer white.
-            amount=relative_luminance(color)
+            # Preserve warm/cool status cues instead of collapsing every fill to grey-blue.
+            import colorsys
+            hue, saturation, value = colorsys.rgb_to_hsv(
+                *(int(color[i:i+2],16)/255 for i in (1,3,5)))
+            amount = relative_luminance(color)
+            if saturation > .25 and value > .18:
+                warm = hue*360 < 72 or hue*360 >= 320
+                if warm:
+                    start, end = ('#fffaf0','#ffe29a') if light else ('#251f12','#57420b')
+                else:
+                    start, end = ('#f3fbff','#c2ebff') if light else ('#0b1c30','#064767')
+                return _mix_color(start,end,min(1,.24+(1-amount if light else amount*2.8)))
             return _mix_color(surface,limit,1-amount if light else min(1,amount*2.6))
         if role=='edge':return accessible_ink(color,light,3.2)
         return accessible_ink(color,light,4.7)
@@ -1011,6 +1022,36 @@ QFrame#OrderRow[orderFocused="true"] {{border:3px dashed {focus};}}
 """
 
 
+def stage_styles(light=False):
+    """Stage identity remains visible before a selection and on disabled actions."""
+    gold, blue = ('#755000','#005477') if light else ('#ffe36a','#9be7ff')
+    warm, cool = ('#fff3c2','#ddf5ff') if light else ('#40320e','#0b3855')
+    rules = []
+    for name, stage, edge, fill, action, ink, line in (
+        ('TrackActionReady','hazir',gold,warm,'#ffdf32','#332800','dashed'),
+        ('TrackActionBoxed','koli',blue,cool,'#65dfff','#082332','solid'),
+    ):
+        group = 'QFrame#TrackActionToolbar QFrame#'+name
+        rules.append(f"""
+{group}, {group}:hover {{background:{fill};border:2px {line} {edge};}}
+{group} QPushButton#TrackBulkPositive:enabled,
+QPushButton#TrackStep[stepStage="{stage}"]:enabled,
+QPushButton[pendingStage="{stage}"]:checked {{
+    background:{action};color:{ink};border:2px {line} {edge};font-weight:900;
+}}
+{group} QPushButton#TrackBulkPositive:disabled,
+QLabel#TrackStepLabel[stepStage="{stage}"],
+QLabel#TrackStepCount[stepStage="{stage}"] {{
+    color:{edge};background:{fill};border:1px {line} {edge};border-radius:5px;
+}}
+{group} QPushButton#TrackBulkNegative:enabled {{background:{fill};color:{edge};border:1px solid {edge};}}
+{group} QPushButton:focus,QPushButton#TrackStep[stepStage="{stage}"]:focus {{
+    border:2px dotted {ink};
+}}
+""")
+    return ''.join(rules)
+
+
 def apply_visual_preferences(config):
     """Apply saved independent mode to existing and newly created widgets."""
     from PySide6.QtWidgets import QApplication
@@ -1024,7 +1065,7 @@ def apply_visual_preferences(config):
     if enabled:
         light=name=='acik'
         tick=_accessible_indicator_asset(app,accessible_status_colors(light)['selected_ink'])
-        base=accessible_base_styles(base,light)+colorblind_styles(light)+accessible_control_styles(light,tick)
+        base=accessible_base_styles(base,light)+colorblind_styles(light)+accessible_control_styles(light,tick)+stage_styles(light)
     app.setStyleSheet(base+return_card_styles(name,enabled))
     from kart_siparis import refresh_accessible_order_widgets
     refresh_accessible_order_widgets()

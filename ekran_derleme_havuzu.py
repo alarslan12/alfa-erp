@@ -1,16 +1,17 @@
 """Yöneticiye özel, çevrimdışı fason sipariş takibi."""
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal, QStandardPaths
+from PySide6.QtCore import QSignalBlocker, QTimer, Qt, QThread, Signal, QStandardPaths
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGridLayout,
     QHeaderView, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QVBoxLayout, QWidget, QPlainTextEdit,
     QButtonGroup, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox,
-    QAbstractSpinBox, QFormLayout, QCheckBox, QTabBar, QDialogButtonBox, QSizePolicy)
+    QAbstractSpinBox, QFormLayout, QCheckBox, QTabBar, QSizePolicy)
 
+from temali_combo import AlfaTemaliCombo
 from pdf_kitap import PdfKutuphane
 from siparis_derleme_havuzu import (compile_snapshot, local_label, fason_totals,
-    DEFAULT_RATES, spiral_limits, export_folder, pdf_page_count)
+    DEFAULT_RATES, spiral_bands, export_folder, pdf_page_count)
 from widgets import button, confirm, error, text, cover_label, scrollable, order_edit_card, OrderCardGrid, configure_popup_window
 from utils import metin_eslesiyor_mu
 
@@ -30,6 +31,8 @@ def _margin(value):
 
 
 def _cost_breakdown(total):
+    if total.get('tarife_disi'):
+        return f"{total['tarife_disi']} kitap spiral aralıklarının dışında. Maliyet ve kâr hesaplanamadı."
     if total['eksik_kitap']:
         return (f"{_number(total['eksik_kitap'])} kitapta sayfa sayısı eksik; "
                 "kesin maliyet ve kâr hesaplanamıyor.")
@@ -41,10 +44,9 @@ def _cost_breakdown(total):
 
 def _tariff_text(rates=None):
     rates = rates or DEFAULT_RATES
-    a, b, c = spiral_limits(rates)
-    sb, color, *spiral = map(_money, rates[:6])
-    bands = ' / '.join(f'{label} s. {cost}' for label, cost in
-                       zip((f'1–{a}', f'{a+1}–{b}', f'{b+1}–{c}', f'{c+1}+'), spiral))
+    sb, color = map(_money, rates[:2])
+    bands = ' / '.join((f'{lo}–{hi}' if hi else f'{lo}+') + f' s. {_money(cost)}'
+                       for lo,hi,cost in spiral_bands(rates))
     return f'SB {sb}/sayfa · RNK {color}/sayfa · Spiral/kitap: {bands}'
 
 
@@ -517,7 +519,197 @@ class LocalDerlemeDialog(QDialog):
         self.cost_detail.setText(_cost_breakdown(total))
 
 
-class VendorChoice(QComboBox):
+class TariffDialog(QDialog):
+    """Keep changes in the dialog until the entire tariff is valid."""
+    def __init__(self, store, name=None, parent=None):
+        super().__init__(parent)
+        self.store, self.name, self.saved = store, name, None
+        self.rows = []
+        rates = store.vendors()[name] if name else DEFAULT_RATES
+        self.setWindowTitle('Tarifeyi düzenle' if name else 'Yeni fasoncu')
+        self.setObjectName('VendorTariff')
+        self.setMinimumWidth(490)
+        self.setStyleSheet("""
+            QDialog#VendorTariff QLineEdit#VendorName,
+            QDialog#VendorTariff QAbstractSpinBox {
+                min-height:26px; max-height:26px; padding:1px 8px;
+                border-radius:12px; font-size:13px; font-weight:650;
+            }
+            QDialog#VendorTariff QPushButton {
+                min-height:26px; max-height:26px; padding:1px 12px;
+                border-radius:13px; font-size:12px; font-weight:750;
+            }
+            QDialog#VendorTariff QPushButton#RemoveBand {
+                min-width:26px; max-width:26px; padding:0; font-size:16px;
+            }
+            QDialog#VendorTariff QLabel#BandLabel {font-size:12px;font-weight:750;}
+        """)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16,13,16,14)
+        root.setSpacing(9)
+        self.field = QLineEdit(name or '')
+        self.field.setObjectName('VendorName')
+        self.field.setMaxLength(60)
+        self.field.setAccessibleName('Fasoncu adı')
+        self.field.setPlaceholderText('Fasoncu adı')
+        self.field.setReadOnly(bool(name))
+        root.addWidget(self.field)
+        pages = QGridLayout()
+        self.costs = []
+        for i, label in enumerate(('Siyah-beyaz / sayfa','Renkli / sayfa')):
+            pages.addWidget(_plain(label, 'BandLabel'),0,i)
+            spin = self.number(rates[i], label, money=True)
+            self.costs.append(spin)
+            pages.addWidget(spin,1,i)
+        root.addLayout(pages)
+        heading = QHBoxLayout()
+        heading.addWidget(_plain('Spiral ücretleri','Title'))
+        heading.addStretch()
+        self.add_btn = button('+ Aralık ekle', 'Accent')
+        self.add_btn.clicked.connect(self.append_band)
+        heading.addWidget(self.add_btn)
+        root.addLayout(heading)
+        self.body = QWidget()
+        self.grid = QGridLayout(self.body)
+        self.grid.setContentsMargins(0,0,5,0)
+        self.grid.setSpacing(6)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        for col, label in enumerate(('Alt sınır','Üst sınır','Kitap başına')):
+            self.grid.addWidget(_plain(label,'BandLabel'),0,col)
+            self.grid.setColumnStretch(col, (3,3,4)[col])
+        self.scroll = scrollable(self.body)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        root.addWidget(self.scroll)
+        self.hint = _plain('', 'Muted', True)
+        root.addWidget(self.hint)
+        root.addWidget(_plain('Yarım baskıda baskı yüzü sayılır. Bitmiş işler eski tarifeyi korur.', 'Muted', True))
+        footer = QHBoxLayout()
+        footer.addStretch()
+        cancel = button('Vazgeç')
+        cancel.clicked.connect(self.reject)
+        self.save_btn = button('Kaydet','Accent')
+        self.save_btn.clicked.connect(self.save)
+        footer.addWidget(cancel)
+        footer.addWidget(self.save_btn)
+        root.addLayout(footer)
+        for low, high, cost in spiral_bands(rates) if name else [(1,0,DEFAULT_RATES[2])]:
+            self.insert_band(low,high,cost)
+        self.relayout()
+        self.save_btn.setDefault(True)
+
+    def number(self, value, label, *, money=False, upper=False):
+        spin = QDoubleSpinBox() if money else QSpinBox()
+        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        spin.setKeyboardTracking(False)
+        spin.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+        spin.setAccessibleName(label)
+        if money:
+            spin.setDecimals(2)
+            spin.setRange(0,999999.99)
+            spin.setSuffix(' TL')
+            spin.setValue(value/100)
+        else:
+            spin.setRange(0 if upper else 1,1000000)
+            if upper:
+                spin.setSpecialValueText('Sınırsız')
+                spin.setToolTip('Son aralık için 0 değeri sınırsız anlamına gelir.')
+            spin.setValue(value)
+        return spin
+
+    def insert_band(self, low, high, cents):
+        start = self.number(low,'Alt sınır')
+        stop = self.number(high,'Üst sınır',upper=True)
+        price = self.number(cents,'Spiral ücreti',money=True)
+        remove = button('×','RemoveBand')
+        remove.setToolTip('Aralığı kaldır')
+        row = (start, stop, price, remove)
+        self.rows.append(row)
+        start.valueChanged.connect(lambda n: self.follow(row,0,n))
+        stop.valueChanged.connect(lambda n: self.follow(row,1,n))
+        remove.clicked.connect(lambda: self.remove_band(row))
+
+    def follow(self, row, column, value):
+        if row not in self.rows:
+            return
+        i = self.rows.index(row)
+        if column == 0 and i:
+            other = self.rows[i-1][1]
+            with QSignalBlocker(other):
+                other.setValue(value-1)
+        elif column == 1 and value and i+1 < len(self.rows):
+            other = self.rows[i+1][0]
+            with QSignalBlocker(other):
+                other.setValue(value+1)
+        self.check()
+
+    def append_band(self):
+        end = self.rows[-1][1].value()
+        if not end or end >= 1000000:
+            self.rows[-1][1].setFocus()
+            self.rows[-1][1].selectAll()
+            self.hint.setText('Önce son satırın üst sınırını girin. Örneğin 101 yazarsanız yeni satır 102 ile başlar.')
+            return
+        self.insert_band(end+1,0,round(self.rows[-1][2].value()*100))
+        self.relayout()
+        stop = self.rows[-1][1]
+        stop.setFocus()
+        stop.selectAll()
+        QTimer.singleShot(0,self,lambda: self.scroll.ensureWidgetVisible(self.rows[-1][0]))
+
+    def remove_band(self,row):
+        if len(self.rows) == 1:
+            return
+        i = self.rows.index(row)
+        self.rows.pop(i)
+        for control in row:
+            self.grid.removeWidget(control)
+            control.hide()
+            control.deleteLater()
+        if i < len(self.rows):
+            self.rows[i][0].setValue(row[0].value())
+        self.relayout()
+
+    def relayout(self):
+        for i, row in enumerate(self.rows,1):
+            for col, control in enumerate(row):
+                self.grid.addWidget(control,i,col)
+                control.setAccessibleName(f"{i}. aralık " + ('alt sınır','üst sınır','ücret','sil')[col])
+            row[-1].setEnabled(len(self.rows)>1)
+        self.scroll.setFixedHeight(25+min(len(self.rows),5)*39)
+        self.check()
+        self.adjustSize()
+
+    def values(self):
+        return [*(round(spin.value()*100) for spin in self.costs),
+                [[a.value(),b.value(),round(p.value()*100)] for a,b,p,_ in self.rows]]
+
+    def check(self):
+        try:
+            bands = spiral_bands(self.values())
+        except ValueError as exc:
+            self.hint.setText(str(exc))
+            self.save_btn.setEnabled(False)
+            return False
+        self.save_btn.setEnabled(True)
+        low, end = bands[0][0], bands[-1][1]
+        if low > 1 or end:
+            self.hint.setText('Aralık dışındaki kitaplarda maliyet ve kâr gösterilmez.')
+        else:
+            self.hint.setText('Üst sınır dahildir. Son satırda 0 sınırsızdır.')
+        return True
+
+    def save(self):
+        if not self.check():
+            return
+        try:
+            self.saved = self.store.save_vendor(self.field.text(),self.values(),editing=bool(self.name))
+        except Exception as exc:
+            return error(self,str(exc))
+        self.accept()
+
+
+class VendorChoice(AlfaTemaliCombo):
     def wheelEvent(self, event):
         # Scrolling through orders must never reassign a job.
         event.ignore()
@@ -564,6 +756,8 @@ class DerlemeHavuzuView(QWidget):
         vendors = QHBoxLayout()
         self.vendor_tabs = QTabBar()
         self.vendor_tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.vendor_tabs.setDrawBase(False)
+        self.vendor_tabs.setStyleSheet('QTabBar::tab {border-radius:13px;padding:5px 13px;margin-right:4px;} QTabBar::tab:selected {font-weight:900;border-bottom-width:2px;}')
         self.vendor_tabs.setExpanding(False)
         self.vendor_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.vendor_tabs.setUsesScrollButtons(True)
@@ -588,7 +782,8 @@ class DerlemeHavuzuView(QWidget):
             card = QFrame()
             card.setObjectName('AnalyticsMetric')
             layout = QVBoxLayout(card)
-            layout.setContentsMargins(13, 8, 13, 8)
+            layout.setContentsMargins(10, 4, 10, 4)
+            layout.setSpacing(2)
             layout.addWidget(text(name, 'Muted'))
             value = text('0', 'Kpi')
             layout.addWidget(value)
@@ -620,6 +815,9 @@ class DerlemeHavuzuView(QWidget):
 
         self.table = QTableWidget(0, 4)
         self.table.setObjectName('LocalDerlemeTable')
+        for action in (self.detail_btn, self.edit_btn, self.delete_btn, self.compile_btn, self.complete_btn,
+                       self.refresh_btn, self.add_vendor, self.edit_vendor, self.import_btn):
+            action.setStyleSheet('QPushButton {min-height:25px;max-height:25px;padding:2px 12px;border-radius:13px;}')
         self.table.setHorizontalHeaderLabels(['No', 'Sipariş ve kitaplar', 'Ciro ve giderler', 'Fasoncu'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -632,7 +830,7 @@ class DerlemeHavuzuView(QWidget):
         h.setMinimumSectionSize(55)
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
         self.table.setColumnWidth(3, 175)
-        self.table.verticalHeader().setDefaultSectionSize(116)
+        self.table.verticalHeader().setDefaultSectionSize(106)
         self.table.itemSelectionChanged.connect(self._update_actions)
         self.table.cellDoubleClicked.connect(lambda *_: self.show_detail())
         root.addWidget(self.table, 1)
@@ -679,75 +877,13 @@ class DerlemeHavuzuView(QWidget):
         self.set_completed(False)
 
     def vendor_dialog(self, name=None):
-        dlg = QDialog(self)
-        dlg.setWindowTitle('Fasoncu tarifesi' if name else 'Yeni fasoncu')
-        form = QFormLayout(dlg)
-        field = QLineEdit(name or '')
-        field.setReadOnly(bool(name))
-        field.setMaxLength(60)
-        form.addRow('Fasoncu adı', field)
-        rates = self.vendors.get(name, DEFAULT_RATES)
-        prices, bounds, starts = [], [], []
-        dlg.setMinimumWidth(420)
-        for i, cents in enumerate(rates[:6]):
-            spin = QDoubleSpinBox()
-            spin.setDecimals(2)
-            spin.setRange(0, 999999.99)
-            spin.setSuffix(' TL')
-            spin.setValue(cents / 100)
-            spin.setAccessibleName(('SB / sayfa', 'RNK / sayfa')[i] if i < 2 else f'Spiral {i-1} ücreti')
-            prices.append(spin)
-            if i < 2:
-                form.addRow(spin.accessibleName(), spin)
-            else:
-                if i == 2:
-                    form.addRow(_plain('Spiral · Üst sınır dahil, kitap başına ücret', 'Title'))
-                start = _plain('')
-                starts.append(start)
-                row = QHBoxLayout()
-                if i < 5:
-                    limit = QSpinBox()
-                    limit.setRange(1, 999999)
-                    limit.setSuffix(' s.')
-                    limit.setAccessibleName(f'Spiral {i-1} üst sayfa sınırı')
-                    limit.setValue(spiral_limits(rates)[i-2])
-                    bounds.append(limit)
-                    row.addWidget(limit, 1)
-                else:
-                    row.addStretch(1)
-                row.addWidget(spin, 1)
-                form.addRow(start, row)
-
-        def relabel():
-            for i, label in enumerate(starts):
-                first = 1 if not i else bounds[i-1].value() + 1
-                label.setText(f'{first} –' if i < 3 else f'{first}+ sayfa')
-        for limit in bounds:
-            limit.valueChanged.connect(relabel)
-        relabel()
-        form.addRow(_plain('Yarım baskıda her kitabın baskı yüzü sayısı kullanılır.', 'Muted', True))
-        form.addRow(_plain('Güncel fiyatlar aktif işlere uygulanır. Bitmiş işlerin tarifesi korunur.', 'Muted', True))
-        buttons = QDialogButtonBox()
-        buttons.addButton('Kaydet', QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.addButton('İptal', QDialogButtonBox.ButtonRole.RejectRole)
-        form.addRow(buttons)
-
-        def save():
-            try:
-                values = [round(p.value()*100) for p in prices] + [n.value() for n in bounds]
-                vendor = self.store.save_vendor(field.text(), values, editing=bool(name))
-            except Exception as exc:
-                return error(dlg, str(exc))
-            dlg.accept()
+        dlg = TariffDialog(self.store,name,self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
             for i in range(self.vendor_tabs.count()):
-                if self.vendor_tabs.tabData(i) == vendor:
+                if self.vendor_tabs.tabData(i) == dlg.saved:
                     self.vendor_tabs.setCurrentIndex(i)
                     break
-
-        buttons.accepted.connect(save)
-        buttons.rejected.connect(dlg.reject)
-        dlg.exec()
         dlg.deleteLater()
 
     def assign_order(self, sid, name):
@@ -838,10 +974,13 @@ class DerlemeHavuzuView(QWidget):
                 label.setText(_number(totals[key]))
         self.metrics['maliyet_kurus'].setToolTip(_cost_breakdown(totals))
         self.metrics['kar_kurus'].setToolTip('Ciro − fason maliyeti, diğer giderler hariç.')
-        rates = {tuple(r['tarife'] or DEFAULT_RATES) for r in rows}
-        tariff = (_tariff_text(next(iter(rates), self.vendors.get(selected))) if len(rates) <= 1
+        rates = {_tariff_text(r['tarife']) for r in rows}
+        tariff = (next(iter(rates), _tariff_text(self.vendors.get(selected))) if len(rates) <= 1
                   else 'Farklı tarifeler · Her iş kendi fiyatlarıyla hesaplandı.')
-        self.tariff.setText(tariff + (' · ' + _cost_breakdown(totals) if totals['eksik_kitap'] else ''))
+        self.tariff.setToolTip(tariff)
+        if len(tariff)>155:
+            tariff = tariff.split('Spiral/kitap')[0] + 'Spiral aralıkları için üzerine gelin'
+        self.tariff.setText(tariff + (' · ' + _cost_breakdown(totals) if totals['eksik_kitap'] or totals['tarife_disi'] else ''))
         self.table.setRowCount(0)
         self.table.setRowCount(len(rows))
         for i, order in enumerate(rows):
@@ -863,11 +1002,14 @@ class DerlemeHavuzuView(QWidget):
                 combo.addItem(vendor, vendor)
             combo.setCurrentIndex(combo.findText(order['fasoncu'] or 'Atanmadı'))
             combo.setEnabled(not self.completed)
-            combo.activated.connect(lambda idx, sid=order['id'], box=combo: self.assign_order(sid, box.itemData(idx)))
+            # Theme popups use setCurrentIndex, keyboard navigation uses activated.
+            combo.currentIndexChanged.connect(lambda idx, sid=order['id'], box=combo:
+                                              self.assign_order(sid, box.itemData(idx)))
             selector = QWidget()
             layout = QVBoxLayout(selector)
             layout.setContentsMargins(6, 0, 6, 0)
-            combo.setMaximumHeight(38)
+            combo.setStyleSheet('QComboBox {border-radius:13px;padding:2px 8px; min-height:25px; max-height:27px;}')
+            combo.setMaximumHeight(34)
             combo.setToolTip(combo.currentText())
             combo.setAccessibleName(f"{local_label(order['id'])} fasoncusu")
             layout.addWidget(combo)

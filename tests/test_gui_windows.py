@@ -353,13 +353,13 @@ class WindowsGuiTests(unittest.TestCase):
                     win._derleme_store.save_vendor('Test', [10,20,100,200,300,400])
                     view.refresh()
                     choice=view.table.cellWidget(0,3).findChild(VendorChoice)
-                    choice.activated.emit(1)
+                    choice.setCurrentIndex(1)
                     self.assertEqual(win._derleme_store.get(1)['fasoncu'],'Test')
                     view.vendor_tabs.setCurrentIndex(1)
                     self.assertEqual(view.table.rowCount(),0)
                     view.vendor_tabs.setCurrentIndex(2)
                     self.assertEqual(view.table.rowCount(),1)
-                    view.table.cellWidget(0,3).findChild(VendorChoice).activated.emit(0)
+                    view.table.cellWidget(0,3).findChild(VendorChoice).setCurrentIndex(0)
                     view.show_new_orders()
                     from ekran_derleme_havuzu import LocalDerlemeDialog
                     from widgets import ThemedCoverLabel

@@ -70,4 +70,12 @@ class TrackProgressPills(QWidget):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(fill))
                 p.drawRoundedRect(QRectF(2,y+1,filled,height-2),2,2)
+        if accessible and self.count:
+            # One dot for prepared, a pair for packed. Keep cell boundaries legible.
+            span = (cells and self.count*(cell+gap)-gap) or width*self.count/self.amount
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor('#ffffff' if light else '#102237'))
+            for i in range(1 if self.field=='hazir' else 2):
+                if span >= 6+i*5:
+                    p.drawEllipse(QRectF(4+i*5,y+3,3,3))
         p.end()

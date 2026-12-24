@@ -1,4 +1,5 @@
 """Sipariş listesi: tek kompakt filtre şeridi, kart önbelleği ve dinamik seçim."""
+from utils import siparis_numarasi
 from datetime import datetime
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QCheckBox,
@@ -434,12 +435,16 @@ class SiparisView(QWidget):
         self.refresh_open_track_progress()
 
     def refresh_open_track_progress(self):
+        for editor in list(self.windows.values()):
+            if isinstance(editor, SiparisEditor):
+                editor.refresh_number()
         hub=self.windows.get('track_hub')
         if hub is not None:
             try:
                 for page in list(hub.pages.values()):
                     order=page.current()
                     if not order:continue
+                    page.refresh_number()
                     status=self.db.siparis_durumu(order)
                     if (getattr(page,'_rendered_notice',None)!=(revision(order),pending_notice(order)) or
                             getattr(page,'_rendered_status',None)!=status or
@@ -448,6 +453,7 @@ class SiparisView(QWidget):
                         page.build_ui()
                     elif status=='aktif' and not pending_notice(order):
                         page.refresh_progress_labels()
+                hub._retitle()
             except RuntimeError:
                 pass
 
@@ -479,14 +485,14 @@ class SiparisView(QWidget):
             if self.to_date and date > self.to_date:
                 continue
             if query.startswith('#') and query[1:].isdigit():
-                if str(order.get('id'))!=query[1:]:continue
+                if siparis_numarasi(order)!=query[1:]:continue
             elif query and not metin_eslesiyor_mu(query, self.db.siparis_ara_metin(order)):
                 continue
             result.append(order)
         reverse = not self.reverse_btn.isChecked()
         kind = self.sort.currentData()
         if kind == 'id':
-            result.sort(key=lambda o:int(o['id']) if str(o['id']).isdigit() else str(o['id']), reverse=reverse)
+            result.sort(key=lambda o:int(siparis_numarasi(o)) if siparis_numarasi(o).isdecimal() else -1, reverse=reverse)
         elif kind == 'money':
             result.sort(key=lambda o:float(o.get('ciro',0) or 0), reverse=reverse)
         elif kind in ('adet','sayfa'):
@@ -506,7 +512,7 @@ class SiparisView(QWidget):
         # sadece ilerleme değiştiğinde 30 kapak yeniden üretilmiyor.
         books = tuple((str(i.get('kod','')), str(i.get('tur','SB')),
                        int(i.get('adet',0))) for i in order.get('kitaplar', []))
-        return (self.db.siparis_durumu(order), str(order.get('kod','')),
+        return (siparis_numarasi(order), self.db.siparis_durumu(order), str(order.get('kod','')),
                 str(order.get('platform','')), str(order.get('tarih','')),
                 str(order.get('tamamlanma_tarihi','')),
                 str(order.get('ciro',0)), str(order.get('siparis_turu','')),
@@ -688,7 +694,7 @@ class SiparisView(QWidget):
                 shipping_fee = request_shipping_cost(self, order, category)
                 if shipping_fee is None:
                     return
-        if not confirm(self, f"#{order['id']} numaralı sipariş {action} mı?"):
+        if not confirm(self, f"#{siparis_numarasi(order)} numaralı sipariş {action} mı?"):
             return
         try:
             self.db.siparis_durumunu_degistir(order, new_status, kargo_ucreti=shipping_fee)
@@ -702,7 +708,7 @@ class SiparisView(QWidget):
         durum = self.db.siparis_durumu(order)
         ad = {'tamamlandi':'tamamlanan sipariş', 'aktif':'aktif sipariş',
               'havuz':'havuz siparişi'}.get(durum, 'sipariş')
-        if not confirm(self, f"#{order['id']} numaralı {ad} kalıcı olarak silinsin mi?\n"
+        if not confirm(self, f"#{siparis_numarasi(order)} numaralı {ad} kalıcı olarak silinsin mi?\n"
                        "Önce verinizi yedeklemeniz önerilir."):
             return
         try:
@@ -734,18 +740,18 @@ class SiparisView(QWidget):
             if tab=='return_reason' and not is_refund:
                 return error(self,'Sipariş henüz iade edilmemiş.')
             if tab=='return_state' and is_refund:
-                if not confirm(self,f'#{sid} numaralı siparişin iade işareti geri alınsın mı?'):return
+                if not confirm(self,f'#{siparis_numarasi(order)} numaralı siparişin iade işareti geri alınsın mı?'):return
                 try:self.db.set_order_returned(order,False)
                 except Exception as exc:return error(self,exc)
             else:
                 from iade_nedeni import request_return_reason
                 reason,accepted=request_return_reason(
-                    self,sid,str(order.get('iade_sebebi') or ''))
+                    self,siparis_numarasi(order),str(order.get('iade_sebebi') or ''))
                 if not accepted:return
                 reason=' '.join(reason.split())
                 if not reason or len(reason)>500:
                     return error(self,'İade sebebi 1–500 karakter olmalıdır.')
-                if tab=='return_state' and not confirm(self,f'#{sid} numaralı sipariş iade olarak işaretlensin ve cirosu düşülsün mü?'):return
+                if tab=='return_state' and not confirm(self,f'#{siparis_numarasi(order)} numaralı sipariş iade olarak işaretlensin ve cirosu düşülsün mü?'):return
                 try:self.db.set_order_returned(order,True,reason=reason)
                 except Exception as exc:return error(self,exc)
             self._after_editor_updated()
@@ -851,7 +857,8 @@ class SiparisView(QWidget):
         self.day.blockSignals(False)
         self._search_timer.stop()
         self.search.blockSignals(True)
-        self.search.setText('#'+sid if sid.isdigit() else sid)
+        number = siparis_numarasi(order)
+        self.search.setText('#'+number if number.isdigit() else number)
         self.search.blockSignals(False)
         self._completed_page=0
         self.refresh(reset_date=True)

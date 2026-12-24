@@ -6,6 +6,7 @@ unchanged. No PDF is opened, rendered, re-encoded or uploaded to Firebase.
 """
 from __future__ import annotations
 
+from utils import siparis_numarasi
 import os
 from pathlib import Path
 import re
@@ -87,7 +88,7 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
     codes=None exports every book. Specifying codes exports those selected
     books including all of their SB/RNK variants and quantities.
     """
-    sid = str(order.get('id', '')).strip()
+    sid = siparis_numarasi(order).strip()
     if not re.fullmatch(r'[0-9]{1,10}', sid):
         raise DerlemeHatasi('Geçerli bir sayısal sipariş numarası bulunamadı.')
     root = Path(pdf_folder).expanduser().resolve() if pdf_folder else None
