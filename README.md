@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.5.9
+# ALFACOPYCENTER Suite v2.6.0
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,17 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_5_9.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_0.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.6.0 — Fasoncu tarifeleri ve sipariş takibi
+
+- Yerel derlemede kapaklı sipariş kartları, fasoncu ataması ve her fasoncuya ayrı sekme eklendi. Toplu ZIP dosyaları masaüstünde fasoncu adına göre ayrılır.
+- SB ve renkli sayfa fiyatları, dört spiral ücreti ve ilk üç aralığın son sayfası fasoncuya özel kaydedilir. Yarım baskıda kitap başına baskı yüzü sayısı kullanılır. Bitmiş işler önceki tarifesini korur.
+- Ana siparişte ve yerel derlemede kod veya adres ile pozitif ciro kontrol edilir. Telafi siparişleri sıfır ciroyla kaydedilebilir. Başarısız kayıtta sepet korunur.
+- Sipariş takibinde Hazırla ve Kolile ayrı düğme gruplarına taşındı. Filtre değişince seçim temizlenir. Kolilenmiş bir seçimde hazırlamayı geri almadan önce onay istenir.
+- Dar ekranlarda takip araçları satırlara ayrılır. Katalogda sütun sayısı ve sayfa geçişlerinde boşluklar düzeltildi.
 
 ## v2.5.9 — Geçmiş sipariş kitap eşleştirmesi ve erişilebilirlik
 

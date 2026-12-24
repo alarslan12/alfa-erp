@@ -6,6 +6,13 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.6.0", "Fasoncu tarifeleri ve sipariş takibi", [
+        "Yerel derlemede kapaklı sipariş kartları, fasoncu ataması ve her fasoncuya ayrı sekme eklendi. Toplu ZIP dosyaları masaüstünde fasoncu adına göre ayrılır.",
+        "SB ve renkli sayfa fiyatları, dört spiral ücreti ve ilk üç aralığın son sayfası fasoncuya özel kaydedilir. Yarım baskıda kitap başına baskı yüzü sayısı kullanılır. Bitmiş işler önceki tarifesini korur.",
+        "Ana siparişte ve yerel derlemede kod veya adres ile pozitif ciro kontrol edilir. Telafi siparişleri sıfır ciroyla kaydedilebilir. Başarısız kayıtta sepet korunur.",
+        "Sipariş takibinde Hazırla ve Kolile ayrı düğme gruplarına taşındı. Filtre değişince seçim temizlenir. Kolilenmiş bir seçimde hazırlamayı geri almadan önce onay istenir.",
+        "Dar ekranlarda takip araçları satırlara ayrılır. Katalogda sütun sayısı ve sayfa geçişlerinde boşluklar düzeltildi.",
+    ]),
     ("2.5.9", "Geçmiş sipariş kitap eşleştirmesi ve erişilebilirlik", [
         "Geçmiş siparişlerde kitap kodu değişse bile Firebase’deki orijinal ad ve sayfa bilgisi korunarak güncel katalogla güvenli eşleştirme yapılır. Kartlar, arşiv, arama, kapaklar, raporlar ve PDF derleme doğrulanmış kitap kimliğini kullanır.",
         "Belirsiz veya eksik eşleşmeler açıkça işaretlenir; yanlış PDF açılmaz. Eski sipariş satırları, adetler, ilerleme, ciro, ödeme imzaları ve bulut işlem kuyruğu değiştirilmez.",
