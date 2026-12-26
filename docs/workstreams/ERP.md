@@ -2,7 +2,13 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.6.1 (26.12.2026 GitHub latest).
+
+## 26.12.2026 · Fasoncu girişi, seçili düğmeler ve ZIP durumu
+
+- `fix/erp-vendor-inputs-hover-zip` · üretim tabanı `95550a5c`. Qt 6.12.0'da 1 px'e daralan fiyat ve sınır alanları, dış PDF satır yüksekliği ve fasoncu sekmeleri düzeltildi.
+- Personel ve yönetici ERP seçili düğmelerinde fareyle üzerine gelme stili eklendi. Yerel sipariş listesi ve ayrıntısı son ZIP kaydını gösterir. Disk taraması ve veri şeması değişikliği yok.
+- Qt offscreen %100/125/150/200 kontrolleri geçti. Windows CI ve birleştirme PR'dan izlenir. Diğer birim bağımlılığı yok. Sonraki ortak sürüme aday.
 
 ## 25.12.2026 · Suite v2.6.1 ortak yayın
 
