@@ -1093,6 +1093,7 @@ class DerlemeHavuzuView(QWidget):
         self.tariff.setText(tariff + (' · ' + _cost_breakdown(totals) if totals['eksik_kitap'] or totals['tarife_disi'] else ''))
         self.table.setRowCount(0)
         self.table.setRowCount(len(rows))
+        vendor_width = self.table.columnWidth(3)
         for i, order in enumerate(rows):
             total = fason_totals([order])
             self.table.setItem(i, 0, _item(local_label(order['id'])))
@@ -1125,8 +1126,15 @@ class DerlemeHavuzuView(QWidget):
             layout.setSpacing(4)
             layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
             layout.addWidget(combo)
-            layout.addWidget(_zip_badge(order))
+            badge = _zip_badge(order)
+            layout.addWidget(badge)
             self.table.setCellWidget(i, 3, selector)
+            # Account for text metrics, layout margins, cell padding and grid.
+            badge.ensurePolished()
+            vendor_width = max(vendor_width, badge.sizeHint().width() + 24)
+            self.table.setRowHeight(i, max(82, layout.sizeHint().height() + 12))
+        if vendor_width > self.table.columnWidth(3):
+            self.table.setColumnWidth(3, vendor_width)
         self.empty.setText('Bu grupta henüz sipariş yok.' if not rows else
                            f'{len(rows)} sipariş · Ctrl veya Shift ile çoklu seçim')
         self._update_actions()
