@@ -1,0 +1,9 @@
+runtime/
+__pycache__/
+*.exe
+*.log
+ALFA_Cikti/
+
+ayarlar.json
+logo.png
+source.bundle
