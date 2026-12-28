@@ -4,6 +4,8 @@ __pycache__/
 *.log
 ALFA_Cikti/
 
+source.bundle
+panel.png
+
 ayarlar.json
 logo.png
-source.bundle

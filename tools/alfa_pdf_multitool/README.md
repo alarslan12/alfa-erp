@@ -1,16 +1,30 @@
-# ALFA PDF Multi-Tool 0.1.0
-Windows x64 için taşınabilir geliştirme sürümü. ZIP’i yazılabilir bir klasöre çıkarın ve ALFA_PDF.exe dosyasını çalıştırın. İnternet ve ayrıca Python kurulumu gerekmez.
+# ALFA PDF Multi-Tool 0.1.1
+Windows 10/11 x64, bağımsız PDF aracı. Ana ERP ve Suite kurulumuna bağlı değildir.
 
-İşlemi seçin, dosya veya klasör seçip Başlat’a basın. Sürükleyip bırakabilirsiniz. Klasör seçiminde alt klasörler taranır. Seçilen klasörün veya ilk dosyanın yanında ALFA_Cikti altında işlem klasörü açılır. Mevcut hedefler atlanır. Yenilemek için eski çıktıyı taşıyın. Durdurma, devam eden adım bittiğinde uygulanır.
+## İlk kurulum
+1. ZIP'i tamamen bir klasöre çıkarın.
+2. `ILK_KURULUM.cmd` dosyasına çift tıklayın. Windows'un yerleşik .NET Framework 4.7.2+ C# derleyicisi arayüzü oluşturur; ek Python kurulumu veya internet gerekmez.
+3. Masaüstü veya Başlat menüsündeki **ALFA PDF Multi-Tool** simgesinden açın. Uygulama `%LOCALAPPDATA%\ALFA_PDF_MultiTool` içine kurulur. Yönetici yetkisi gerekmez.
 
-- Görsel → PDF her görseli oranını koruyarak dikey A4'e sığdırır. Çok kareli dosyalarda ilk kare kullanılır.
-- PDF → JPEG her sayfayı 300 ppi, kalite 95 ile numaralı JPG olarak kaydeder.
-- Q85 sayfa ölçüsünü koruyarak 300 ppi JPEG 85, 4:4:4 üretir. Kayıplıdır. Arama, bağlantı ve metin seçimi baskı kopyasında kaybolur. Orijinalleri saklayın.
-- QR son sayfa için Q85 klasörünü seçebilirsiniz. Bağlantılar ayarlar.json içinde, isteğe bağlı logo.png uygulamanın yanında bulunur. Son yüz tek kalırsa bir sayfa eklenir. Çiftse boş sayfa veya uygun boş alan kullanılır. Yer yoksa not yaprağı ve QR sayfası eklenir. Çok açık renkli içerikler boş algılanabilir. Seri baskıdan önce örnek çıktıda QR kodlarını kontrol edin.
+İlk kurulum sonrasında ZIP klasörünü taşımak/silmek uygulamayı etkilemez. Güncelleme öncesinde uygulamayı kapatın. Mevcut kurulumdaki `ayarlar.json` ve isteğe bağlı `logo.png` korunur. Eski taşınabilir 0.1.0'dan kişiselleştirilmiş ayar/logo taşımak isterseniz ilk kurulumdan önce yeni pakette bunları değiştirin.
 
-## Geliştirme
-Yerel dal dev/alfa-pdf-tools. Ana ERP ile bağlantısı yoktur. Kaynaklar pakette. build.cmd arayüzü derler. runtime\python.exe test_tools.py örnekleri sınar. Hata takibi için sürüm, işlem, beklenen sonuç ve ilgili islem.log satırını kaydedin. Günlükler yereldir. Kaynak kitaplar paylaşılmaz.
-[Geliştirme sohbeti](https://chatgpt.com/g/g-p-6aff74557be0819184bcf51e3577a9c7-alfa-erp-app/c/6b328a4f-2268-83ed-9f39-d2509627eecb)
+## Kullanım
+İşlemi seçin, dosya veya klasör seçip Başlat'a basın. Sürükle-bırak desteklenir. Klasör seçiminde alt klasörler taranır. Çıktılar seçilen klasörün veya ilk dosyanın yanında ALFA_Cikti altında kaydedilir. Mevcut hedefler atlanır; yenilemek için eski çıktıyı taşıyın. Durdurma mevcut adım bittiğinde uygulanır.
 
+- **Görsel → PDF:** Her görsel oranı korunarak dikey A4'e sığar; çok kareli dosyalarda ilk kare.
+- **PDF → JPEG:** Her sayfa 300 ppi, JPEG 95.
+- **Q85:** 300 ppi, JPEG 85, 4:4:4. Kayıplıdır; metin seçimi, arama ve bağlantılar baskı kopyasında kaybolur. Orijinalleri saklayın.
+- **QR son sayfa:** Q85 klasörü de seçilebilir. Bağlantılar ayarlar.json içinde, isteğe bağlı logo.png uygulama yanında bulunur. Son yüz tekse bir sayfa eklenir; çiftse boş sayfa veya uygun alan kullanılır. Yer yoksa not ve QR sayfası eklenir. Çok açık renkli içerikler boş algılanabilir; seri baskıdan önce QR'ları kontrol edin.
+
+## 0.1.1
+- Özgün ALFA uygulama simgesi, daha okunaklı Segoe UI, büyütülebilir düzen, seçili araca metinle vurgu ve yüksek kontrast.
+- PerMonitorV2 DPI desteği, Windows uyumluluk manifesti; uygulama başlangıç ekranına sığar.
+- Masaüstü/Başlat kısayolları ve yerel kullanıcı kurulumu.
+- Dosya/sayfa ilerlemesi birlikte gösterilir. Python PDF motorları ve QR sayfa tasarımı değişmedi.
+
+## Geliştirme ve test
+Yerel Git dalı: dev/alfa-pdf-tools. Geçmiş source.bundle içinde. `build.cmd` arayüzü Windows üzerinde derler; `ALFA_PDF.exe --check` pencereyi PNG olarak yakalar, `ALFA_PDF.exe --test "C:\test"` Q85 örnek çalışmasını günlüğe yazar. `runtime\python.exe test_tools.py` dört işlem motorunu test eder. Windows'ta %100, %125, %150 ve %200 ölçeklerde görsel kontrol ayrıca yapılmalıdır.
+
+Hata bildiriminde sürüm, işlem, Windows ekran ölçeği ve ilgili islem.log satırını belirtin. Günlükler yereldir.
 
 GitHub kaynak kopyası: ayarlar.example.json dosyasını ayarlar.json olarak kopyalayıp kendi WhatsApp ve Telegram adreslerinizi doldurun. Windows runtime ve kullanıcı ayarları özel ZIP içinde kalır.

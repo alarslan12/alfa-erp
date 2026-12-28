@@ -5,92 +5,339 @@ using System.IO;
 using System.Text;
 using System.Diagnostics;
 using System.Linq;
-class PanelApp:Form {
- string[] ids={"PDF","JPEG","Q85","QR"},labels={"Görsel → PDF","PDF → JPEG","Q85 baskı","QR son sayfa"};
- string[] notes={"JPG, PNG, WebP, BMP, TIFF  •  Her görsel ayrı dikey A4 PDF olur.","Her PDF için ayrı klasör  •  Tüm sayfalar 300 ppi, JPEG 95","300 ppi  •  JPEG 85  •  Metinler görüntüye dönüşür.","Son yüz çift olur. Yer yoksa bir not sayfası ve QR sayfası eklenir."};
- Button[] cards=new Button[4]; Button go,files,folder,show;
- Label hint,path,now; ListBox log; ProgressBar bar;
- string[] input={}; string output,job; int mode; Process proc;
- Color navy=Color.FromArgb(21,45,72),blue=Color.FromArgb(13,99,149);
- T Make<T>(string text,int x,int y,int w,int h) where T:Control,new(){
-  T c=new T(); c.Text=text;c.SetBounds(x,y,w,h);c.ForeColor=navy;Controls.Add(c);return c;
- }
- Button Btn(string t,int x,int y,int w,int h){
-  var b=Make<Button>(t,x,y,w,h);b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;
-  b.BackColor=Color.White;b.Cursor=Cursors.Hand;b.Font=new Font(Font,FontStyle.Bold);return b;
- }
- void Change(int i){
-  mode=i;hint.Text=notes[i];
-  for(int j=0;j<4;j++){cards[j].BackColor=i==j?blue:Color.White;cards[j].ForeColor=i==j?Color.White:navy;}
-  if(input.Length>0){input=new string[0];path.Text="Dosya veya klasör seçin";}
-  go.Enabled=false;
- }
- void Choose(string[] paths){
-  if(proc!=null||paths.Length==0)return;
-  input=paths;path.Text=paths.Length==1?paths[0]:paths.Length+" dosya seçildi";
-  go.Enabled=true;now.Text="Hazır";bar.Value=0;
- }
- void Event(string s){
-  if(String.IsNullOrWhiteSpace(s))return;
-  if(s.StartsWith("#")||s.StartsWith("@")){
-   var parts=s.Substring(1).Split(new[]{' '},2);
-   var n=parts[0].Split('/');
-   bar.Value=Math.Min(100,100*int.Parse(n[0])/Math.Max(1,int.Parse(n[1])));
-   if(s.StartsWith("#")){now.Text=parts.Last().Trim();log.Items.Add("İşleniyor   "+now.Text);log.TopIndex=log.Items.Count-1;}
-   else now.Text="Sayfa   "+parts[0];
-  }else{log.Items.Add(s);log.TopIndex=log.Items.Count-1;now.Text=s;}
- }
- void StartJob(){
-  if(proc!=null){File.WriteAllText(job+".stop","");go.Enabled=false;now.Text="Durduruluyor…";return;}
-  try{
-   var root=Directory.Exists(input[0])?input[0]:Path.GetDirectoryName(input[0]);
-   output=Path.Combine(root,"ALFA_Cikti",ids[mode]);
-   job=Path.GetTempFileName();
-   File.WriteAllLines(job,new[]{ids[mode],output,job+".stop"}.Concat(input),Encoding.UTF8);
-   var p=new Process();p.StartInfo=new ProcessStartInfo(Path.Combine(Application.StartupPath,@"runtime\python.exe"),"-B work.py \""+job+"\"");
-   var a=p.StartInfo;a.WorkingDirectory=Application.StartupPath;a.UseShellExecute=false;a.CreateNoWindow=true;
-   a.RedirectStandardOutput=a.RedirectStandardError=true;a.StandardOutputEncoding=a.StandardErrorEncoding=Encoding.UTF8;
-   p.Start();proc=p;
-   log.Items.Clear();go.Text="Durdur";files.Enabled=folder.Enabled=show.Enabled=false;
-   foreach(var c in cards)c.Enabled=false;
-   var task=System.Threading.Tasks.Task.Run(async ()=>{
-    var err=p.StandardError.ReadToEndAsync();string line;
-    while((line=await p.StandardOutput.ReadLineAsync())!=null)BeginInvoke(new Action<string>(Event),line);
-    p.WaitForExit();string error=await err;
-    BeginInvoke(new Action(()=>{
-     if(error.Length>0)Event(error.Trim().Split('\n').Last());
-     if(p.ExitCode==0&&!File.Exists(job+".stop"))bar.Value=100;
-     proc=null;p.Dispose();go.Text="Başlat";go.Enabled=files.Enabled=folder.Enabled=true;
-     show.Enabled=Directory.Exists(output);foreach(var c in cards)c.Enabled=true;
-     File.Delete(job);File.Delete(job+".stop");
-    }));
-   });
-  }catch(Exception ex){MessageBox.Show(ex.Message);}
- }
- public PanelApp(){
-  Text="ALFA PDF Multi-Tool   •   0.1.0";Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(239,244,249);
-  ClientSize=new Size(640,429);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
-  var title=Make<Label>("ALFA   /   PDF Araçları",20,13,415,36);title.Font=new Font("Segoe UI",16,FontStyle.Bold);
-  Make<Label>("YEREL    •    v0.1.0",485,21,145,25);
-  for(int i=0;i<4;i++){int j=i;cards[i]=Btn(labels[i],20+i*152,59,144,47);cards[i].Click+=(s,e)=>Change(j);}
-  hint=Make<Label>("",20,116,605,26);
-  files=Btn("Dosya seç",20,149,132,36);folder=Btn("Klasör seç",162,149,132,36);
-  show=Btn("Çıktıları aç",450,149,170,36);show.Enabled=false;
-  show.Click+=(s,e)=>{if(Directory.Exists(output))Process.Start("explorer.exe","\""+output+"\"");};
-  files.Click+=(s,e)=>{using(var d=new OpenFileDialog()){d.Multiselect=true;d.Filter=mode==0?"Görseller|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.tif;*.tiff":"PDF|*.pdf";if(d.ShowDialog()==DialogResult.OK)Choose(d.FileNames);}};
-  folder.Click+=(s,e)=>{using(var d=new FolderBrowserDialog()){d.Description="Alt klasörler dahil kaynak klasörü seçin";if(d.ShowDialog()==DialogResult.OK)Choose(new[]{d.SelectedPath});}};
-  path=Make<Label>("Dosya veya klasör seçin",20,194,600,26);path.AutoEllipsis=true;
-  log=Make<ListBox>("",20,222,600,108);log.BorderStyle=BorderStyle.None;log.HorizontalScrollbar=true;
-  log.Items.Add("Dosyaları buraya sürükleyebilirsiniz.");log.Items.Add("Sonuçlar kaynak klasöründeki ALFA_Cikti içine kaydedilir.");
-  now=Make<Label>("Kaynaklar korunur. Mevcut çıktılar atlanır.",20,347,452,30);now.AutoEllipsis=true;
-  bar=Make<ProgressBar>("",20,381,445,12);go=Btn("Başlat",480,346,140,52);go.BackColor=navy;go.ForeColor=Color.White;go.EnabledChanged+=(s,e)=>go.BackColor=go.Enabled?navy:Color.White;go.Click+=(s,e)=>StartJob();
-  AllowDrop=true;DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
-  DragDrop+=(s,e)=>Choose((string[])e.Data.GetData(DataFormats.FileDrop));
-  FormClosing+=(s,e)=>{if(proc!=null){e.Cancel=true;MessageBox.Show("Önce işlemi durdurun.");}};
-  Change(2);
- }
- [STAThread] static void Main(string[] args){Application.EnableVisualStyles();var win=new PanelApp();
- if(args.Length==1&&args[0]=="--check"){win.Show();Application.DoEvents();using(var b=new Bitmap(win.Width,win.Height)){win.DrawToBitmap(b,win.ClientRectangle);b.Save("panel.png");}win.Close();return;}
- if(args.Length==2 && args[0]=="--test"){win.Shown+=(s,e)=>{win.Choose(new[]{args[1]});win.StartJob();var timer=new Timer();timer.Interval=300;timer.Tick+=(t,z)=>{if(win.proc==null){File.WriteAllLines("test.log",win.log.Items.Cast<string>());win.Close();}};timer.Start();};} Application.Run(win);}
-}
+using System.Threading.Tasks;
+using System.Reflection;
 
+[assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
+[assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
+[assembly: AssemblyCompany("ALFA Copy Center")]
+[assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
+
+class PanelApp : Form
+{
+    const string Version = "0.1.1";
+    static readonly Color Navy = Color.FromArgb(18, 36, 60);
+    static readonly Color Blue = Color.FromArgb(21, 91, 151);
+    static readonly Color Ink = Color.FromArgb(25, 44, 66);
+    static readonly Color Muted = Color.FromArgb(66, 85, 108);
+    static readonly Color Edge = Color.FromArgb(185, 200, 214);
+    static readonly Color Paper = Color.FromArgb(245, 248, 251);
+    static readonly Color White = Color.White;
+
+    readonly string[] ids = {"PDF", "JPEG", "Q85", "QR"};
+    readonly string[] labels = {"Görsel → PDF", "PDF → JPEG", "Q85 baskı", "QR son sayfa"};
+    readonly string[] subs = {"A4", "300 ppi · Q95", "300 ppi · Q85", "WhatsApp / Telegram"};
+    readonly string[] notes = {
+        "JPG, PNG, WebP, BMP, TIFF → her görsel ayrı, dikey A4 PDF.",
+        "Her PDF için ayrı klasör; tüm sayfalar 300 ppi, JPEG kalite 95.",
+        "300 ppi · kalite 85. Metin ve bağlantılar görüntüye dönüşür.",
+        "Arka yüz çiftlenir; gerekirse not sayfası ve QR sayfası eklenir."
+    };
+    readonly Button[] cards = new Button[4];
+    Button go, files, folder, show;
+    Label hint, path, now, progressText;
+    ListBox log;
+    ProgressBar bar;
+    ToolTip tips = new ToolTip();
+    string[] input = new string[0];
+    string output, job;
+    int mode, fileIndex, fileCount;
+    Process proc;
+    bool stopping;
+    TableLayoutPanel root;
+
+    static Font Ui(float size, bool bold = false) {
+        return new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+    }
+    static Label TextLabel(string text, float size, Color color, bool bold = false) {
+        return new Label { Text = text, Font = Ui(size, bold), ForeColor = color,
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty,
+            AutoEllipsis = true, UseCompatibleTextRendering = false };
+    }
+    static TableLayoutPanel Grid(int cols, int rows) {
+        return new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows,
+            Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Color.Transparent };
+    }
+    static Button ButtonStyle(string text, bool primary = false) {
+        var b = new Button {
+            Text = text, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0),
+            Font = Ui(10.5f, true), FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+            BackColor = primary ? Blue : White, ForeColor = primary ? White : Ink,
+            UseVisualStyleBackColor = false, UseCompatibleTextRendering = false
+        };
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = primary ? Blue : Edge;
+        b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(14, 72, 124) : Color.FromArgb(229, 238, 247);
+        b.FlatAppearance.MouseDownBackColor = primary ? Navy : Color.FromArgb(216, 229, 243);
+        return b;
+    }
+    void UpdateCards() {
+        for (int j = 0; j < cards.Length; j++) {
+            var c = cards[j]; bool selected = j == mode;
+            c.Text = (selected ? "✓ " : "") + labels[j] + "\r\n" + subs[j];
+            c.BackColor = selected ? Blue : White; c.ForeColor = selected ? White : Ink;
+            c.FlatAppearance.BorderColor = selected ? Blue : Edge;
+            c.FlatAppearance.BorderSize = selected ? 2 : 1;
+            c.FlatAppearance.MouseOverBackColor = selected ? Color.FromArgb(14,72,124) : Color.FromArgb(229,238,247);
+            c.FlatAppearance.MouseDownBackColor = selected ? Navy : Color.FromArgb(216,229,243);
+        }
+    }
+    void SetProgress(int value) {
+        bar.Value = Math.Max(0, Math.Min(100, value)); progressText.Text = "%" + bar.Value;
+    }
+    void ResetSelection() {
+        input = new string[0]; path.Text = "Dosya veya klasör seçin";
+        tips.SetToolTip(path, path.Text); go.Enabled = false; output = null; show.Enabled = false; SetProgress(0);
+        now.Text = "Kaynak bekleniyor";
+    }
+    void Change(int i) {
+        if (proc != null) return;
+        mode = i; hint.Text = notes[i]; tips.SetToolTip(hint, notes[i]); UpdateCards(); ResetSelection();
+    }
+    void Choose(string[] paths) {
+        if (proc != null || paths == null || paths.Length == 0) return;
+        input = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+        if (input.Length == 0) { ResetSelection(); return; }
+        path.Text = input.Length == 1 ? input[0] : input.Length + " kaynak seçildi";
+        tips.SetToolTip(path, string.Join(Environment.NewLine, input));
+        go.Enabled = true; output = null; show.Enabled = false; now.Text = "Hazır"; SetProgress(0);
+    }
+    void AppendLog(string s) {
+        log.Items.Add(s); log.TopIndex = log.Items.Count - 1;
+    }
+    void Event(string s) {
+        if (String.IsNullOrWhiteSpace(s)) return;
+        if (s.StartsWith("#") || s.StartsWith("@")) {
+            var parts = s.Substring(1).Split(new[] {' '}, 2);
+            var numbers = parts[0].Split('/');
+            int a, b;
+            if (numbers.Length == 2 && int.TryParse(numbers[0], out a) && int.TryParse(numbers[1], out b) && b > 0) {
+                if (s.StartsWith("#")) {
+                    fileIndex = a; fileCount = b;
+                    SetProgress((int)(100.0 * a / b));
+                    now.Text = "Dosya " + (a + 1) + "/" + b + " · " + (parts.Length > 1 ? parts[1].Trim() : "");
+                    AppendLog("İşleniyor · " + (parts.Length > 1 ? parts[1].Trim() : now.Text));
+                } else {
+                    SetProgress((int)(100.0 * (fileIndex + (double)a / b) / Math.Max(1, fileCount)));
+                    now.Text = "Dosya " + (fileIndex + 1) + "/" + fileCount + " · Sayfa " + a + "/" + b;
+                }
+                if (stopping) now.Text = "Durduruluyor…";
+                return;
+            }
+        }
+        AppendLog(s); now.Text = stopping ? "Durduruluyor…" : s;
+    }
+    void Busy(bool active) {
+        files.Enabled = folder.Enabled = !active;
+        foreach (var card in cards) card.Enabled = !active;
+        go.Text = active ? "Durdur" : "Başlat";
+        go.Enabled = active || input.Length > 0;
+        show.Enabled = !active && output != null && Directory.Exists(output);
+        UpdateCards();
+    }
+    void CleanJob() {
+        if (job == null) return;
+        try { File.Delete(job); File.Delete(job + ".stop"); } catch (IOException) {}
+        catch (UnauthorizedAccessException) {}
+        job = null;
+    }
+    void Finish(Process p, int exit, string error) {
+        bool cancelled = stopping;
+        if (!String.IsNullOrWhiteSpace(error)) Event(error.Trim().Split('\n').Last().Trim());
+        if (cancelled) now.Text = "Durduruldu";
+        else if (exit != 0) { now.Text = "İşlem uyarıyla tamamlandı — günlüğü kontrol edin."; }
+        else { SetProgress(100); if (!now.Text.StartsWith("Bitti")) now.Text = "Tamamlandı"; }
+        proc = null; stopping = false; p.Dispose(); CleanJob(); Busy(false);
+    }
+    void StartJob() {
+        if (proc != null) {
+            try { File.WriteAllText(job + ".stop", ""); stopping = true; go.Enabled = false; now.Text = "Durduruluyor…"; }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Durdurma hatası"); }
+            return;
+        }
+        if (input.Length == 0) return;
+        Process p = null;
+        try {
+            string baseDir = Directory.Exists(input[0]) ? input[0] : Path.GetDirectoryName(input[0]);
+            output = Path.Combine(baseDir, "ALFA_Cikti", ids[mode]);
+            job = Path.GetTempFileName();
+            File.WriteAllLines(job, new[] { ids[mode], output, job + ".stop" }.Concat(input), Encoding.UTF8);
+            p = new Process();
+            p.StartInfo = new ProcessStartInfo(Path.Combine(Application.StartupPath, @"runtime\python.exe"),
+                "-B work.py \"" + job + "\"");
+            var a = p.StartInfo;
+            a.WorkingDirectory = Application.StartupPath; a.UseShellExecute = false; a.CreateNoWindow = true;
+            a.RedirectStandardOutput = a.RedirectStandardError = true;
+            a.StandardOutputEncoding = a.StandardErrorEncoding = Encoding.UTF8;
+            p.Start(); proc = p; stopping = false; fileIndex = fileCount = 0;
+            log.Items.Clear(); SetProgress(0); now.Text = "İşlem başlatılıyor…"; Busy(true);
+            var active = p;
+            Task.Run(async () => {
+                int exit = 1; string error = "";
+                try {
+                    var err = active.StandardError.ReadToEndAsync(); string line;
+                    while ((line = await active.StandardOutput.ReadLineAsync()) != null)
+                        BeginInvoke(new Action<string>(Event), line);
+                    active.WaitForExit(); exit = active.ExitCode; error = await err;
+                } catch (Exception ex) { error = ex.Message; }
+                if (!IsDisposed) BeginInvoke(new Action(() => Finish(active, exit, error)));
+            });
+        } catch (Exception ex) {
+            if (p != null && proc == null) p.Dispose();
+            CleanJob(); proc = null; stopping = false; Busy(false);
+            now.Text = "Başlatılamadı"; AppendLog("Hata · " + ex.Message);
+            MessageBox.Show(this, ex.Message, "Başlatma hatası", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+    void EnableDrop(Control c) {
+        c.AllowDrop = true;
+        c.DragEnter += (s,e) => { e.Effect = proc == null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
+        c.DragDrop += (s,e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) Choose((string[])e.Data.GetData(DataFormats.FileDrop)); };
+        foreach (Control child in c.Controls) EnableDrop(child);
+    }
+    public PanelApp() {
+        SuspendLayout();
+        Text = "ALFA PDF Multi-Tool"; Font = Ui(10);
+        BackColor = Paper; ForeColor = Ink; StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(860, 566); MinimumSize = new Size(688, 490);
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+
+        root = Grid(1, 6); root.BackColor = Paper; root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+        Controls.Add(root);
+
+        var header = Grid(3, 1); header.BackColor = Navy; header.Padding = new Padding(18, 9, 16, 9);
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
+        var mark = new PictureBox { Dock = DockStyle.Fill, Margin = new Padding(0,0,10,0),
+            SizeMode = PictureBoxSizeMode.Zoom, Image = LoadMark() };
+        header.Controls.Add(mark, 0, 0);
+        var wordmark = Grid(1, 2);
+        wordmark.RowStyles.Add(new RowStyle(SizeType.Percent, 57));
+        wordmark.RowStyles.Add(new RowStyle(SizeType.Percent, 43));
+        wordmark.Controls.Add(TextLabel("ALFA PDF Multi-Tool", 18, White, true),0,0);
+        wordmark.Controls.Add(TextLabel("ALFA COPY CENTER  /  PDF araçları", 10, Color.FromArgb(203,223,240)),0,1);
+        header.Controls.Add(wordmark,1,0);
+        var ver = TextLabel("v" + Version + "\r\nYerel uygulama", 10, White, true);
+        ver.TextAlign = ContentAlignment.MiddleRight;
+        header.Controls.Add(ver,2,0); root.Controls.Add(header,0,0);
+
+        var tools = Grid(4,1); tools.Padding = new Padding(18,12,10,8);
+        for (int i = 0; i < 4; i++) {
+            tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+            int j = i; cards[i] = ButtonStyle(labels[i]);
+            cards[i].Font = Ui(10.75f,true); cards[i].Click += (s,e) => Change(j);
+            cards[i].AccessibleName = labels[i]; tools.Controls.Add(cards[i],i,0);
+        }
+        root.Controls.Add(tools,0,1);
+        hint = TextLabel("",10.5f,Muted);
+        hint.Margin = new Padding(18,0,18,0); root.Controls.Add(hint,0,2);
+
+        var source = Grid(1,2); source.Padding = new Padding(18,2,18,7);
+        source.RowStyles.Add(new RowStyle(SizeType.Absolute,39)); source.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        var actions = Grid(4,1); actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,132));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,132)); actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,146));
+        files = ButtonStyle("Dosya seç"); folder = ButtonStyle("Klasör seç"); show = ButtonStyle("Çıktıları aç");
+        show.Margin = Padding.Empty; show.Enabled = false;
+        actions.Controls.Add(files,0,0); actions.Controls.Add(folder,1,0); actions.Controls.Add(show,3,0);
+        show.Click += (s,e) => { try { if (Directory.Exists(output)) Process.Start("explorer.exe", "\"" + output + "\""); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Çıktılar açılamadı"); } };
+        files.Click += (s,e) => {
+            using (var d = new OpenFileDialog()) {
+                d.Title = "Kaynak dosyaları seçin"; d.Multiselect = true;
+                d.Filter = mode == 0 ? "Görseller|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.tif;*.tiff" : "PDF|*.pdf";
+                if (d.ShowDialog(this) == DialogResult.OK) Choose(d.FileNames);
+            }
+        };
+        folder.Click += (s,e) => {
+            using (var d = new FolderBrowserDialog()) {
+                d.Description = "Alt klasörler dahil kaynak klasörü seçin";
+                if (d.ShowDialog(this) == DialogResult.OK) Choose(new[] {d.SelectedPath});
+            }
+        };
+        source.Controls.Add(actions,0,0);
+        path = TextLabel("Dosya veya klasör seçin", 10.5f, Ink);
+        path.BackColor = White; path.Padding = new Padding(10,0,10,0);
+        path.Margin = new Padding(0,6,0,0); source.Controls.Add(path,0,1); root.Controls.Add(source,0,3);
+
+        var activity = Grid(1,2); activity.Padding = new Padding(18,4,18,0);
+        activity.RowStyles.Add(new RowStyle(SizeType.Absolute,26)); activity.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        activity.Controls.Add(TextLabel("İşlem günlüğü", 11, Ink, true),0,0);
+        log = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, HorizontalScrollbar = true,
+            IntegralHeight = false, Font = Ui(10.5f), BackColor = White, ForeColor = Ink, Margin = Padding.Empty };
+        log.Items.Add("Dosyaları bu pencereye sürükleyip bırakabilirsiniz.");
+        log.Items.Add("Çıktılar kaynak klasöründeki ALFA_Cikti içine kaydedilir.");
+        activity.Controls.Add(log,0,1); root.Controls.Add(activity,0,4);
+
+        var footer = Grid(2,1); footer.Padding = new Padding(18,12,18,12);
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,160));
+        var progress = Grid(2,2); progress.Margin = new Padding(0,0,12,0);
+        progress.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); progress.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,54));
+        progress.RowStyles.Add(new RowStyle(SizeType.Percent,58)); progress.RowStyles.Add(new RowStyle(SizeType.Percent,42));
+        now = TextLabel("Kaynak bekleniyor",10.5f,Ink,true);
+        progress.Controls.Add(now,0,0); progress.SetColumnSpan(now,2);
+        bar = new ProgressBar { Dock = DockStyle.Fill, Margin = new Padding(0,5,0,5), Style = ProgressBarStyle.Continuous };
+        progress.Controls.Add(bar,0,1);
+        progressText = TextLabel("%0",10,Ink,true); progressText.TextAlign = ContentAlignment.MiddleRight;
+        progress.Controls.Add(progressText,1,1); footer.Controls.Add(progress,0,0);
+        go = ButtonStyle("Başlat",true); go.Margin = Padding.Empty; go.Font = Ui(12,true);
+        go.Enabled = false; go.Click += (s,e) => StartJob();
+        footer.Controls.Add(go,1,0); root.Controls.Add(footer,0,5);
+
+        EnableDrop(this); Change(2);
+        FormClosing += (s,e) => {
+            if (proc != null) { e.Cancel = true; MessageBox.Show(this, "Önce işlemi durdurun.", "Devam eden işlem"); }
+        };
+        ResumeLayout(true);
+    }
+    Image LoadMark() {
+        try {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("alfa-mark.png"))
+            using (var img = Image.FromStream(stream)) return new Bitmap(img);
+        } catch { return Icon == null ? null : Icon.ToBitmap(); }
+    }
+    protected override void OnShown(EventArgs e) {
+        base.OnShown(e);
+        var area = Screen.FromControl(this).WorkingArea;
+        if (Width > area.Width || Height > area.Height) {
+            MinimumSize = new Size(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));
+            Size = new Size(Math.Min(Width,area.Width), Math.Min(Height,area.Height));
+            Location = new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
+        }
+    }
+    [STAThread] static void Main(string[] args) {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using (var win = new PanelApp()) {
+            if (args.Length == 1 && args[0] == "--check") {
+                win.Show(); Application.DoEvents();
+                using (var b = new Bitmap(win.ClientSize.Width,win.ClientSize.Height)) {
+                    win.DrawToBitmap(b,win.ClientRectangle); b.Save("panel.png",System.Drawing.Imaging.ImageFormat.Png);
+                }
+                win.Close(); return;
+            }
+            if (args.Length == 2 && args[0] == "--test") {
+                win.Shown += (s,e) => {
+                    win.Choose(new[] {args[1]}); win.StartJob();
+                    var timer = new System.Windows.Forms.Timer {Interval = 300};
+                    timer.Tick += (t,z) => { if (win.proc == null) {
+                        timer.Stop(); File.WriteAllLines("test.log",win.log.Items.Cast<string>(),Encoding.UTF8);
+                        win.Close(); timer.Dispose();
+                    }};
+                    timer.Start();
+                };
+            }
+            Application.Run(win);
+        }
+    }
+}
