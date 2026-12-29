@@ -1904,3 +1904,18 @@ QLabel#TrackTabsCount {padding:1px 5px; font-size:12px; font-weight:850;}
 QPushButton#TrackHeaderAction,QPushButton#TrackNoteToggle {min-height:0;max-height:28px;padding:2px 8px;font-size:13px;font-weight:850;}
 QCheckBox#TrackNoteApprove {font-size:13px;font-weight:850;}
 """
+
+# Keep the selection mark and focus geometry when the pointer enters a selected control.
+QSS += """
+QPushButton#Nav:enabled:checked:hover,
+QPushButton#OrdersSubnav:enabled:checked:hover,
+QPushButton#InventoryModeTab:enabled:checked:hover,
+QPushButton#SettingsNav:enabled:checked:hover,
+QPushButton#SettingsThemeOption:enabled:checked:hover,
+QPushButton#OrderType:enabled:checked:hover,
+QPushButton#TrackPrintFilter:enabled:checked:hover,
+QPushButton#TrackUnpreparedToggle:enabled:checked:hover,
+QPushButton#TrackUnboxedToggle:enabled:checked:hover {
+    background:#303337; color:#ffffff;
+}
+"""

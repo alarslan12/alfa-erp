@@ -1,12 +1,18 @@
 """Yöneticiye özel, çevrimdışı fason sipariş takibi."""
 from pathlib import Path
+import uuid
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QPoint
+from PySide6.QtGui import QPainter, QPen, QColor, QPixmap, QPolygon
+from PySide6.QtWidgets import QWidgetAction
+from shiboken6 import isValid
+from siparis_derleme_havuzu import print_options, local_book_code, local_book_index, external_pdf_code
 
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt, QThread, Signal, QStandardPaths
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGridLayout,
     QHeaderView, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QVBoxLayout, QWidget, QPlainTextEdit,
     QButtonGroup, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox,
-    QAbstractSpinBox, QFormLayout, QCheckBox, QMenu, QTabBar, QSizePolicy)
+    QFormLayout, QCheckBox, QMenu, QTabBar, QSizePolicy)
 
 from temali_combo import AlfaTemaliCombo
 from pdf_kitap import PdfKutuphane
@@ -31,13 +37,21 @@ def _margin(value):
     return '—' if value is None else '%' + f'{value:.2f}'.replace('.', ',')
 
 
+def _half_label(total):
+    if not total['yarim_kitap']:
+        return ''
+    if total['yarim_kitap'] == total['kitap']:
+        return ' · ½ baskı'
+    return f" · {total['yarim_kitap']} kitap ½ baskı"
+
+
 def _cost_breakdown(total):
     if total.get('tarife_disi'):
         return f"{total['tarife_disi']} kitap spiral aralıklarının dışında. Maliyet ve kâr hesaplanamadı."
     if total['eksik_kitap']:
         return (f"{_number(total['eksik_kitap'])} kitapta sayfa sayısı eksik; "
                 "kesin maliyet ve kâr hesaplanamıyor.")
-    mode = (f" · {total['yarim_siparis']} yarım baskı · {_number(total['baski_sayfa'])} baskı yüzü / {_number(total['sayfa'])} orijinal sayfa" if total['yarim_siparis'] else '')
+    mode = (f" · {total['yarim_kitap']} kitap yarım baskı · {_number(total['baski_sayfa'])} baskı yüzü / {_number(total['sayfa'])} orijinal sayfa" if total['yarim_siparis'] else '')
     return (f"SB baskı: {_money(total['sb_maliyet_kurus'])} · "
             f"RNK baskı: {_money(total['rnk_maliyet_kurus'])} · "
             f"Spiral: {_money(total['spiral_kurus'])}" + mode)
@@ -69,6 +83,7 @@ class _BatchDerleme(QThread):
         super().__init__(parent)
         self.store, self.orders = store, orders
         self.folder, self.desktop = folder, desktop
+        self.book_index = None
 
     def run(self):
         succeeded, failed = [], []
@@ -83,7 +98,7 @@ class _BatchDerleme(QThread):
             sid = order['id']
             label = local_label(sid)
             try:
-                snapshot, catalog = compile_snapshot(order)
+                snapshot, catalog = compile_snapshot(order, self.book_index)
                 path = derle_siparis(
                     snapshot, catalog, self.folder, export_folder(self.desktop, order, len(self.orders) > 1),
                     external_root=self.store.external_root,
@@ -109,6 +124,331 @@ def _plain(value, role='Muted', wrap=False):
     return label
 
 
+def _zip_badge(order, *, detailed=False):
+    # This describes the recorded export, not whether a file is still on disk.
+    stamp = order.get('last_zip_at')
+    caption = '✓ ZIP oluşturuldu' if stamp else '! ZIP bekliyor'
+    if detailed and stamp:
+        caption += ' · ' + _date(stamp)
+    badge = _plain(caption, 'VendorZipStatus')
+    badge.setAccessibleName(local_label(order['id']) + ' · ' + caption)
+    badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    badge.setToolTip(('Son ZIP: ' + _date(stamp) + '\n' + (order.get('last_zip_path') or ''))
+                     if stamp else 'Güncel sipariş için kayıtlı ZIP yok.')
+    bg, fg, edge = (('#123d60','#f1faff','#8edaff') if stamp else
+                    ('#493307','#fff3cf','#ffcf61'))
+    style = 'solid' if stamp else 'dashed'
+    badge.setStyleSheet(f'QLabel#VendorZipStatus {{background:{bg};color:{fg};'
+                        f'border:2px {style} {edge};border-radius:14px;'
+                        'font-size:12px;font-weight:800;padding:4px 7px;min-height:18px;}')
+    return badge
+
+
+class VendorTabs(QTabBar):
+    """Paint fully inset pills without the platform tab overlap or pane baseline."""
+    hovered = -1
+
+    def mouseMoveEvent(self, event):
+        self.hovered = self.tabAt(event.position().toPoint())
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self.hovered = -1
+        self.update()
+        super().leaveEvent(event)
+
+    def tabSizeHint(self, index):
+        size = super().tabSizeHint(index)
+        size.setHeight(max(36, self.fontMetrics().height()+16))
+        size.setWidth(max(76, self.fontMetrics().horizontalAdvance(self.tabText(index))+36))
+        return size
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ink, base, hover, selected, active, edge, accent = self.colors
+        for i in range(self.count()):
+            rect = self.tabRect(i).adjusted(3, 3, -4, -3)
+            if not rect.intersects(event.rect()):
+                continue
+            current = i == self.currentIndex()
+            over = self.isEnabled() and self.hovered == i
+            fill = (active if over else selected) if current else (hover if over else base)
+            painter.setBrush(QColor(fill))
+            painter.setPen(QPen(QColor(accent if current or over else edge), 2 if current else 1))
+            painter.drawRoundedRect(rect, 13, 13)
+            font = self.font()
+            font.setBold(current)
+            font.setUnderline(current and self.hasFocus())
+            painter.setFont(font)
+            painter.setPen(QColor(ink))
+            title = painter.fontMetrics().elidedText(self.tabText(i).replace('&&','&'),
+                                                     Qt.TextElideMode.ElideRight, rect.width()-12)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, title)
+        painter.end()
+
+
+class _RenderCover(QRunnable):
+    def __init__(self, provider, key, source, target):
+        super().__init__()
+        self.provider, self.key = provider, key
+        self.source, self.target = source, target
+
+    def run(self):
+        try:
+            from pdf_kapak import render_first_page
+            render_first_page(self.source, self.target)
+            result = self.target
+        except Exception:
+            result = None
+        self.provider.finished.emit(self.key, result)
+
+
+class LocalCovers(QObject):
+    """Keep local thumbnails separate from the catalog and manual covers."""
+    finished = Signal(object, object)
+
+    def __init__(self, store, covers, data_dir):
+        super().__init__()
+        self.store, self.covers = store, covers
+        self.data_dir = data_dir
+        self.pending = {}
+        self.library = None
+        self.finished.connect(self._loaded)
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(2)
+        QApplication.instance().aboutToQuit.connect(self.pool.waitForDone)
+
+    def _loaded(self, key, result):
+        for label in self.pending.pop(key, []):
+            if result and isValid(label):
+                label.reload_cover_from_disk()
+
+    def path(self, book):
+        if book.get('eslesme_bekliyor'):
+            return None
+        if book.get('_local_thumb') and book['_local_thumb'].is_file():
+            return book['_local_thumb']
+        if not book.get('external_pdf') and self.covers:
+            existing = self.covers.path(book)
+            if existing and Path(existing).is_file():
+                return existing
+        return None
+
+    def watch(self, label):
+        book = label.book
+        if book.get('eslesme_bekliyor'):
+            return
+        if self.path(book) and not (getattr(label,'_is_placeholder',False) or
+                                   getattr(label,'_showing_placeholder',False)):
+            return
+        code = str(book['kod'])
+        if book.get('external_pdf'):
+            if not external_pdf_code(code):
+                return
+            source = self.store.external_root / (code+'.pdf')
+        else:
+            if not self.data_dir:
+                return
+            if self.library is None:
+                self.library = PdfKutuphane(Path(self.data_dir))
+            source = self.library.find(code, title=book.get('isim'))
+        if not source:
+            return
+        try:
+            stamp = source.stat()
+        except OSError:
+            return
+        key = uuid.uuid5(uuid.NAMESPACE_URL, f'{source}:{stamp.st_mtime_ns}:{stamp.st_size}').hex
+        target = self.store.path.parent / 'onizleme' / (key + '.jpg')
+        book['_local_thumb'] = target
+        if target.is_file():
+            label.reload_cover_from_disk()
+        elif key in self.pending:
+            self.pending[key].append(label)
+        else:
+            self.pending[key] = [label]
+            self.pool.start(_RenderCover(self, key, source, target))
+
+
+_OPTIONS = (('yarim_baski','Yarım hesapla · 2 sayfa / yüz'),
+            ('tek_yon','Tek yönlü baskı'), ('spiralsiz','Spiralleme yok'))
+
+
+def _option_summary(options):
+    labels = ('½ baskı', 'Tek yön', 'Spiralsiz', 'Not')
+    return ' · '.join(label for label, key in zip(labels, ('yarim_baski','tek_yon','spiralsiz','kitap_notu'))
+                      if options.get(key))
+
+
+def _features_button():
+    btn = button('Özellikler  ▾', 'LocalOptions')
+    btn.setAutoDefault(False)
+    btn.setStyleSheet("""
+        QPushButton#LocalOptions {min-height:24px; padding:2px 8px; border-radius:12px;}
+        QPushButton#LocalOptions[marked="true"] {background:#21476c;color:white;border:1px solid #91cfff;}
+        QPushButton#LocalOptions:enabled:hover, QPushButton#LocalOptions[marked="true"]:hover {
+            background:#285a86; border-color:#bde6ff; color:white;}
+    """)
+    return btn
+
+
+def _refresh_button(btn, options):
+    summary = _option_summary(options)
+    btn.setText(('Özellikler · ' + str(sum(bool(v) for v in options.values())) if summary else 'Özellikler')+'  ▾')
+    btn.setToolTip((summary or 'Baskı seçenekleri') + ('\n' + options['kitap_notu'] if options['kitap_notu'] else ''))
+    if btn.property('marked') != bool(summary):
+        btn.setProperty('marked', bool(summary))
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)
+
+
+def _features(anchor, rows, refresh, *, readonly=False, bulk=False):
+    if not rows:
+        return
+    menu = QMenu(anchor)
+    menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    action = QWidgetAction(menu)
+    panel = QFrame()
+    panel.setObjectName('LocalPrintPanel')
+    light = QApplication.instance().property('alfa_theme') == 'acik'
+    bg, line = ('#fffaf2','#6284a1') if light else ('#142638','#6e9aba')
+    panel.setStyleSheet(f'QFrame#LocalPrintPanel {{background:{bg};border:1px solid {line};border-radius:10px;}}')
+    layout = QVBoxLayout(panel)
+    layout.setContentsMargins(14,12,14,12)
+    layout.setSpacing(10)
+    layout.addWidget(_plain(f'{len(rows)} kitap · Toplu özellikler' if bulk else 'Kitap özellikleri','Title'))
+    checks = {}
+    for key, caption in _OPTIONS:
+        box = QCheckBox(caption)
+        values = {row['options'][key] for row in rows}
+        if len(values) > 1:
+            box.setCheckState(Qt.CheckState.PartiallyChecked)
+            box.setToolTip('Karışık seçim korunur. Değiştirmek için tıklayın.')
+        else:
+            box.setChecked(values.pop())
+        if readonly:
+            box.setText(('✓ ' if box.isChecked() else '— ') + caption)
+        box.setEnabled(not readonly)
+        checks[key] = box
+        layout.addWidget(box)
+    note = QPlainTextEdit()
+    note.setObjectName('OrderNoteInput')
+    note.setFixedHeight(78)
+    surface, ink = ('#fffaf3','#142c42') if light else ('#0e1b2a','#f5faff')
+    note.setStyleSheet(f'QPlainTextEdit#OrderNoteInput {{background:{surface};color:{ink};'
+                       f'border:1px solid {line};padding:6px;border-radius:7px;}}'
+                       'QPlainTextEdit#OrderNoteInput:focus {border:2px solid #488ac2;}')
+    note.setPlaceholderText('Kitaba özel baskı notu')
+    note.setReadOnly(readonly)
+    if bulk:
+        replace = QCheckBox('Seçilenlerin notunu değiştir')
+        layout.addWidget(replace)
+        note.setEnabled(False)
+        replace.toggled.connect(note.setEnabled)
+    else:
+        note.setPlainText(rows[0]['options']['kitap_notu'])
+    layout.addWidget(note)
+    apply = button('Kapat' if readonly else 'Uygula', 'Accent')
+    def save():
+        if not readonly:
+            if note.isEnabled() and len(note.toPlainText()) > 1000:
+                return error(panel, 'Kitap notu en fazla 1000 karakter olabilir.')
+            for row in rows:
+                for key, box in checks.items():
+                    if box.checkState() != Qt.CheckState.PartiallyChecked:
+                        row['options'][key] = box.isChecked()
+                if note.isEnabled():
+                    row['options']['kitap_notu'] = note.toPlainText().strip()
+            refresh()
+        menu.close()
+    apply.clicked.connect(save)
+    layout.addWidget(apply)
+    action.setDefaultWidget(panel)
+    menu.addAction(action)
+    menu.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+
+_PRICE_STYLE = '''
+QDoubleSpinBox {padding:4px 9px; min-height:23px;}
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {width:0px; height:0px; border:0;}
+'''
+
+
+class _LocalOptions:
+    def filter_books(self, query):
+        query = query.strip()
+        self.matches.clear()
+        exact = query.lstrip('#').strip()
+        if exact in self.catalog:
+            book = self.catalog[exact]
+            self.matches.addItem(f"#{exact} · {book.get('isim', exact)}", exact)
+        elif len(query) >= 2:
+            for code, book in self.catalog.items():
+                if metin_eslesiyor_mu(query, dict(book, kod=str(code))):
+                    self.matches.addItem(f"#{code} · {book.get('isim', code)}", str(code))
+                    if self.matches.count() >= 60:
+                        break
+        self.matches.setPlaceholderText('Eşleşme yok' if query else 'Kitap seçin')
+        if self.matches.count():
+            self.matches.setCurrentIndex(0)
+        self.add_btn.setEnabled(self.matches.count() > 0)
+
+    def apply_all(self, key, state):
+        if key == 'spiralsiz':
+            self.default_no_spiral = state == Qt.CheckState.Checked
+        for row in self.option_rows():
+            row['options'][key] = state == Qt.CheckState.Checked
+        self.update_summary()
+
+    def refresh_options(self):
+        rows = self.option_rows()
+        self.bulk.setEnabled(bool(rows) and not getattr(self, 'worker', None))
+        for row in rows:
+            _refresh_button(row['features'], row['options'])
+        for box, key in ((self.half, 'yarim_baski'), (self.no_spiral, 'spiralsiz')):
+            if rows:
+                values = {row['options'][key] for row in rows}
+                with QSignalBlocker(box):
+                    box.setTristate(len(values) > 1)
+                    if len(values) > 1:
+                        box.setCheckState(Qt.CheckState.PartiallyChecked)
+                    else:
+                        box.setChecked(values.pop())
+
+    def open_bulk(self):
+        rows = self.bulk_rows()
+        def refresh():
+            if len(rows) == len(self.option_rows()):
+                self.default_no_spiral = all(row['options']['spiralsiz'] for row in rows)
+            self.update_summary()
+        _features(self.bulk, rows, refresh, bulk=True)
+
+    def half_default(self):
+        return self.half.checkState() == Qt.CheckState.Checked
+
+    def options_bar(self):
+        bar = QHBoxLayout()
+        self.half = QCheckBox('Tümünü yarım hesapla · 2 sayfa / yüz')
+        self.half.setChecked(bool(getattr(self, 'order', {}).get('yarim_baski')))
+        saved_books = getattr(self, 'order', {}).get('kitaplar', [])
+        self.default_no_spiral = bool(saved_books) and all(x.get('spiralsiz') for x in saved_books)
+        self.no_spiral = QCheckBox('Tümü spiralsiz')
+        self.no_spiral.setToolTip('Tüm kitapların spiral ücreti kaldırılır. Baskı ücreti korunur.')
+        self.half.checkStateChanged.connect(lambda state: self.apply_all('yarim_baski', state))
+        self.no_spiral.checkStateChanged.connect(lambda state: self.apply_all('spiralsiz', state))
+        self.bulk = _features_button()
+        self.bulk.setText('Tüm kitapların özellikleri  ▾')
+        self.bulk.clicked.connect(self.open_bulk)
+        bar.addWidget(self.half)
+        bar.addSpacing(12)
+        bar.addWidget(self.no_spiral)
+        bar.addStretch()
+        bar.addWidget(self.bulk)
+        return bar
+
+
 class _ExternalImport(QThread):
     progress = Signal(str)
     result = Signal(object)
@@ -116,10 +456,11 @@ class _ExternalImport(QThread):
     def __init__(self, store, info, files, parent):
         super().__init__(parent)
         self.store, self.info, self.files = store, info, files
+        self.catalog = {f['kod']:dict(parent.catalog[f['kod']]) for f in files if 'kod' in f}
 
     def run(self):
         try:
-            sid = self.store.add_external(self.info, self.files,
+            sid = self.store.add_external(self.info, self.files, catalog=self.catalog,
                 cancel=self.isInterruptionRequested,
                 progress=lambda n, total, name: self.progress.emit(f'{n}/{total} · {name}'))
             self.result.emit((sid, ''))
@@ -127,25 +468,29 @@ class _ExternalImport(QThread):
             self.result.emit((None, str(exc)))
 
 
-class ExternalOrderDialog(QDialog):
-    """Create one local order from one or more explicitly selected PDF files."""
-    def __init__(self, store, parent=None):
+class ExternalOrderDialog(_LocalOptions, QDialog):
+    """Combine local catalog records and private PDF imports."""
+    def __init__(self, store, parent=None, *, catalog=None, covers=None):
         super().__init__(parent)
         self.store = store
+        self.catalog = catalog or {}
+        self.covers = covers
         self.worker = None
         self.files = []
         self.result_data = None
         configure_popup_window(self)
-        self.setWindowTitle('Dışarıdan sipariş yükle')
-        self.resize(900, 550)
+        self.setWindowTitle('Yeni yerel sipariş')
+        self.resize(1060, 680)
         root = QVBoxLayout(self)
-        root.addWidget(_plain('Dışarıdan sipariş yükle', 'PageTitle'))
-        root.addWidget(_plain('Her PDF bir kitap olarak kabul edilir. Dosyalar yerel arşive kopyalanır; katalog ve Firebase değişmez.', wrap=True))
-        form = QFormLayout()
+        root.setContentsMargins(18,14,18,14)
+        root.setSpacing(10)
+        root.addWidget(_plain('Yeni yerel sipariş', 'PageTitle'))
+        root.addWidget(_plain('Arşiv kitaplarını ve dış PDF’leri aynı siparişe ekleyebilirsiniz.', wrap=True))
         self.reference = QLineEdit()
         self.reference.setMaxLength(500)
         self.reference.setPlaceholderText('Sipariş kodu / kargo referansı')
         self.price = QDoubleSpinBox()
+        self.price.setStyleSheet(_PRICE_STYLE)
         self.price.setDecimals(2)
         self.price.setRange(0, 999999999.99)
         self.price.setSuffix(' TL')
@@ -154,31 +499,53 @@ class ExternalOrderDialog(QDialog):
         self.note.setObjectName('OrderNoteInput')
         self.note.setFixedHeight(52)
         self.note.setPlaceholderText('İsteğe bağlı sipariş notu')
-        form.addRow('Sipariş kodu', self.reference)
-        form.addRow('Ciro', self.price)
-        form.addRow('Not', self.note)
-        self.half = QCheckBox('Sayfa sayısını yarım hesapla (2 sayfa / 1 yüz)')
-        self.half.toggled.connect(self.update_summary)
-        form.addRow(self.half)
-        root.addLayout(form)
+        fields = QHBoxLayout()
+        fields.addWidget(_plain('Sipariş kodu','Title'))
+        fields.addWidget(self.reference, 3)
+        fields.addWidget(_plain('Ciro','Title'))
+        fields.addWidget(self.price, 1)
+        root.addLayout(fields)
+        root.addWidget(self.note)
         controls = QHBoxLayout()
-        self.add_btn = button('PDF dosyaları seç', 'Accent')
-        self.add_btn.clicked.connect(self.pick_files)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText('Arşivde kitap adı veya kod ara')
+        self.matches = VendorChoice()
+        self.matches.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.add_btn = button('+ Arşivden ekle', 'Accent')
+        self.add_btn.clicked.connect(self.add_book)
+        self.search.textChanged.connect(self.filter_books)
+        self.search.returnPressed.connect(self.add_book)
+        self.pdf_btn = button('+ PDF seç')
+        self.pdf_btn.clicked.connect(self.pick_files)
         self.remove_btn = button('Seçileni kaldır')
         self.remove_btn.clicked.connect(self.remove_files)
+        for widget in (self.add_btn, self.pdf_btn, self.remove_btn):
+            widget.setAutoDefault(False)
+        controls.addWidget(self.search, 2)
+        controls.addWidget(self.matches, 3)
         controls.addWidget(self.add_btn)
+        controls.addWidget(self.pdf_btn)
         controls.addWidget(self.remove_btn)
-        controls.addStretch()
         root.addLayout(controls)
-        self.table = QTableWidget(0, 4)
+        self.filter_books('')
+        root.addLayout(self.options_bar())
+        self.table = QTableWidget(0, 6)
         self.table.setObjectName('LocalDerlemeTable')
-        self.table.setHorizontalHeaderLabels(['PDF / Kitap', 'Sayfa', 'Baskı türü', 'Adet'])
+        self.table.setHorizontalHeaderLabels(['Kapak','Kitap / PDF', 'Sayfa', 'Baskı', 'Adet', 'Özellikler'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setMinimumSectionSize(60)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(5, 164)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(4, 172)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(3, 118)
+        self.table.itemSelectionChanged.connect(self._selection_changed)
         root.addWidget(self.table, 1)
         self.summary = _plain('', 'Title', True)
         root.addWidget(self.summary)
@@ -189,6 +556,8 @@ class ExternalOrderDialog(QDialog):
         self.cancel_btn = button('İptal')
         self.cancel_btn.clicked.connect(self.reject)
         self.save_btn = button('Yerel siparişi kaydet', 'Success')
+        self.save_btn.setAutoDefault(False)
+        self.cancel_btn.setAutoDefault(False)
         self.save_btn.clicked.connect(self.save)
         actions.addWidget(self.cancel_btn)
         actions.addWidget(self.save_btn)
@@ -215,25 +584,128 @@ class ExternalOrderDialog(QDialog):
                 errors.append(str(exc))
                 continue
             known.add(path)
-            row = self.table.rowCount()
-            self.table.insertRow(row)
-            title = _item(Path(path).name)
-            title.setToolTip(path)
-            self.table.setItem(row, 0, title)
-            self.table.setItem(row, 1, _item(_number(pages)))
-            kind = QComboBox()
-            kind.addItems(['SB', 'RNK'])
-            qty = QSpinBox()
-            qty.setRange(1, 100000)
-            qty.setValue(1)
-            kind.currentTextChanged.connect(self.update_summary)
-            qty.valueChanged.connect(self.update_summary)
-            self.table.setCellWidget(row, 2, kind)
-            self.table.setCellWidget(row, 3, qty)
-            self.files.append(dict(path=path, pages=pages, kind=kind, qty=qty))
-        self.update_summary()
+            self.add_entry(Path(path).name, pages, path=path)
         if errors:
             error(self, '\n'.join(errors[:10]))
+
+    def option_rows(self):
+        return self.files
+
+    def add_book(self):
+        code = self.matches.currentData()
+        if not code or self.worker:
+            return
+        for row in self.files:
+            if row.get('kod') == code:
+                row['qty'].stepUp()
+                return
+        book = self.catalog[code]
+        pages = int(book.get('sayfa') or 0)
+        if pages < 1:
+            return error(self, 'Arşivde bu kitabın sayfa sayısı eksik.')
+        self.add_entry(book['isim'], pages, code=code)
+        self.search.clear()
+
+    def add_entry(self, title, pages, *, path=None, code=None):
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        if code:
+            book = dict(self.catalog[code], kod=code)
+            cover = cover_label(book, self.covers, 40, 54)
+            if isinstance(self.covers, LocalCovers):
+                self.covers.watch(cover)
+            caption = f'#{code} · {title}'
+        else:
+            cover = _plain('PDF', 'TrackBookInfo')
+            cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            cover.setFixedSize(40,54)
+            from PySide6.QtPdf import QPdfDocument
+            pdf = QPdfDocument()
+            try:
+                pdf.load(path)
+                if pdf.pageCount():
+                    size = pdf.pagePointSize(0).toSize()
+                    size.scale(96,132,Qt.AspectRatioMode.KeepAspectRatio)
+                    image = pdf.render(0, size)
+                    if not image.isNull():
+                        cover.setPixmap(QPixmap.fromImage(image).scaled(40,54,
+                            Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            finally:
+                pdf.close()
+            caption = f'PDF · {title}'
+        self.table.setCellWidget(row, 0, cover)
+        name = _item(caption)
+        name.setToolTip(path or caption)
+        self.table.setItem(row, 1, name)
+        page_count = _item(_number(pages))
+        page_count.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row, 2, page_count)
+        kind = VendorChoice()
+        kind.addItem('SB')
+        if not code or self.catalog[code].get('renkli_opsiyon'):
+            kind.addItem('RNK')
+        kind.setAccessibleName(caption + ' baskı türü')
+        kind.ensurePolished()
+        kind.setFixedSize(max(94, kind.sizeHint().width()), max(34, kind.sizeHint().height()))
+        qty = QSpinBox()
+        qty.setRange(1,100000)
+        qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qty.setAccessibleName(caption + ' adet')
+        qty.setStyleSheet("""
+            QSpinBox {padding:1px 3px; border-radius:9px;}
+            QSpinBox::up-button,QSpinBox::down-button {width:0px;height:0px;border:0;}
+        """)
+        # Offscreen Windows and desktop fonts can differ even at the same DPI.
+        qty.ensurePolished()
+        metrics = qty.lineEdit().fontMetrics()
+        digits = len(str(qty.maximum()))
+        widest = max(metrics.horizontalAdvance(str(n)*digits) for n in range(10))
+        qty.setFixedSize(max(74, widest+18), max(34, metrics.height()+14))
+        controls = QWidget()
+        line = QHBoxLayout(controls)
+        line.setContentsMargins(0,0,0,0)
+        line.setSpacing(4)
+        for symbol, method in [('−',qty.stepDown),('+',qty.stepUp)]:
+            step = button(symbol)
+            step.setAccessibleName(caption + (' adet azalt' if symbol == '−' else ' adet artır'))
+            step.setFixedSize(32,qty.height())
+            step.setAutoDefault(False)
+            step.setStyleSheet('QPushButton {padding:0;font-size:16px;border-radius:10px;}')
+            step.clicked.connect(method)
+            line.addWidget(step)
+        line.insertWidget(1,qty)
+        controls.setMinimumWidth(line.sizeHint().width())
+        features = _features_button()
+        entry = dict(path=path, pages=pages, kind=kind, qty=qty, features=features,
+                     options=print_options({}, self.half_default()))
+        entry['options']['spiralsiz'] = self.default_no_spiral
+        if code:
+            entry['kod'] = code
+        self.files.append(entry)
+        features.clicked.connect(lambda: _features(features, [entry], self.update_summary))
+        kind.currentTextChanged.connect(self.update_summary)
+        qty.valueChanged.connect(self.update_summary)
+        for col, widget in ((3,kind),(4,controls),(5,features)):
+            cell = QWidget()
+            holder = QHBoxLayout(cell)
+            holder.setContentsMargins(3,0,3,0)
+            holder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            holder.addWidget(widget)
+            self.table.setCellWidget(row,col,cell)
+        for col in (3,4,5):
+            cell = self.table.cellWidget(row,col)
+            self.table.setColumnWidth(col, max(self.table.columnWidth(col), cell.sizeHint().width()+16))
+        self.table.setRowHeight(row,max(68,kind.height()+16,qty.height()+16))
+        self.update_summary()
+
+    def _selection_changed(self):
+        count = len(self.table.selectionModel().selectedRows())
+        self.remove_btn.setEnabled(bool(count))
+        self.bulk.setText(f'Seçilenlerin özellikleri ({count})  ▾' if count else 'Tüm kitapların özellikleri  ▾')
+
+    def bulk_rows(self):
+        selected = self.table.selectionModel().selectedRows()
+        return [self.files[i.row()] for i in selected] if selected else self.files
 
     def remove_files(self):
         for row in sorted({i.row() for i in self.table.selectionModel().selectedRows()}, reverse=True):
@@ -242,14 +714,17 @@ class ExternalOrderDialog(QDialog):
         self.update_summary()
 
     def values(self):
-        return [dict(path=x['path'], pages=x['pages'], tur=x['kind'].currentText(),
-                     adet=x['qty'].value()) for x in self.files]
+        return [dict({'kod':x['kod']} if 'kod' in x else {'path':x['path']},
+                     pages=x['pages'], tur=x['kind'].currentText(), adet=x['qty'].value(),
+                     **x['options']) for x in self.files]
 
     def update_summary(self, *_):
-        items = [dict(tur=x['tur'], adet=x['adet'], sayfa_birim=x['pages']) for x in self.values()]
-        total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
+        self.refresh_options()
+        self._selection_changed()
+        items = [dict(x, sayfa_birim=x['pages']) for x in self.values()]
+        total = fason_totals([dict(ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half_default())])
         self.summary.setText(f"{_number(total['kitap'])} kitap · SB {_number(total['sb_sayfa'])} / "
-            f"RNK {_number(total['rnk_sayfa'])} baskı yüzü · Maliyet {_money(total['maliyet_kurus'])} · "
+            f"RNK {_number(total['rnk_sayfa'])} baskı yüzü · Spiral {_money(total['spiral_kurus'])} · Maliyet {_money(total['maliyet_kurus'])} · "
             f"Brüt kâr {_money(total['kar_kurus'])} ({_margin(total['kar_marji'])})")
         self.save_btn.setEnabled(bool(items) and self.worker is None)
 
@@ -261,15 +736,15 @@ class ExternalOrderDialog(QDialog):
         if not self.reference.text().strip():
             return error(self, 'Sipariş kodunu girin.')
         if not self.files:
-            return error(self, 'En az bir PDF seçin.')
-        info = dict(kod=self.reference.text(), ciro=self.price.value(), order_note=self.note.toPlainText(), yarim_baski=self.half.isChecked())
+            return error(self, 'En az bir kitap veya PDF seçin.')
+        info = dict(kod=self.reference.text(), ciro=self.price.value(), order_note=self.note.toPlainText(), yarim_baski=self.half_default())
         worker = _ExternalImport(self.store, info, self.values(), self)
         self.worker = worker
         self.result_data = None
-        for w in (self.reference, self.price, self.note, self.half, self.table, self.add_btn, self.remove_btn, self.save_btn):
+        for w in (self.reference, self.price, self.note, self.half, self.no_spiral, self.table, self.add_btn, self.search, self.matches, self.pdf_btn, self.bulk, self.remove_btn, self.save_btn):
             w.setEnabled(False)
         self.cancel_btn.setText('Yüklemeyi iptal et')
-        self.status.setText('PDF dosyaları yerel arşive kopyalanıyor...')
+        self.status.setText('Yerel sipariş kaydediliyor…')
         worker.progress.connect(self.status.setText)
         worker.result.connect(self._store_result)
         worker.finished.connect(self._finished)
@@ -292,8 +767,9 @@ class ExternalOrderDialog(QDialog):
         if sid is not None:
             self.accept()
             return
-        for w in (self.reference, self.price, self.note, self.half, self.table, self.add_btn, self.remove_btn):
+        for w in (self.reference, self.price, self.note, self.half, self.no_spiral, self.table, self.add_btn, self.search, self.matches, self.pdf_btn, self.bulk, self.remove_btn):
             w.setEnabled(True)
+        self.add_btn.setEnabled(bool(self.matches.count()))
         self.cancel_btn.setText('İptal')
         self.status.setText(message)
         self.update_summary()
@@ -313,11 +789,12 @@ class ExternalOrderDialog(QDialog):
         super().closeEvent(event)
 
 
-class LocalDerlemeDialog(QDialog):
+class LocalDerlemeDialog(_LocalOptions, QDialog):
     """Cover strips and quantities, without shared ERP production controls."""
     def __init__(self, order, catalog, covers, parent=None, *, editing=False):
         super().__init__(parent)
         self.order, self.catalog, self.covers = order, catalog, covers
+        self.book_index = local_book_index(catalog)
         self.editing = editing
         self.rows = {}
         configure_popup_window(self)
@@ -332,12 +809,16 @@ class LocalDerlemeDialog(QDialog):
         layout.addWidget(self.cost_summary)
         self.cost_detail = _plain('', 'Muted', True)
         layout.addWidget(self.cost_detail)
-        layout.addWidget(_plain(f"Oluşturuldu: {_date(order['created_at'])} · Bitiş: {_date(order['completed_at'])} · Son ZIP: {_date(order['last_zip_at'])}"))
+        history = QHBoxLayout()
+        history.addWidget(_zip_badge(order, detailed=True))
+        history.addWidget(_plain(f"Oluşturuldu: {_date(order['created_at'])} · Bitiş: {_date(order['completed_at'])}", wrap=True), 1)
+        layout.addLayout(history)
         if editing:
             form = QFormLayout()
             self.reference = QLineEdit(order['kod'])
             self.reference.setMaxLength(500)
             self.price = QDoubleSpinBox()
+            self.price.setStyleSheet(_PRICE_STYLE)
             self.price.setDecimals(2)
             self.price.setRange(0, 999999999.99)
             self.price.setValue(order['ciro_kurus'] / 100)
@@ -349,20 +830,19 @@ class LocalDerlemeDialog(QDialog):
             form.addRow('Referans', self.reference)
             form.addRow('Ciro', self.price)
             form.addRow('Sipariş notu', self.note)
-            self.half = QCheckBox('Sayfa sayısını yarım hesapla (2 sayfa / 1 yüz)')
-            self.half.setChecked(bool(order.get('yarim_baski')))
-            self.half.toggled.connect(self.update_summary)
-            form.addRow(self.half)
             layout.addLayout(form)
+            layout.addLayout(self.options_bar())
             if order['completed_at']:
                 layout.addWidget(_plain('Bitmiş sipariş düzenleniyor. Durumu değişmez; kitap veya not değişirse yeni ZIP derleyin.', wrap=True))
             search_row = QHBoxLayout()
             self.search = QLineEdit()
             self.search.setObjectName('OrderBookSearch')
             self.search.setPlaceholderText('Kitap adı veya tam kod ile ara')
-            self.matches = QComboBox()
+            self.matches = VendorChoice()
             self.matches.setMinimumWidth(240)
+            self.matches.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
             self.add_btn = button('Kitap ekle', 'Accent')
+            self.add_btn.setAutoDefault(False)
             self.add_btn.clicked.connect(self.add_book)
             self.search.textChanged.connect(self.filter_books)
             self.search.returnPressed.connect(self.add_book)
@@ -379,7 +859,7 @@ class LocalDerlemeDialog(QDialog):
                 note.setReadOnly(True)
                 note.setFixedHeight(76)
                 layout.addWidget(note)
-        self.card_grid = OrderCardGrid() if editing else OrderCardGrid(card_width=172, card_height=248)
+        self.card_grid = OrderCardGrid(card_height=392) if editing else OrderCardGrid(card_width=172, card_height=288)
         area = scrollable(self.card_grid)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(area, 1)
@@ -399,31 +879,24 @@ class LocalDerlemeDialog(QDialog):
         layout.addLayout(actions)
         self.update_summary()
 
-    def filter_books(self, query):
-        query = query.strip()
-        self.matches.clear()
-        exact = query.lstrip('#').strip()
-        if exact in self.catalog:
-            book = self.catalog[exact]
-            self.matches.addItem(f"#{exact} · {book.get('isim', exact)}", exact)
-        elif len(query) >= 2:
-            for code, book in self.catalog.items():
-                if metin_eslesiyor_mu(query, dict(book, kod=str(code))):
-                    self.matches.addItem(f"#{code} · {book.get('isim', code)}", str(code))
-                    if self.matches.count() >= 60:
-                        break
-        self.add_btn.setEnabled(self.matches.count() > 0)
+    def option_rows(self):
+        return list(self.rows.values())
+
+    bulk_rows = option_rows
 
     def add_book(self):
         code = self.matches.currentData()
         if code is None:
             return
-        if code in self.rows:
-            row = self.rows[code]
+        existing = next((r for r in self.rows.values() if r['current'] == code), None)
+        if existing:
+            row = existing
             spin = row['spins'].get('SB')
             if spin is not None and spin.isEnabled():
                 spin.setValue(max(1, spin.value()))
                 spin.setFocus()
+        elif code in self.rows:
+            return error(self, 'Bu numara eski bir kitaba ait. Önce eski kaydı kontrol edin.')
         else:
             self.add_row(code, {})
         self.search.clear()
@@ -431,25 +904,45 @@ class LocalDerlemeDialog(QDialog):
 
     def add_row(self, code, variants):
         saved = next(iter(variants.values()), {})
-        book = dict(self.catalog.get(code, {}))
-        book.update(kod=code, isim=saved.get('isim', book.get('isim', code)))
+        current = local_book_code(saved, self.book_index) if saved else code
+        book = dict(self.catalog.get(current, {}))
         external = bool(saved.get('external_pdf'))
-        if external:
+        book.update(kod=current or code, isim=book.get('isim') or saved.get('isim') or code,
+                    external_pdf=external, eslesme_bekliyor=current is None)
+        if saved:
             book['sayfa'] = saved['sayfa_birim']
+        options = print_options(saved, self.half_default() if self.editing and not saved
+                                else self.order.get('yarim_baski', False))
+        if not saved and self.editing:
+            options['spiralsiz'] = self.default_no_spiral
+        features = _features_button()
+        features.setAccessibleName(book['isim'] + ' · Özellikler')
+        def attach(card, fields):
+            row = dict(card=card, variants=variants, page=page, book=book, spins=fields,
+                       current=current, features=features, options=options)
+            self.rows[code] = row
+            features.clicked.connect(lambda: _features(features, [row], self.update_summary, readonly=not self.editing))
+            _refresh_button(features, options)
+            card.setFixedHeight(self.card_grid.card_height)
+            card.layout().addWidget(features)
+            self.card_grid.add_card(card)
+
         page = int(saved.get('sayfa_birim', book.get('sayfa', 0)) or 0)
         if self.editing:
             available = {}
             for kind in ('SB','RNK'):
-                if external or kind in variants or (code in self.catalog and
+                if external or kind in variants or (current in self.catalog and
                         (kind == 'SB' or bool(book.get('renkli_opsiyon')))):
                     available[kind] = variants.get(kind, {}).get('adet', 0 if variants or kind == 'RNK' else 1)
             display_book = dict(book, sayfa=page)
-            card, fields = order_edit_card(display_book, self.covers, available, external=external,
+            card, fields = order_edit_card(display_book, self.covers, available, external=False,
                 remove=lambda _=False,c=code:self.remove_row(c))
-            self.rows[code] = dict(card=card, variants=variants, page=page, book=book, spins=fields)
+            if isinstance(self.covers, LocalCovers):
+                from widgets import ThemedCoverLabel
+                self.covers.watch(card.findChild(ThemedCoverLabel))
+            attach(card, fields)
             for field in fields.values():
                 field.valueChanged.connect(self.update_summary)
-            self.card_grid.add_card(card)
             return
         card = QFrame()
         card.setObjectName('EditPortraitCard')
@@ -464,20 +957,21 @@ class LocalDerlemeDialog(QDialog):
             label.setToolTip(value)
             stack.addWidget(label)
         caption(book['isim'], 'EditPortraitName', 40)
-        media = _plain('PDF','EditPortraitPdf') if external else cover_label(book,self.covers,88,124)
+        media = cover_label(book,self.covers,88,124)
+        if isinstance(self.covers, LocalCovers):
+            self.covers.watch(media)
         media.setAlignment(Qt.AlignmentFlag.AlignCenter)
         media.setFixedSize(88,124)
         stack.addWidget(media,0,Qt.AlignmentFlag.AlignHCenter)
-        source = 'PDF' if external else f'#{code}'
-        half = self.order.get('yarim_baski')
+        source = f'PDF {len(self.rows)+1:02d}' if external else f'#{current or code}'
+        half = options['yarim_baski']
         pages = f'½ · {billed_pages(page,True)} yüz' if half else f'{page} sayfa'
         caption(f'{source} · {pages}', 'EditPortraitPages', 19)
         quantities = '   '.join(f"{kind} × {variants[kind]['adet']}" for kind in ('SB','RNK') if kind in variants)
         caption(quantities, 'LocalDerlemeCounts', 24)
         original = sum(v['adet']*v['sayfa_birim'] for v in variants.values())
         caption(f'Toplam {_number(original)} sayfa', 'TrackBookInfo', 17)
-        self.rows[code] = dict(card=card, variants=variants, page=page, book=book, spins={})
-        self.card_grid.add_card(card)
+        attach(card, {})
 
     def remove_row(self, code):
         row = self.rows.pop(code)
@@ -489,11 +983,13 @@ class LocalDerlemeDialog(QDialog):
         for code, row in self.rows.items():
             for kind, spin in row['spins'].items():
                 if spin.value():
-                    items.append(dict(kod=code, tur=kind, adet=spin.value()))
+                    items.append(dict(kod=code, tur=kind, adet=spin.value(), **row['options']))
         return dict(kod=self.reference.text(), ciro=self.price.value(),
-                    order_note=self.note.toPlainText(), yarim_baski=self.half.isChecked()), items
+                    order_note=self.note.toPlainText(), yarim_baski=self.half_default()), items
 
     def update_summary(self, *_):
+        if self.editing:
+            self.refresh_options()
         if not self.editing:
             total = fason_totals([self.order])
         else:
@@ -503,18 +999,18 @@ class LocalDerlemeDialog(QDialog):
                     if not spin.value():
                         continue
                     page = row['variants'].get(kind, {}).get('sayfa_birim', row['book'].get('sayfa', 0))
-                    items.append(dict(tur=kind, adet=spin.value(), sayfa_birim=max(0, int(page or 0))))
-            total = fason_totals([dict(tarife=self.order.get("tarife"), ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half.isChecked())])
+                    items.append(dict(tur=kind, adet=spin.value(), sayfa_birim=max(0, int(page or 0)), **row['options']))
+            total = fason_totals([dict(tarife=self.order.get("tarife"), ciro_kurus=round(self.price.value()*100), kitaplar=items, yarim_baski=self.half_default())])
         if self.editing:
             for code, row in self.rows.items():
                 pages = row['page']
                 label = row['card'].findChild(QLabel, 'EditPortraitPages')
-                source = 'Dış PDF' if any(v.get('external_pdf') for v in row['variants'].values()) else f'#{code}'
+                source = 'Dış PDF' if row['book'].get('external_pdf') else f"#{row['current'] or code}"
                 if label:
-                    detail = f'½ · {billed_pages(pages, True)} yüz' if self.half.isChecked() else f'{pages} sayfa'
+                    detail = f'½ · {billed_pages(pages, True)} yüz' if row['options']['yarim_baski'] else f'{pages} sayfa'
                     label.setText(f'{source} · {detail}')
                     label.setToolTip(f'{pages} sayfa/adet')
-        mode = ' · ½ baskı' if total['yarim_siparis'] else ''
+        mode = _half_label(total)
         self.summary.setText(f"{local_label(self.order['id'])} · {_money(total['ciro_kurus'])} · "
                              f"{_number(total['kitap'])} kitap · {_number(total['sayfa'])} sayfa{mode}")
         self.cost_summary.setText(f"SB {_number(total['sb_sayfa'])} · RNK {_number(total['rnk_sayfa'])} baskı yüzü · "
@@ -532,25 +1028,42 @@ class TariffDialog(QDialog):
         rates = store.vendors()[name] if name else DEFAULT_RATES
         self.setWindowTitle('Fasoncuyu düzenle' if name else 'Yeni fasoncu')
         self.setObjectName('VendorTariff')
-        self.setMinimumWidth(490)
+        room = self.screen().availableGeometry()
+        self.narrow = room.width() < max(760, 460 + 27*self.fontMetrics().horizontalAdvance('8'))
+        self.band_labels = {}
         self.setStyleSheet("""
             QDialog#VendorTariff QLineEdit#VendorName,
             QDialog#VendorTariff QAbstractSpinBox {
-                min-height:26px; max-height:26px; padding:1px 8px;
-                border-radius:12px; font-size:13px; font-weight:650;
+                min-height:30px; padding:2px 5px; border-radius:9px;
+                font-size:13px; font-weight:650;
+            }
+            /* NoButtons in Qt 6.12.0 collapses the embedded line edit to 1 px.
+               Leave the edit geometry intact and remove the native subcontrols. */
+            QDialog#VendorTariff QAbstractSpinBox::up-button,
+            QDialog#VendorTariff QAbstractSpinBox::down-button,
+            QDialog#VendorTariff QAbstractSpinBox::up-arrow,
+            QDialog#VendorTariff QAbstractSpinBox::down-arrow {
+                width:0px; height:0px; border:0; padding:0; margin:0; image:none;
             }
             QDialog#VendorTariff QPushButton {
-                min-height:26px; max-height:26px; padding:1px 12px;
-                border-radius:13px; font-size:12px; font-weight:750;
+                min-height:30px; padding:2px 13px; border-radius:10px;
+                font-size:12px; font-weight:750;
             }
+            QDialog#VendorTariff QPushButton#TariffStep,
             QDialog#VendorTariff QPushButton#RemoveBand {
-                min-width:26px; max-width:26px; padding:0; font-size:16px;
+                min-width:32px; min-height:32px; padding:0; font-size:16px;
             }
+            QDialog#VendorTariff QPushButton:enabled:hover {
+                background:#235e92; color:white; border-color:#99d5ff;
+            }
+            QDialog#VendorTariff QPushButton:enabled:pressed {background:#143956; color:white;}
             QDialog#VendorTariff QLabel#BandLabel {font-size:12px;font-weight:750;}
         """)
         root = QVBoxLayout(self)
-        root.setContentsMargins(16,13,16,14)
-        root.setSpacing(9)
+        pad = 9 if self.narrow else 20
+        root.setContentsMargins(pad,10,pad,10)
+        root.setSpacing(6 if self.narrow else 11)
+        root.addWidget(_plain('Fasoncu adı', 'BandLabel'))
         self.field = QLineEdit(name or '')
         self.field.setObjectName('VendorName')
         self.field.setMaxLength(60)
@@ -560,35 +1073,42 @@ class TariffDialog(QDialog):
         pages = QGridLayout()
         self.costs = []
         for i, label in enumerate(('Siyah-beyaz / sayfa','Renkli / sayfa')):
-            pages.addWidget(_plain(label, 'BandLabel'),0,i)
+            stacked = room.width() < 510
+            pages.addWidget(_plain(label, 'BandLabel'),i if stacked else 0,0 if stacked else i)
             spin = self.number(rates[i], label, money=True)
             self.costs.append(spin)
-            pages.addWidget(spin,1,i)
+            pages.addWidget(self.stepper(spin),i if stacked else 1,1 if stacked else i)
         root.addLayout(pages)
         heading = QHBoxLayout()
-        heading.addWidget(_plain('Spiral ücretleri','Title'))
+        heading.addWidget(_plain('Spiral tarifesi', 'Title'))
         heading.addStretch()
         self.add_btn = button('+ Aralık ekle', 'Accent')
+        self.add_btn.setAutoDefault(False)
         self.add_btn.clicked.connect(self.append_band)
         heading.addWidget(self.add_btn)
         root.addLayout(heading)
         self.body = QWidget()
         self.grid = QGridLayout(self.body)
         self.grid.setContentsMargins(0,0,5,0)
-        self.grid.setSpacing(6)
+        self.grid.setSpacing(6 if self.narrow else 10)
         self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
-        for col, label in enumerate(('Alt sınır','Üst sınır','Kitap başına')):
-            self.grid.addWidget(_plain(label,'BandLabel'),0,col)
-            self.grid.setColumnStretch(col, (3,3,4)[col])
+        self.headers = ('İlk sayfa','Son sayfa','Birim ücret')
+        if self.narrow:
+            self.grid.setColumnStretch(1,1)
+        else:
+            for col, label in enumerate(self.headers):
+                self.grid.addWidget(_plain(label,'BandLabel'),0,col,Qt.AlignmentFlag.AlignHCenter)
+                self.grid.setColumnStretch(col, (3,3,4)[col])
         self.scroll = scrollable(self.body)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         root.addWidget(self.scroll)
         self.hint = _plain('', 'Muted', True)
         root.addWidget(self.hint)
-        root.addWidget(_plain('Yarım baskıda baskı yüzü sayılır. Bitmiş işler eski tarifeyi korur.', 'Muted', True))
+        footer_note = _plain('Bitmiş işlerin tarifesi korunur.', 'Muted', True)
         footer = QHBoxLayout()
-        footer.addStretch()
+        footer.addWidget(footer_note, 1)
         cancel = button('Vazgeç')
+        cancel.setAutoDefault(False)
         cancel.clicked.connect(self.reject)
         self.save_btn = button('Kaydet','Accent')
         self.save_btn.clicked.connect(self.save)
@@ -600,15 +1120,32 @@ class TariffDialog(QDialog):
         self.relayout()
         self.save_btn.setDefault(True)
 
+    def stepper(self, spin):
+        group = QWidget()
+        line = QHBoxLayout(group)
+        line.setContentsMargins(0,0,0,0)
+        line.setSpacing(5)
+        for sign, method, role in (('−',spin.stepDown,'azalt'), ('+',spin.stepUp,'artır')):
+            step = button(sign, 'TariffStep')
+            step.setAutoDefault(False)
+            step.setAutoRepeat(True)
+            step.setAutoRepeatDelay(450)
+            step.setAccessibleName(spin.accessibleName() + ' ' + role)
+            step.clicked.connect(method)
+            line.addWidget(step)
+        line.insertWidget(1,spin,1)
+        group.setMinimumWidth(spin.minimumWidth()+82)
+        group.setFixedHeight(42)
+        return group
+
     def number(self, value, label, *, money=False, upper=False):
         spin = QDoubleSpinBox() if money else QSpinBox()
-        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         spin.setKeyboardTracking(False)
-        spin.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
         spin.setAccessibleName(label)
         if money:
             spin.setDecimals(2)
+            spin.setSingleStep(1.0 if label == 'Spiral ücreti' else 0.01)
             spin.setRange(0,999999.99)
             spin.setSuffix(' TL')
             spin.setValue(value/100)
@@ -618,6 +1155,10 @@ class TariffDialog(QDialog):
                 spin.setSpecialValueText('Sınırsız')
                 spin.setToolTip('Son aralık için 0 değeri sınırsız anlamına gelir.')
             spin.setValue(value)
+        spin.setGroupSeparatorShown(False)
+        spin.ensurePolished()
+        example = '888888,88 TL' if money else '8888888'
+        spin.setMinimumWidth(max(100,spin.lineEdit().fontMetrics().horizontalAdvance(example)+24))
         return spin
 
     def insert_band(self, low, high, cents):
@@ -625,6 +1166,7 @@ class TariffDialog(QDialog):
         stop = self.number(high,'Üst sınır',upper=True)
         price = self.number(cents,'Spiral ücreti',money=True)
         remove = button('×','RemoveBand')
+        remove.setAutoDefault(False)
         remove.setToolTip('Aralığı kaldır')
         row = (start, stop, price, remove)
         self.rows.append(row)
@@ -646,12 +1188,58 @@ class TariffDialog(QDialog):
                 other.setValue(value+1)
         self.check()
 
+    def split_last_band(self):
+        from PySide6.QtGui import QIntValidator
+        first, last = self.rows[-1][:2]
+        low = first.value()
+        if low >= 1000000:
+            self.hint.setText('Yeni aralık için ilk sayfa 1.000.000’dan küçük olmalı.')
+            return
+        popup = QMenu(self.add_btn)
+        popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        action = QWidgetAction(popup)
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(14,12,14,12)
+        layout.addWidget(_plain(f'{low}. sayfadan başlayan aralığın son sayfası', 'Title'))
+        field = QLineEdit()
+        field.setObjectName('SplitEnd')
+        field.setPlaceholderText('Örneğin 101')
+        field.setValidator(QIntValidator(low,999999,field))
+        layout.addWidget(field)
+        hint = _plain('Yeni aralık bir sonraki sayfadan başlar.', 'Muted')
+        layout.addWidget(hint)
+        apply = button('Aralığı ekle','Accent')
+        apply.setEnabled(False)
+        layout.addWidget(apply)
+        def update():
+            value = field.text()
+            valid = value.isdecimal() and low <= int(value) <= 999999
+            apply.setEnabled(valid)
+            hint.setText(f'Yeni başlangıç: {int(value)+1}. sayfa' if valid
+                         else f'{low} ile 999999 arasında bir sayı girin.')
+        def commit():
+            if apply.isEnabled():
+                last.setValue(int(field.text()))
+                popup.close()
+                self.append_band()
+        field.textChanged.connect(update)
+        field.returnPressed.connect(commit)
+        apply.clicked.connect(commit)
+        action.setDefaultWidget(panel)
+        popup.addAction(action)
+        popup.popup(self.add_btn.mapToGlobal(self.add_btn.rect().bottomLeft()))
+        field.setFocus()
+
     def append_band(self):
         end = self.rows[-1][1].value()
-        if not end or end >= 1000000:
+        if not end:
+            self.split_last_band()
+            return
+        if end >= 1000000:
             self.rows[-1][1].setFocus()
             self.rows[-1][1].selectAll()
-            self.hint.setText('Önce son satırın üst sınırını girin. Örneğin 101 yazarsanız yeni satır 102 ile başlar.')
+            self.hint.setText('Son sayfa 1.000.000 olduğunda yeni aralık eklenemez.')
             return
         self.insert_band(end+1,0,round(self.rows[-1][2].value()*100))
         self.relayout()
@@ -665,7 +1253,10 @@ class TariffDialog(QDialog):
             return
         i = self.rows.index(row)
         self.rows.pop(i)
-        for control in row:
+        for label in self.band_labels.pop(row, []):
+            self.grid.removeWidget(label)
+            label.deleteLater()
+        for control in (*[spin.parentWidget() for spin in row[:3]], row[-1]):
             self.grid.removeWidget(control)
             control.hide()
             control.deleteLater()
@@ -675,11 +1266,42 @@ class TariffDialog(QDialog):
 
     def relayout(self):
         for i, row in enumerate(self.rows,1):
+            if self.narrow and row not in self.band_labels:
+                self.band_labels[row] = [_plain(label,'BandLabel') for label in self.headers]
             for col, control in enumerate(row):
-                self.grid.addWidget(control,i,col)
-                control.setAccessibleName(f"{i}. aralık " + ('alt sınır','üst sınır','ücret','sil')[col])
-            row[-1].setEnabled(len(self.rows)>1)
-        self.scroll.setFixedHeight(25+min(len(self.rows),5)*39)
+                title = f"{i}. aralık " + ('alt sınır','üst sınır','ücret','sil')[col]
+                control.setAccessibleName(title)
+                if col < 3:
+                    group = self.stepper(control) if control.parentWidget() is None else control.parentWidget()
+                    group.layout().itemAt(0).widget().setAccessibleName(title+' azalt')
+                    group.layout().itemAt(2).widget().setAccessibleName(title+' artır')
+                    if self.narrow:
+                        y = (i-1)*3+col
+                        label = self.band_labels[row][col]
+                        label.setText(f'{i} · {self.headers[col]}')
+                        self.grid.addWidget(label,y,0)
+                        self.grid.addWidget(group,y,1)
+                        label.show()
+                    else:
+                        self.grid.addWidget(group,i,col)
+                    group.show()
+                else:
+                    if self.narrow:
+                        self.grid.addWidget(control,(i-1)*3,2)
+                    else:
+                        self.grid.addWidget(control,i,col)
+                    control.setVisible(len(self.rows)>1)
+        self.grid.invalidate()
+        self.body.ensurePolished()
+        room = self.screen().availableGeometry()
+        width = self.grid.minimumSize().width()+70
+        self.setMinimumWidth(min(max(720,width),room.width()-22))
+        height = self.grid.sizeHint().height()
+        count = len(self.rows) * (3 if self.narrow else 1)
+        height = max(height, count * (42 + self.grid.spacing()) + (0 if self.narrow else 28))
+        self.body.setMinimumHeight(height)
+        limit = min(296,max(88,room.height()-300))
+        self.scroll.setFixedHeight(min(height+6,limit))
         self.check()
         self.adjustSize()
 
@@ -692,14 +1314,12 @@ class TariffDialog(QDialog):
             bands = spiral_bands(self.values())
         except ValueError as exc:
             self.hint.setText(str(exc))
-            self.save_btn.setEnabled(False)
             return False
-        self.save_btn.setEnabled(True)
         low, end = bands[0][0], bands[-1][1]
         if low > 1 or end:
             self.hint.setText('Aralık dışındaki kitaplarda maliyet ve kâr gösterilmez.')
         else:
-            self.hint.setText('Üst sınır dahildir. Son satırda 0 sınırsızdır.')
+            self.hint.setText('Son sayfa dahildir. Son satırda 0, sınırsız anlamına gelir.')
         return True
 
     def save(self):
@@ -713,6 +1333,22 @@ class TariffDialog(QDialog):
 
 
 class VendorChoice(AlfaTemaliCombo):
+    def __init__(self):
+        super().__init__()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet('QComboBox {padding:2px 8px;border-radius:12px;}'
+                          'QComboBox:enabled:hover {border-color:#62b4ff;}')
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.count() < 2:
+            return
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(self.palette().text().color(), 2))
+            center = QPoint(self.width()-15, self.height()//2)
+            painter.drawPolyline(QPolygon([center+QPoint(-4,-2), center+QPoint(0,2), center+QPoint(4,-2)]))
+
     def wheelEvent(self, event):
         # Scrolling through orders must never reassign a job.
         event.ignore()
@@ -742,7 +1378,7 @@ class DerlemeHavuzuView(QWidget):
         self.store = store
         self.pdf_data_dir = pdf_data_dir
         self.catalog = catalog or (lambda: {})
-        self.covers = covers
+        self.covers = LocalCovers(store, covers, pdf_data_dir)
         self.completed = False
         self._worker = None
         self._progress = None
@@ -769,16 +1405,18 @@ class DerlemeHavuzuView(QWidget):
             tabs.addWidget(tab)
         self.open_tab.setChecked(True)
         tabs.addStretch()
-        self.import_btn = button('Dışarıdan sipariş yükle', 'Accent')
+        self.import_btn = button('+ Yerel sipariş · Arşiv / PDF', 'Accent')
         self.import_btn.clicked.connect(self.import_external)
         tabs.addWidget(self.import_btn)
         root.addLayout(tabs)
 
         vendors = QHBoxLayout()
-        self.vendor_tabs = QTabBar()
+        self.vendor_tabs = VendorTabs()
         self.vendor_tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.vendor_tabs.setDrawBase(False)
-        self.vendor_tabs.setStyleSheet('QTabBar::tab {border-radius:13px;padding:5px 13px;margin-right:4px;} QTabBar::tab:selected {font-weight:900;border-bottom-width:2px;}')
+        self.vendor_tabs.setObjectName('VendorTabs')
+        self.vendor_tabs.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.refresh_accessible_style()
         self.vendor_tabs.setExpanding(False)
         self.vendor_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.vendor_tabs.setUsesScrollButtons(True)
@@ -833,12 +1471,12 @@ class DerlemeHavuzuView(QWidget):
         tools.addWidget(self.refresh_btn)
         root.addLayout(tools)
 
-        self.table = QTableWidget(0, 4)
+        self.table = QTableWidget(0, 5)
         self.table.setObjectName('LocalDerlemeTable')
         for action in (self.detail_btn, self.edit_btn, self.delete_btn, self.compile_btn, self.complete_btn,
                        self.refresh_btn, self.add_vendor, self.import_btn):
             action.setStyleSheet('QPushButton {min-height:25px;max-height:25px;padding:2px 12px;border-radius:13px;}')
-        self.table.setHorizontalHeaderLabels(['No', 'Sipariş ve kitaplar', 'Ciro ve giderler', 'Fasoncu'])
+        self.table.setHorizontalHeaderLabels(['No', 'Sipariş ve kitaplar', 'Ciro ve giderler', 'Fasoncu', 'ZIP durumu'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -849,7 +1487,9 @@ class DerlemeHavuzuView(QWidget):
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         h.setMinimumSectionSize(55)
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(3, 175)
+        self.table.setColumnWidth(3, 156)
+        h.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(4, 164)
         self.table.verticalHeader().setDefaultSectionSize(82)
         self.table.itemSelectionChanged.connect(self._update_actions)
         self.table.cellDoubleClicked.connect(lambda *_: self.show_detail())
@@ -858,6 +1498,21 @@ class DerlemeHavuzuView(QWidget):
         root.addWidget(self.empty)
         root.addWidget(text('ZIP oluşturmak siparişi bitirmez. Fason baskı tamamlandığında onaylayın.', 'Muted'))
         self.refresh()
+
+    def refresh_accessible_style(self):
+        # Standalone pills need four edges, unlike tabs attached to a pane.
+        app = QApplication.instance()
+        light = app.property('alfa_theme') == 'acik'
+        accessible = app.property('alfa_colorblind') or app.property('alfa_theme') == 'kontrast'
+        ink, base, hover, selected, active, edge, accent = (
+            ('#16334d','#fffaf3','#d7e9f7','#c3dff7','#abd2f4','#63778a','#155681')
+            if light else
+            ('#f5faff','#1b293c','#304c6a','#21466a','#345d81','#839ab5','#94d3ff'))
+        if accessible:
+            accent = '#614200' if light else '#ffdb77'
+        self.vendor_tabs.colors = ink, base, hover, selected, active, edge, accent
+        self.vendor_tabs.setMouseTracking(True)
+        self.vendor_tabs.update()
 
     def set_completed(self, completed):
         self.completed = bool(completed)
@@ -952,24 +1607,27 @@ class DerlemeHavuzuView(QWidget):
             counts[item['tur'].lower()] += item['adet']
             counts['adet'] += item['adet']
         for book, counts in list(grouped.values())[:4]:
-            if book.get('external_pdf'):
-                cover = _plain(f"PDF\n{counts['adet']}×", 'TrackBookInfo')
-                cover.setFixedSize(50,70)
-                cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            else:
-                cover = OrderMiniCover(dict(book,_compact_preview=True),self.covers,counts,50,70)
-                cover.setAccessibleName(f"{book['isim']} · SB {counts['sb']} · RNK {counts['rnk']}")
+            current = local_book_code(book, self.book_index)
+            title = (self.live_catalog.get(current) or {}).get('isim') or book['isim']
+            preview = dict(book, kod=current or book['kod'], isim=title, _compact_preview=True,
+                           eslesme_bekliyor=current is None)
+            cover = OrderMiniCover(preview, self.covers, counts, 50, 70)
+            self.covers.watch(cover)
+            cover.setAccessibleName(f"{title} · SB {counts['sb']} · RNK {counts['rnk']}")
             strip.addWidget(cover)
             card.covers.append(cover)
         card.book_count = len(grouped)
         strip.addWidget(card.more)
         details = QVBoxLayout()
         details.setSpacing(1)
-        state = 'Bitti' if self.completed else ('ZIP hazır' if order['last_zip_at'] else 'ZIP bekliyor')
-        mode = ' · ½ baskı' if order['yarim_baski'] else ''
-        note = ' · Not var' if order['order_note'].strip() else ''
-        lines = [order['kod'], f"{total['kitap']} kitap · {total['baski_sayfa']} yüz{mode}", state+note]
+        details.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        state = 'Bitti' if self.completed else ''
+        mode = _half_label(total)
+        note = 'Not var' if order['order_note'].strip() else ''
+        lines = [order['kod'], f"{total['kitap']} kitap · {total['baski_sayfa']} yüz{mode}", ' · '.join(filter(None, (state, note)))]
         for i, line in enumerate(lines):
+            if not line:
+                continue
             label = _plain(line, 'TrackBookName' if i == 0 else 'TrackBookInfo')
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             details.addWidget(label)
@@ -1031,9 +1689,22 @@ class DerlemeHavuzuView(QWidget):
         self.tariff.setText(tariff + (' · ' + _cost_breakdown(totals) if totals['eksik_kitap'] or totals['tarife_disi'] else ''))
         self.table.setRowCount(0)
         self.table.setRowCount(len(rows))
+        self.live_catalog = self.catalog()
+        self.book_index = local_book_index(self.live_catalog) if self.live_catalog else None
+        if self.covers.library is not None:
+            configured = PdfKutuphane(Path(self.pdf_data_dir))
+            if configured.folder != self.covers.library.folder:
+                self.covers.library = configured
+            else:
+                self.covers.library.inventory()
+                if not self.covers.library._scanned:
+                    self.covers.library.index_files()
+        zip_width = 164
         for i, order in enumerate(rows):
             total = fason_totals([order])
-            self.table.setItem(i, 0, _item(local_label(order['id'])))
+            number = _item(local_label(order['id']))
+            number.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(i, 0, number)
             card, tooltip = self.order_card(order, total)
             item = _item('')
             item.setToolTip(tooltip + '\n' + (order['last_zip_path'] or ''))
@@ -1041,6 +1712,7 @@ class DerlemeHavuzuView(QWidget):
             self.table.setCellWidget(i, 1, card)
             amounts = _item(f"Ciro  {_money(total['ciro_kurus'])}\nMaliyet  {_money(total['maliyet_kurus'])}"
                             f"\nKâr  {_money(total['kar_kurus'])}")
+            amounts.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             amounts.setToolTip(_cost_breakdown(total) + '\n' + _tariff_text(order['tarife']))
             self.table.setItem(i, 2, amounts)
             combo = VendorChoice()
@@ -1056,12 +1728,29 @@ class DerlemeHavuzuView(QWidget):
             selector = QWidget()
             layout = QVBoxLayout(selector)
             layout.setContentsMargins(6, 0, 6, 0)
-            combo.setStyleSheet('QComboBox {border-radius:13px;padding:2px 8px; min-height:25px; max-height:27px;}')
+            combo.setMinimumHeight(32)
             combo.setMaximumHeight(34)
             combo.setToolTip(combo.currentText())
             combo.setAccessibleName(f"{local_label(order['id'])} fasoncusu")
+            layout.setSpacing(4)
+            layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
             layout.addWidget(combo)
             self.table.setCellWidget(i, 3, selector)
+            status = QWidget()
+            stack = QVBoxLayout(status)
+            stack.setContentsMargins(5,0,5,0)
+            stack.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            stack.setSpacing(4)
+            badge = _zip_badge(order)
+            stack.addWidget(badge)
+            stamp = _plain(_date(order['last_zip_at']) if order['last_zip_at'] else 'Derleme gerekli', 'Muted')
+            stamp.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            stack.addWidget(stamp)
+            self.table.setCellWidget(i, 4, status)
+            badge.ensurePolished()
+            zip_width = max(zip_width, stack.sizeHint().width() + 14)
+            self.table.setRowHeight(i, max(82, stack.sizeHint().height() + 12))
+        self.table.setColumnWidth(4, zip_width)
         self.empty.setText('Bu grupta henüz sipariş yok.' if not rows else
                            f'{len(rows)} sipariş · Ctrl veya Shift ile çoklu seçim')
         self._update_actions()
@@ -1069,7 +1758,7 @@ class DerlemeHavuzuView(QWidget):
     def import_external(self):
         if self._worker is not None:
             return
-        dialog = ExternalOrderDialog(self.store, self)
+        dialog = ExternalOrderDialog(self.store, self, catalog=self.catalog(), covers=self.covers)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 self.show_new_orders()
@@ -1161,6 +1850,7 @@ class DerlemeHavuzuView(QWidget):
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumDuration(0)
         dialog.setAutoClose(False)
+        worker.book_index = local_book_index(self.catalog())
         self._worker, self._progress = worker, dialog
         self._result = None
         dialog.canceled.connect(worker.requestInterruption)

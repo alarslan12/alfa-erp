@@ -2,7 +2,25 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.6.0 (24.12.2026 tarihinde GitHub latest kontrol edildi). Yeni görevlerde GitHub Release, üretim SHA ve açık PR'ları yeniden kontrol et.
+**Son doğrulanmış kararlı Suite:** v2.6.3 (29.12.2026 GitHub latest).
+
+## 29.12.2026 · #98 ek düzenleme
+
+- Fasoncu tarifesi için ayrı −/+ düğmeleri, dar pencerede dikey yerleşim ve sınırsız aralığı bölme alanı. Sayfa bedeli 1 kuruş, spiral bedeli 1 TL adımlı.
+- Yerel sipariş oluşturma ve düzenlemede “Tümü spiralsiz” seçimi, karışık durum göstergesi ve spiral ara toplamı. Tekil seçim, toplu seçim ve özel tarife ile yeniden hesaplama testleri eklendi.
+
+## 29.12.2026 · Yerel sipariş, baskı seçenekleri ve kapaklar
+
+- `feature/erp-local-book-options` · üretim `e82bf583` ile #92 değişiklikleri birlikte alınır. #92 ayrı birleştirilmemeli.
+- Arşiv ve dış PDF satırları tek yerel kayıtta. Tek yön, spiralsiz, yarım hesap ve kitap notları yerel kitap JSON’unda tutulur. Baskı yüzü ve spiral ücreti kitap bazında hesaplanır. ZIP talimatı dosya referanslıdır.
+- Yerel kapaklar, yeni numaraya benzersiz ad eşleşmesi, bağımsız ZIP sütunu ve taşmayan fasoncu sekmeleri. Firebase, ana sipariş seçenekleri, diğer birimler ve sürüm sabitleri değişmedi.
+- Qt 6.12.0 offscreen %100/125/150/200, karma sipariş, ZIP, kapak ve düzenleme testleri geçti. CI ve birleştirme PR üzerinden izlenir. Sonraki ortak pakete aday.
+
+## 26.12.2026 · Fasoncu girişi, seçili düğmeler ve ZIP durumu
+
+- `fix/erp-vendor-inputs-hover-zip` · üretim tabanı `95550a5c`. Qt 6.12.0'da 1 px'e daralan fiyat ve sınır alanları, dış PDF satır yüksekliği ve fasoncu sekmeleri düzeltildi.
+- Personel ve yönetici ERP seçili düğmelerinde fareyle üzerine gelme stili eklendi. Yerel sipariş listesi ve ayrıntısı son ZIP kaydını gösterir. Disk taraması ve veri şeması değişikliği yok.
+- Qt offscreen %100/125/150/200 kontrolleri geçti. Windows CI ve birleştirme PR'dan izlenir. Diğer birim bağımlılığı yok. Sonraki ortak sürüme aday.
 
 ## 25.12.2026 · Suite v2.6.1 ortak yayın
 
