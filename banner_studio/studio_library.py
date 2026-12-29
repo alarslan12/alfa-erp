@@ -187,28 +187,33 @@ def list_designs(limit=500):
         folder=str(ARCHIVE)
         try:
             stamp=ARCHIVE.stat().st_mtime_ns
+            # NTFS/FAT timestamps alone can miss near-simultaneous additions.
+            # Listing UUID folder *names* is cheap; opening their JSON isn't.
+            names=tuple(sorted(entry.name for entry in os.scandir(ARCHIVE)
+                               if entry.is_dir(follow_symlinks=False) and
+                               re.fullmatch(r'[a-f0-9]{32}',entry.name)))
         except OSError:
             stamp=None
+            names=()
         now=time.monotonic()
         if (_LIST_CACHE['items'] is not None and
                 _LIST_CACHE['folder']==folder and
                 _LIST_CACHE['stamp']==stamp and
+                _LIST_CACHE.get('names')==names and
                 now-_LIST_CACHE['at']<12):
             return [dict(entry) for entry in _LIST_CACHE['items'][:maximum]]
         out = []
-        if ARCHIVE.is_dir():
-            for record in ARCHIVE.iterdir():
-                if not record.is_dir():
-                    continue
-                path = record / 'kayit.json'
-                try:
-                    item = json.loads(path.read_text(encoding='utf-8'))
-                    if isinstance(item, dict) and item.get('id') == record.name:
-                        out.append(item)
-                except (OSError, ValueError):
-                    continue
+        for identifier in names:
+            path = ARCHIVE / identifier / 'kayit.json'
+            try:
+                item = json.loads(path.read_text(encoding='utf-8'))
+                if isinstance(item, dict) and item.get('id') == identifier:
+                    out.append(item)
+            except (OSError, ValueError):
+                continue
         out.sort(key=lambda x: (_archive_order_key(x), x.get('created_at','')))
-        _LIST_CACHE.update(folder=folder, stamp=stamp, at=now, items=out)
+        _LIST_CACHE.update(folder=folder, stamp=stamp, names=names,
+                           at=now, items=out)
         return [dict(entry) for entry in out[:maximum]]
 
 
