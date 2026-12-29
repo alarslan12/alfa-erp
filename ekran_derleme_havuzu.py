@@ -627,17 +627,22 @@ class ExternalOrderDialog(_LocalOptions, QDialog):
         if not code or self.catalog[code].get('renkli_opsiyon'):
             kind.addItem('RNK')
         kind.setAccessibleName(caption + ' baskı türü')
-        kind.setFixedWidth(94)
-        kind.setFixedHeight(34)
+        kind.ensurePolished()
+        kind.setFixedSize(max(94, kind.sizeHint().width()), max(34, kind.sizeHint().height()))
         qty = QSpinBox()
         qty.setRange(1,100000)
         qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         qty.setAccessibleName(caption + ' adet')
-        qty.setFixedSize(74,34)
         qty.setStyleSheet("""
             QSpinBox {padding:1px 3px; border-radius:9px;}
             QSpinBox::up-button,QSpinBox::down-button {width:0px;height:0px;border:0;}
         """)
+        # Offscreen Windows and desktop fonts can differ even at the same DPI.
+        qty.ensurePolished()
+        metrics = qty.lineEdit().fontMetrics()
+        digits = len(str(qty.maximum()))
+        widest = max(metrics.horizontalAdvance(str(n)*digits) for n in range(10))
+        qty.setFixedSize(max(74, widest+18), max(34, metrics.height()+14))
         controls = QWidget()
         line = QHBoxLayout(controls)
         line.setContentsMargins(0,0,0,0)
@@ -645,7 +650,7 @@ class ExternalOrderDialog(_LocalOptions, QDialog):
         for symbol, method in [('−',qty.stepDown),('+',qty.stepUp)]:
             step = button(symbol)
             step.setAccessibleName(caption + (' adet azalt' if symbol == '−' else ' adet artır'))
-            step.setFixedSize(32,34)
+            step.setFixedSize(32,qty.height())
             step.setAutoDefault(False)
             step.setStyleSheet('QPushButton {padding:0;font-size:16px;border-radius:10px;}')
             step.clicked.connect(method)
@@ -668,7 +673,10 @@ class ExternalOrderDialog(_LocalOptions, QDialog):
             holder.setAlignment(Qt.AlignmentFlag.AlignCenter)
             holder.addWidget(widget)
             self.table.setCellWidget(row,col,cell)
-        self.table.setRowHeight(row,68)
+        for col in (3,4,5):
+            cell = self.table.cellWidget(row,col)
+            self.table.setColumnWidth(col, max(self.table.columnWidth(col), cell.sizeHint().width()+16))
+        self.table.setRowHeight(row,max(68,kind.height()+16,qty.height()+16))
         self.update_summary()
 
     def _selection_changed(self):
