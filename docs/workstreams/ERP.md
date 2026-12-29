@@ -4,6 +4,11 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.3 (29.12.2026 GitHub latest).
 
+## 29.12.2026 · #98 ek düzenleme
+
+- Fasoncu tarifesi için ayrı −/+ düğmeleri, dar pencerede dikey yerleşim ve sınırsız aralığı bölme alanı. Sayfa bedeli 1 kuruş, spiral bedeli 1 TL adımlı.
+- Yerel sipariş oluşturma ve düzenlemede “Tümü spiralsiz” seçimi, karışık durum göstergesi ve spiral ara toplamı. Tekil seçim, toplu seçim ve özel tarife ile yeniden hesaplama testleri eklendi.
+
 ## 29.12.2026 · Yerel sipariş, baskı seçenekleri ve kapaklar
 
 - `feature/erp-local-book-options` · üretim `e82bf583` ile #92 değişiklikleri birlikte alınır. #92 ayrı birleştirilmemeli.

@@ -139,3 +139,43 @@ class VendorControls(unittest.TestCase):
                     self.assertNotEqual(render(b, False), render(b, True), (b.objectName(), theme, mode))
                     self.assertEqual(rect, b.geometry())
                     self.assertIs(host.childAt(rect.center()), b)
+
+    def test_tariff_hit_targets_split_and_persistence(self):
+        from PySide6.QtWidgets import QLineEdit, QPushButton
+        d = self.show_widget(TariffDialog(self.store))
+        d.field.setText('Deneme')
+        def click(control):
+            if d.body.isAncestorOf(control):
+                d.scroll.ensureWidgetVisible(control, 0, 6)
+            self.app.processEvents()
+            center = control.rect().center()
+            target = control.window().childAt(control.mapTo(control.window(), center))
+            self.assertIs(target, control)
+            QTest.mouseClick(control, Qt.MouseButton.LeftButton)
+            self.app.processEvents()
+
+        for spin in d.costs + list(d.rows[0][:3]):
+            self.check_editor(spin)
+            minus, plus = spin.parentWidget().findChildren(QPushButton)
+            initial = spin.value()
+            self.assertLess(minus.geometry().right(),spin.x())
+            self.assertGreater(plus.x(),spin.geometry().right())
+            click(plus)
+            self.assertAlmostEqual(spin.value(),initial+spin.singleStep())
+            click(minus)
+            self.assertAlmostEqual(spin.value(),initial)
+        click(d.add_btn)
+        menu = self.app.activePopupWidget()
+        field = menu.findChild(QLineEdit,'SplitEnd')
+        QTest.keyClicks(field,'101')
+        click(menu.findChild(QPushButton))
+        self.assertEqual(d.rows[1][0].value(),102)
+        groups = [spin.parentWidget() for row in d.rows for spin in row[:3]]
+        for i, group in enumerate(groups):
+            for other in groups[i+1:]:
+                self.assertFalse(group.geometry().intersects(other.geometry()))
+        click(d.rows[1][3])
+        self.assertEqual(len(d.rows),1)
+        click(d.add_btn)
+        click(d.save_btn)
+        self.assertEqual(self.store.vendors()['Deneme'],[45,55,[[1,101,3000],[102,0,3000]]])
