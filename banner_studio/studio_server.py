@@ -126,19 +126,27 @@ def _combined_covers():
     return with_cover_aliases((codes,titles),CATALOG,registry)
 
 COVER_IDX=_combined_covers()
+_COVER_STATUS_LOCK=threading.RLock()
+_COVER_STATUS_CACHE={'catalog':None,'index':None,'result':None}
 
 def _cover_status():
-    # Resolve each catalog row once. Repeated resolution can read and hash
-    # the same cover several times when names are ambiguous.
-    matched=0
-    missing=[]
-    for book in CATALOG:
-        if get_cover(book,COVER_IDX):
-            matched+=1
-        elif len(missing)<16:
-            missing.append(book['code']+' · '+book['name'])
-    return {'covers':len(COVER_IDX[0]),'matched':matched,
-            'total':len(CATALOG),'missing':missing}
+    # CATALOG and COVER_IDX are replaced on Excel/cover updates, so cached
+    # results remain valid until an actual data change, not every request.
+    with _COVER_STATUS_LOCK:
+        cache=_COVER_STATUS_CACHE
+        if cache['catalog'] is CATALOG and cache['index'] is COVER_IDX:
+            return dict(cache['result'])
+        matched=0
+        missing=[]
+        for book in CATALOG:
+            if get_cover(book,COVER_IDX):
+                matched+=1
+            elif len(missing)<16:
+                missing.append(book['code']+' · '+book['name'])
+        result={'covers':len(COVER_IDX[0]),'matched':matched,
+                'total':len(CATALOG),'missing':missing}
+        cache.update(catalog=CATALOG,index=COVER_IDX,result=result)
+        return dict(result)
 
 
 def _safe_filename(name):
