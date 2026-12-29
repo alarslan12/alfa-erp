@@ -43,3 +43,16 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Protetik/Restoratif Diş Tedavisi ile kısaltılmış başlıklar yalnız tam yayın/seri eşleşmesinde birleştirilir; yerel doğrulanmış kitap kimliği takma adları kapak indeksine eklenir.
 - Güncel kod ve doğrulanmış başlık eşleşiyorsa en yeni görsel seçilir; eski kodlu farklı içerikli çakışmalar manuel incelemeye bırakılır. Dondurulmuş arşiv görselleri korunur.
 - 6 odaklı regresyon senaryosu eklendi. Kullanıcı bilgisayarındaki kapak klasörü değiştirilmedi; CI ve sürüm yayını ayrıca doğrulanmalı.
+
+## 29.12.2026 — Yerel performans / Excel-kapak senkronizasyonu
+- Üretim başlangıcı `firebase-rtdb-final` (`95550a5c`), son GitHub Release Suite v2.6.1. Açık Banner PR #78 (arama) ve #82 (sayfa görünürlük) korunur; onların filtre/eşleme kodları değiştirilmedi.
+- Dal: `fix/banner-preview-archive-index-performance-20261229`.
+- Aynı anda yalnız **bir** önizleme render isteği; son değişiklik kazanır, gizli sekmede yeni render başlatılmaz, değişmemiş ayarlar/kitaplar yeniden renderlanmaz.
+- Taslak JSON otomatik kaydı değişmeyen içerikte tekrar yazılmaz ve aynı anda birden fazla kaydetme isteği gönderilmez.
+- Tasarım arşivi **48 kartlık sayfalarla** açılır, kalanlar talep edilince eklenir; arşiv arka planda/bootstrap sırasında taranmaz, aktif taslağın UUID metadatası tek kayıt üzerinden alınır.
+- Arşiv metadata listesi 12 saniyelik bellek önbelleğine alınır, kayıt ekleme/düzenleme/yeniden adlandırma/silmede iptal edilir; lokal arşiv silinmez.
+- Kalıcı kapak klasörünün (Calisma/Kapaklar + demo) dosya adları yalnız klasör değişirse yeniden indekslenir. Excel içe aktarırken yeni dosyalar otomatik algılanır; sayfa sayısı boş kitapların kapakları da katalogda kalır.
+- Kapak eşleşme durumu yalnız veri/index değişiminde hesaplanır; her kitap için tek `get_cover` sorgusu kullanılır.
+- Excel güncellemesi artık üzerinde çalışılan afişi ve arşiv bağlantısını sıfırlamaz: doğrulanmış kitap kimlikleri yenilenir, eşleşmeyenler ve dondurulmuş özel kapaklar saklanır.
+- Testler: Python kapak/ağaç indeksleme, arşiv metadata cache ve durum cache testleri; Node gerçek önizleme scheduler ve Excel kimlik koruma regresyonları.
+- Dokunulmayanlar: Firebase, yayın, diğer Suite uygulamaları ve ortak sürüm/Installer. CI ve birleştirme durumu ayrıca doğrulanacak.
