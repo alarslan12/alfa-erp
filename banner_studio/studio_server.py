@@ -8,6 +8,7 @@ import base64
 from dataclasses import asdict
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from io import BytesIO
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ from alfa_guncelleme import check_for_update,download_update,launch_update,Updat
 
 from PIL import Image
 from banner_engine import (with_cover_aliases, Renderer, Settings, read_excel, cover_files,
-                           get_cover, upright_cover, PALETTES, LAYOUTS, STYLES, square_preview)
+                           get_cover, upright_cover, sized_cover, cover_fingerprint, PALETTES, LAYOUTS, STYLES, square_preview)
 import studio_library as library
 from studio_cover_index import CoverIndexCache
 
@@ -250,7 +251,7 @@ def _export_bytes(image, image_format, quality):
     elif image_format=='JPEG':
         image.convert('RGB').save(buffer,'JPEG',quality=97,subsampling=0,optimize=True)
     else:
-        image.convert('RGB').save(buffer,'PNG',optimize=True)
+        image.convert('RGB').save(buffer,'PNG',compress_level=3)
     return buffer.getvalue()
 
 
@@ -272,6 +273,14 @@ def _write_desktop(file_name, data, overwrite=False):
         with target.open('xb') as handle:
             handle.write(data)
     return target
+
+
+@lru_cache(maxsize=256)
+def _cover_thumbnail(path,fingerprint):
+    image=sized_cover(path,(90,130)).convert('RGB')
+    out=BytesIO()
+    image.save(out,'JPEG',quality=78)
+    return out.getvalue()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -302,6 +311,24 @@ class Handler(SimpleHTTPRequestHandler):
         if archive_id:self.send_header('X-ALFA-Archive-ID',str(archive_id))
         self.send_header('Cache-Control','no-store')
         self.end_headers();self.wfile.write(data)
+    def _cached_image(self,path,thumbnail=False):
+        fingerprint=cover_fingerprint(path)
+        # ETag is scoped by URL and changes on replacement, including same-second saves.
+        etag='"'+('-'.join(str(part) for part in fingerprint))+'"'
+        if self.headers.get('If-None-Match')==etag:
+            self.send_response(304)
+            self.send_header('ETag',etag)
+            self.send_header('Cache-Control','private, no-cache')
+            self.end_headers()
+            return
+        data=_cover_thumbnail(str(path),fingerprint) if thumbnail else path.read_bytes()
+        self.send_response(200)
+        self.send_header('Content-Type','image/jpeg')
+        self.send_header('Content-Length',str(len(data)))
+        self.send_header('ETag',etag)
+        self.send_header('Cache-Control','private, no-cache')
+        self.end_headers()
+        self.wfile.write(data)
     def do_GET(self):
         global CATALOG,COVER_IDX
         if self.headers.get('Host')!=f'127.0.0.1:{self.server.server_port}':
@@ -317,13 +344,16 @@ class Handler(SimpleHTTPRequestHandler):
         if req.path=='/api/studio/info':
             return self._response({'app':'ALFA Banner Studio Pro','pid':os.getpid(),
                                    'port':self.server.server_port})
-        if req.path=='/api/library/asset':
+        if req.path in ('/api/library/asset','/api/library/asset-thumb'):
             filename=(q.get('name') or [''])[0]
             if not re.fullmatch(r'[a-f0-9]{64}\.(jpg|jpeg|png|webp)',filename):
                 return self._response({'error':'Görsel kimliği geçersiz'},404)
             path=library.ASSET_POOL/filename
             if not path.is_file():
                 return self._response({'error':'Arşiv kapağı bulunamadı'},404)
+            if req.path.endswith('asset-thumb'):
+                try:return self._cached_image(path,thumbnail=True)
+                except (OSError,ValueError):return self._headers(404,length=0)
             return self._binary(path.read_bytes(),
                 'image/png' if path.suffix=='.png' else 'image/webp' if path.suffix=='.webp' else 'image/jpeg')
         if req.path=='/api/update/check':
@@ -367,6 +397,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if req.path=='/api/library/open':
                     return self._response(library.get_design(ident))
                 stored=library.image_path(ident, 'preview' if req.path.endswith('preview') else 'original')
+                if req.path.endswith('preview'):
+                    return self._cached_image(stored)
                 kind='image/png' if stored.suffix.lower()=='.png' else 'image/jpeg'
                 return self._binary(stored.read_bytes(),kind,
                     filename=stored.name if req.path.endswith('download') else None)
@@ -400,24 +432,17 @@ class Handler(SimpleHTTPRequestHandler):
             target=ASSETS/filename
             if target.is_file() and target.suffix.lower() in ('.jpg','.jpeg','.png','.webp'):
                 try:
-                    with Image.open(target) as source:
-                        im=upright_cover(source).convert('RGB');im.thumbnail((90,130))
-                        out=BytesIO();im.save(out,'JPEG',quality=78)
-                    return self._binary(out.getvalue())
+                    return self._cached_image(target,thumbnail=True)
                 except OSError:pass
             return self._headers(404,length=0)
         if req.path=='/api/cover':
             code=(q.get('code') or [''])[0]
             name=(q.get('name') or [''])[0]
-            o=next((b for b in CATALOG if b['code']==code),None)
-            row={'code':code,'name':name} if name else (o or {'code':code,'name':''})
+            row={'code':code,'name':name} if name else next((b for b in CATALOG if b['code']==code),{'code':code,'name':''})
             p=get_cover(row,COVER_IDX)
             if p and Path(p).is_file():
                 try:
-                    with Image.open(p) as source:
-                        im=upright_cover(source).convert('RGB');im.thumbnail((90,130))
-                        f=BytesIO();im.save(f,'JPEG',quality=78)
-                    return self._binary(f.getvalue())
+                    return self._cached_image(Path(p),thumbnail=True)
                 except OSError:pass
             return self._headers(404,length=0)
         return super().do_GET()
@@ -535,11 +560,17 @@ class Handler(SimpleHTTPRequestHandler):
                 out=renderer.render()
                 record=None
                 if body.get('archive',True) is not False:
-                    record=library.save_design(
-                        cfg,books,out,COVER_IDX,get_cover,
-                        name=name,image_format='PNG' if fmt=='PDF' else fmt,
-                        reason='export',record_id=record_id)
-                raw=_export_bytes(out,fmt,cfg.export_scale)
+                    with library.LOCK:
+                        record=library.save_design(
+                            cfg,books,out,COVER_IDX,get_cover,
+                            name=name,image_format='PNG' if fmt=='PDF' else fmt,
+                            reason='export',record_id=record_id)
+                        raw=(library.image_path(record['id'],'original').read_bytes()
+                             if fmt in ('PNG','JPEG') else None)
+                else:
+                    raw=None
+                if raw is None:
+                    raw=_export_bytes(out,fmt,cfg.export_scale)
                 if desktop:
                     if not record:
                         raise ValueError('Masaüstüne kayıt için tasarımı arşive kaydedin.')

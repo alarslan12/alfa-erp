@@ -290,6 +290,28 @@ def upright_cover(image):
  return source
 
 
+def cover_fingerprint(path):
+ """Fingerprint the actual file, including atomic replacements at the same path."""
+ info=Path(path).stat()
+ return (info.st_mtime_ns,info.st_ctime_ns,info.st_size,info.st_ino)
+
+def _decode_cover(path,size):
+ with Image.open(path) as original:
+  return ImageOps.contain(upright_cover(original).convert('RGBA'),size,
+                          method=Image.Resampling.LANCZOS)
+
+@lru_cache(maxsize=64)
+def _cached_cover(path,fingerprint,size):
+ # Only preview-sized copies are retained, never full-resolution originals.
+ return _decode_cover(path,size)
+
+def sized_cover(path,size,cache=True):
+ path=str(path)
+ if cache and max(size)<=650:
+  return _cached_cover(path,cover_fingerprint(path),tuple(size))
+ return _decode_cover(path,size)
+
+
 def cover_files(folder):
  """Index original artwork by canonical code and exact normalized title.
 
@@ -579,8 +601,7 @@ class Renderer:
    iw=cw;ih=ch;ix=bx;iy=by
    try:
     if not cover:raise FileNotFoundError
-    with Image.open(cover) as original:
-     pic=ImageOps.contain(upright_cover(original).convert('RGBA'),(cw*self.scale,ch*self.scale),method=Image.Resampling.LANCZOS)
+    pic=sized_cover(cover,(cw*self.scale,ch*self.scale))
     iw,ih=pic.size
     iw=iw/self.scale;ih=ih/self.scale
     ix=bx+(cw-iw)/2;iy=by+(ch-ih)/2
