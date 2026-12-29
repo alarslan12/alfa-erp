@@ -1,3 +1,13 @@
+## [v2.6.3] — 2026-12-29
+
+- Arşiv açılıp kapatıldığında son seçilen ilan, kaydırma konumu, arama filtresi ve yüklenen kart sayısı korunur.
+- İlan kaydedildiğinde yeni önizleme revizyonu oluşturulur; arşivdeki değişen kart güncel görseli gösterir.
+- Dosya parmak izli sınırlı kapak ve küçük JPEG önbellekleri, ETag doğrulaması ve değişen manifestlerin okunması gereksiz işlemleri azaltır.
+- PNG kayıpsız sıkıştırma hızlandırıldı; PNG/JPEG dışa aktarmada çift kodlama kaldırıldı. Çıktı çözünürlüğü korunur.
+- Yerel arşiv, kapaklar, taslaklar, Firebase RTDB ve diğer Suite uygulamalarının iş mantığı korunur.
+
+- PR #96 Windows regresyon ve kapsam kontrollerini geçti. Açık #78/#82/#92/#93 bu yayına dahil edilmedi; gerçek kullanıcı bilgisayarında performans testi yapılmadı.
+
 ## [v2.6.2] — 2026-12-29
 
 - Banner Studio önizlemesi aynı anda yalnız bir render çalıştırır; gereksiz tekrarlar ve arka plandaki sekme işlemleri azaltıldı.
