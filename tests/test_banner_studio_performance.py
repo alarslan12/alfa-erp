@@ -1,5 +1,6 @@
 """Banner Studio performance regressions: no redundant cover/archive work."""
 import json
+import threading
 from pathlib import Path
 import sys
 import tempfile
@@ -103,6 +104,38 @@ class ArchiveIndexCacheTests(unittest.TestCase):
                 (folder / "kayit.json").write_text(
                     json.dumps({"id": identifier, "title": "Yeni"}),encoding="utf-8")
                 self.assertEqual(studio_library.list_designs()[0]["id"], identifier)
+
+
+class CoverStatusCacheTests(unittest.TestCase):
+    def test_matches_are_cached_until_catalog_or_index_changes(self):
+        source = (ROOT / "banner_studio" / "studio_server.py").read_text(
+            encoding="utf-8")
+        block = source[source.index("def _cover_status():"):
+                       source.index("\ndef _safe_filename(", source.index("def _cover_status():"))]
+        calls = []
+        def resolve(book, index):
+            calls.append(book["code"])
+            return book["code"] == "1"
+        catalog = [{"code": "1", "name": "Anatomi"},
+                   {"code": "2", "name": "Farmakoloji"}]
+        index = ({}, {})
+        namespace = {
+            "threading": threading, "CATALOG": catalog, "COVER_IDX": index,
+            "get_cover": resolve, "_COVER_STATUS_LOCK": threading.RLock(),
+            "_COVER_STATUS_CACHE": {"catalog": None,"index": None,"result": None},
+        }
+        exec(block, namespace)
+        result = namespace["_cover_status"]()
+        self.assertEqual((result["matched"], result["missing"]), (1, ["2 · Farmakoloji"]))
+        self.assertEqual(len(calls), 2)
+        namespace["_cover_status"]()
+        self.assertEqual(len(calls), 2)
+        namespace["CATALOG"] = list(catalog)
+        namespace["_cover_status"]()
+        self.assertEqual(len(calls), 4)
+        namespace["COVER_IDX"] = ({}, {})
+        namespace["_cover_status"]()
+        self.assertEqual(len(calls), 6)
 
 
 if __name__ == "__main__":
