@@ -122,7 +122,8 @@ class ProductDialog(QDialog):
         root.addLayout(buttons)
 
     def pick_image(self):
-        file,_=QFileDialog.getOpenFileName(self,'Ürün görseli seç',str(Path.home()),'Görseller (*.jpg *.jpeg *.png *.webp)')
+        file,_=QFileDialog.getOpenFileName(self,'Ürün görseli seç',str(Path.home()),'Görseller (*.jpg *.jpeg *.png *.webp)',
+            options=QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if not file:return
         pix=QPixmap(file)
         if pix.isNull():

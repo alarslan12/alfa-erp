@@ -2,7 +2,13 @@
 
 **Sohbet:** ERP Personel / Yönetici. **Repo:** `alarslan12/alfa-erp`; üretim `firebase-rtdb-final`.
 
-**Son doğrulanmış kararlı Suite:** v2.6.3 (29.12.2026 GitHub latest).
+**Son doğrulanmış kararlı Suite:** v2.6.4 (29.12.2026, yayın workflow'u 52579043671 başarılı).
+
+## 29.12.2026 · Windows dosya seçici quickfix
+
+- `integration/erp-native-file-picker-20261229`, üretim `93020396` (2.6.4). Yerel fatal logda `0x8001010e` (RPC_E_WRONG_THREAD), PDF klasörü seçimi ve yönetici Excel seçimi çağrılarında tekrarlanıyor. Ham log repoya eklenmedi. Kapak render'ının native crash nedeni olduğu doğrulanmadı.
+- ERP PDF, kapak, Excel, ürün resmi ve rapor dosya seçimleri Qt widget tabanına geçirildi; özel dizin ikonları kapatıldı. Filtreler, klasör seçimi ve iptal davranışı korunur. Print Center/Banner/Mobil, Firebase, sürüm sabitleri ve yerel veriler değişmedi.
+- İlk #100 PR kapsam denetiminde `yonetici_kompakt.py` integration olarak sınıflandırıldığı için bu entegrasyon dalına taşındı; kapsam kuralı değiştirilmedi. Yerel AST kapsam ve sözdizimi kontrolü geçti; iki sorunlu çağrıda iptal davranışı ile tüm Suite Windows CI üzerinden doğrulanır. Gerçek Windows cihazındaki COM hatası yeniden üretilemedi. Bir sonraki merkezi ortak pakete aday.
 
 ## 29.12.2026 · Suite v2.6.4 yayın adayı
 

@@ -980,7 +980,8 @@ class SiparisEditor(QDialog):
 
     def choose_pdf_folder(self):
         source = str(self.pdfs.folder or Path.home())
-        path = QFileDialog.getExistingDirectory(self, 'Kitap PDF klasörünü seç', source)
+        path = QFileDialog.getExistingDirectory(self, 'Kitap PDF klasörünü seç', source,
+            options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if not path:
             return False
         try:
