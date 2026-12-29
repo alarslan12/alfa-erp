@@ -6,6 +6,13 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.6.3", "Banner Studio arşiv konumu, güncel önizleme ve render performansı", [
+        "Arşiv açılıp kapatıldığında son seçilen ilan, kaydırma konumu, arama filtresi ve yüklenen kart sayısı korunur.",
+        "İlan kaydedildiğinde yeni önizleme revizyonu oluşturulur; arşivdeki değişen kart güncel görseli gösterir.",
+        "Dosya parmak izli sınırlı kapak ve küçük JPEG önbellekleri, ETag doğrulaması ve değişen manifestlerin okunması gereksiz işlemleri azaltır.",
+        "PNG kayıpsız sıkıştırma hızlandırıldı; PNG/JPEG dışa aktarmada çift kodlama kaldırıldı. Çıktı çözünürlüğü korunur.",
+        "Yerel arşiv, kapaklar, taslaklar, Firebase RTDB ve diğer Suite uygulamalarının iş mantığı korunur.",
+    ]),
     ("2.6.2", "Banner Studio hızlandırma ve yerel kapak yenileme", [
         "Banner Studio önizlemesi aynı anda yalnız bir render çalıştırır; gereksiz tekrarlar ve arka plandaki sekme işlemleri azaltıldı.",
         "Tasarım arşivi 48 kartlık bölümlerle açılır; yeni kartlar kullanıcı istediğinde yüklenir, açılışta tüm arşiv taranmaz.",
