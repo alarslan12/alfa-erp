@@ -47,7 +47,7 @@ class CoverIndexCacheTests(unittest.TestCase):
             counts = [0]
             def scan(value):
                 counts[0] += 1
-                return tuple(str(x.relative_to(value)) for x in Path(value).rglob("*.png"))
+                return tuple(x.relative_to(value).as_posix() for x in Path(value).rglob("*.png"))
             cache = studio_cover_index.CoverIndexCache()
             self.assertEqual(cache.index(folder, scan), ())
             nested = folder / "Klinik"
