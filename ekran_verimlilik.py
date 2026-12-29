@@ -587,7 +587,8 @@ class FlexFlowView(QWidget):
         file,_=QFileDialog.getSaveFileName(
             self,"FlexFlow üretim raporu",
             "ALFA_FlexFlow_"+self.latest["start"]+"_"+self.latest["end"]+"."+extension,
-            "CSV (*.csv)" if kind=="csv" else "HTML (*.html)")
+            "CSV (*.csv)" if kind=="csv" else "HTML (*.html)",
+            options=QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if not file:return
         try:
             target=Path(file)

@@ -37,7 +37,8 @@ class SettingsPage(QWidget):
         self.config.set('tema',key);QApplication.instance().setProperty('alfa_theme',key)
         QApplication.instance().setStyleSheet(QSS+theme_styles(key));refresh_cover_placeholders();self.show_tab(0)
     def select_pdf(self):
-        path=QFileDialog.getExistingDirectory(self,'PDF klasörünü seç',str(self.pdf.folder or Path.home()))
+        path=QFileDialog.getExistingDirectory(self,'PDF klasörünü seç',str(self.pdf.folder or Path.home()),
+            options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if path:
             try:self.pdf.set_folder(path);self.show_tab(1)
             except Exception as exc:QMessageBox.warning(self,'PDF',str(exc))

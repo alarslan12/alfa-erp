@@ -295,8 +295,10 @@ class SettingsPage(QWidget):
             failed()
 
     def select_pdf(self):
+        # Avoid Windows shell COM RPC_E_WRONG_THREAD (0x8001010e).
         folder=QFileDialog.getExistingDirectory(
-            self,'PDF klasörünü seç',str(self.pdf.folder or Path.home()))
+            self,'PDF klasörünü seç',str(self.pdf.folder or Path.home()),
+            options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if not folder:
             return
         try:
@@ -444,7 +446,8 @@ class SettingsPage(QWidget):
 
     def _staff_select_excel(self):
         source,_=QFileDialog.getOpenFileName(
-            self,"Excel kitap kataloğu seç",str(Path.home()),"Excel (*.xlsx)")
+            self,"Excel kitap kataloğu seç",str(Path.home()),"Excel (*.xlsx)",
+            options=QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if not source:return
         try:
             self._excel_rows=preview_excel_catalog(source)

@@ -558,12 +558,14 @@ class KatalogView(QWidget):
         if local:self.local_order_created.emit(local_id)
         else:self.order_created.emit()
     def import_one_cover(self,book):
-        path,_=QFileDialog.getOpenFileName(self,'Kitap kapağı seç','','Görseller (*.png *.jpg *.jpeg *.webp *.bmp)')
+        path,_=QFileDialog.getOpenFileName(self,'Kitap kapağı seç','','Görseller (*.png *.jpg *.jpeg *.webp *.bmp)',
+            options=QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if path:
             try:self.covers.import_file(book,path);self.refresh_grid();self.update_cart()
             except Exception as exc:error(self,exc)
     def import_covers(self):
-        folder=QFileDialog.getExistingDirectory(self,'Kapakların olduğu klasör')
+        folder=QFileDialog.getExistingDirectory(self,'Kapakların olduğu klasör',
+            options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if folder:
             try:
                 count=self.covers.import_folder(folder);self.refresh_grid();self.update_cart()

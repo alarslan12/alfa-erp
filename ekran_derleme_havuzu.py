@@ -568,7 +568,7 @@ class ExternalOrderDialog(_LocalOptions, QDialog):
         # Avoid Windows shell/COM file dialog failures (0x80040155).
         paths, _ = QFileDialog.getOpenFileNames(
             self, 'PDF dosyaları seç', str(Path.home()), 'PDF (*.pdf)',
-            options=QFileDialog.Option.DontUseNativeDialog)
+            options=QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         self.add_paths(paths)
 
     def add_paths(self, paths):
@@ -1833,7 +1833,7 @@ class DerlemeHavuzuView(QWidget):
         if requires_catalog and (pdfs.folder is None or not pdfs.folder.is_dir()):
             chosen = QFileDialog.getExistingDirectory(
                 self, 'Kitap PDF klasörünü seç', str(Path.home()),
-                options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog)
+                options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
             if not chosen:
                 return
             try:

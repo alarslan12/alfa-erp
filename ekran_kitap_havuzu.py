@@ -312,7 +312,8 @@ class SiparisKitapHavuzu(QDialog):
     def open_pdf(self, code):
         """Kitap kodu ile tekil PDF aç; ilk kullanımda klasör seçtir."""
         if not self.pdfs.folder or not self.pdfs.folder.is_dir():
-            chosen = QFileDialog.getExistingDirectory(self,'Kitap PDF klasörünü seç',str(Path.home()))
+            chosen = QFileDialog.getExistingDirectory(self,'Kitap PDF klasörünü seç',str(Path.home()),
+                options=QFileDialog.Option.ShowDirsOnly | QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
             if not chosen:
                 return
             self.pdfs.set_folder(chosen)

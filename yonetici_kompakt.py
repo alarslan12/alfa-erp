@@ -109,8 +109,10 @@ class OwnerSettingsPage(SettingsPage):
         return page
 
     def pick_catalog(self):
+        # Same Qt widget picker as the PDF/cover selection flow.
         path,_=QFileDialog.getOpenFileName(
-            self,'Katalog Excel seç',str(Path.home()),'Excel (*.xlsx)')
+            self,'Katalog Excel seç',str(Path.home()),'Excel (*.xlsx)',
+            options=QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.DontUseCustomDirectoryIcons)
         if not path:return
         try:
             from katalog_excel_aktar import preview_excel_catalog
