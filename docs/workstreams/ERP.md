@@ -4,6 +4,12 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.3 (29.12.2026 GitHub latest).
 
+## 29.12.2026 · Suite v2.6.4 yayın adayı
+
+- Üretim tabanı `a72e98754` (PR #98 birleştirildi). Merkezi dal `integration/release-2-6-4`.
+- PR #98 üretime birleştirildi; #92 değişiklikleri #98 içinde yer alır. Çakışmalı Banner PR #78/#82 ve bağımsız PDF araçları #93 bu pakete dahil değildir. Firebase Rules, Hosting ve mevcut kullanıcı verileri değiştirilmez.
+- Son kararlı sürüm ancak GitHub Release ve üç yayın dosyası doğrulandıktan sonra 2.6.4 olarak kabul edilir.
+
 ## 29.12.2026 · #98 ek düzenleme
 
 - Fasoncu tarifesi için ayrı −/+ düğmeleri, dar pencerede dikey yerleşim ve sınırsız aralığı bölme alanı. Sayfa bedeli 1 kuruş, spiral bedeli 1 TL adımlı.
