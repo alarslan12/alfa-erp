@@ -717,15 +717,7 @@ async function downloadArchiveSelection(){
 }
 async function uploadBinary(url,file){return api(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file})}
 function bindUI(){
- let catalogSearchTimer=null;
- $('bookSearch').addEventListener('input',()=>{
-  clearTimeout(catalogSearchTimer);
-  catalogSearchTimer=setTimeout(renderCatalog,120);
- });
- $('groupFilter').addEventListener('change',()=>{
-  clearTimeout(catalogSearchTimer);
-  renderCatalog();
- });
+ $('bookSearch').addEventListener('input',renderCatalog);$('groupFilter').addEventListener('change',renderCatalog);
  $('addFiltered').onclick=()=>{let n=0;for(const item of filteredBooks()){if(state.books.length>=30)break;if(!state.books.some(x=>x.id===item.id)){state.books.push({...item});n++}}afterBooksChanged();toast(n+' kitap eklendi.')};
  $('addQuickGroup').onclick=addSelectedGroup;
  $('studioCheckUpdate').onclick=studioCheckUpdate;
