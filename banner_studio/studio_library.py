@@ -18,6 +18,7 @@ import re
 import shutil
 import threading
 import tempfile
+import time
 import unicodedata
 import uuid
 import zipfile
@@ -30,6 +31,23 @@ ASSET_POOL = ROOT / 'Gorseller'
 LOCK = threading.RLock()
 EXTS = {'.jpg', '.jpeg', '.png', '.webp'}
 DRAFT = ROOT.parent / 'Son_Calisma.json'
+# Archive metadata is static while editing an unrelated banner; avoid
+# opening thousands of small JSON files for every filename or list request.
+_LIST_CACHE = {'folder':None,'stamp':None,'at':0.0,'items':None}
+
+
+def _invalidate_list_cache():
+    _LIST_CACHE['items'] = None
+    _LIST_CACHE['at'] = 0.0
+
+
+def design_info(record_id):
+    """Read one archive manifest without scanning all saved designs."""
+    folder = _record_dir(record_id)
+    item = json.loads((folder / 'kayit.json').read_text(encoding='utf-8'))
+    if not isinstance(item, dict) or item.get('id') != str(record_id):
+        raise ValueError('Arşiv kimliği uyuşmuyor.')
+    return item
 
 
 def _record_dir(record_id):
@@ -149,6 +167,7 @@ def save_design(settings, books, image, cover_index, resolve_cover, name='',
                     (dest / ('afis.' + old_ext)).unlink(missing_ok=True)
             else:
                 os.replace(staging, dest)
+            _invalidate_list_cache()
             return manifest
         finally:
             if staging.exists():
@@ -163,21 +182,34 @@ def _archive_order_key(item):
 
 
 def list_designs(limit=500):
-    out = []
-    if not ARCHIVE.is_dir():
-        return out
-    for folder in ARCHIVE.iterdir():
-        if not folder.is_dir():
-            continue
-        path = folder / 'kayit.json'
+    maximum=max(1,min(5000,int(limit)))
+    with LOCK:
+        folder=str(ARCHIVE)
         try:
-            item = json.loads(path.read_text(encoding='utf-8'))
-            if isinstance(item, dict) and item.get('id') == folder.name:
-                out.append(item)
-        except (OSError, ValueError):
-            continue
-    out.sort(key=lambda x: (_archive_order_key(x), x.get('created_at','')))
-    return out[:max(1, min(5000, int(limit)))]
+            stamp=ARCHIVE.stat().st_mtime_ns
+        except OSError:
+            stamp=None
+        now=time.monotonic()
+        if (_LIST_CACHE['items'] is not None and
+                _LIST_CACHE['folder']==folder and
+                _LIST_CACHE['stamp']==stamp and
+                now-_LIST_CACHE['at']<12):
+            return [dict(entry) for entry in _LIST_CACHE['items'][:maximum]]
+        out = []
+        if ARCHIVE.is_dir():
+            for record in ARCHIVE.iterdir():
+                if not record.is_dir():
+                    continue
+                path = record / 'kayit.json'
+                try:
+                    item = json.loads(path.read_text(encoding='utf-8'))
+                    if isinstance(item, dict) and item.get('id') == record.name:
+                        out.append(item)
+                except (OSError, ValueError):
+                    continue
+        out.sort(key=lambda x: (_archive_order_key(x), x.get('created_at','')))
+        _LIST_CACHE.update(folder=folder, stamp=stamp, at=now, items=out)
+        return [dict(entry) for entry in out[:maximum]]
 
 
 def get_design(record_id):
@@ -211,6 +243,7 @@ def rename_design(record_id, title):
         manifest = json.loads(path.read_text(encoding='utf-8'))
         manifest['title'] = title
         _write_json(path, manifest)
+        _invalidate_list_cache()
     return manifest
 
 
@@ -220,6 +253,7 @@ def delete_design(record_id):
         if not (folder / 'kayit.json').is_file():
             raise FileNotFoundError('Kayıt bulunamadı.')
         shutil.rmtree(folder)
+        _invalidate_list_cache()
     return True
 
 
@@ -252,6 +286,7 @@ def import_image(raw, filename='Eski Afiş', title=''):
                 _write_json(folder/'proje.json',{'schema':4,'editable':False,'books':[],
                                                 'settings':{}})
                 _write_json(folder/'kayit.json',item)
+                _invalidate_list_cache()
                 return item
             except Exception:
                 shutil.rmtree(folder,ignore_errors=True)
