@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGrid
     QHeaderView, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QVBoxLayout, QWidget, QPlainTextEdit,
     QButtonGroup, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox,
-    QAbstractSpinBox, QFormLayout, QCheckBox, QMenu, QTabBar, QSizePolicy)
+    QFormLayout, QCheckBox, QMenu, QTabBar, QSizePolicy)
 
 from temali_combo import AlfaTemaliCombo
 from pdf_kitap import PdfKutuphane
@@ -107,6 +107,26 @@ def _plain(value, role='Muted', wrap=False):
     label = text(value, role, wrap)
     label.setTextFormat(Qt.TextFormat.PlainText)
     return label
+
+
+def _zip_badge(order, *, detailed=False):
+    # This describes the recorded export, not whether a file is still on disk.
+    stamp = order.get('last_zip_at')
+    caption = '✓ ZIP oluşturuldu' if stamp else '! ZIP bekliyor'
+    if detailed and stamp:
+        caption += ' · ' + _date(stamp)
+    badge = _plain(caption, 'VendorZipStatus')
+    badge.setAccessibleName(local_label(order['id']) + ' · ' + caption)
+    badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    badge.setToolTip(('Son ZIP: ' + _date(stamp) + '\n' + (order.get('last_zip_path') or ''))
+                     if stamp else 'Güncel sipariş için kayıtlı ZIP yok.')
+    bg, fg, edge = (('#123d60','#f1faff','#8edaff') if stamp else
+                    ('#493307','#fff3cf','#ffcf61'))
+    style = 'solid' if stamp else 'dashed'
+    badge.setStyleSheet(f'QLabel#VendorZipStatus {{background:{bg};color:{fg};'
+                        f'border:2px {style} {edge};border-radius:10px;'
+                        'font-size:12px;font-weight:800;padding:2px 5px;min-height:16px;}')
+    return badge
 
 
 class _ExternalImport(QThread):
@@ -230,6 +250,8 @@ class ExternalOrderDialog(QDialog):
             qty.valueChanged.connect(self.update_summary)
             self.table.setCellWidget(row, 2, kind)
             self.table.setCellWidget(row, 3, qty)
+            # Include the styled table cell insets and focus borders.
+            self.table.setRowHeight(row, max(kind.sizeHint().height(), qty.sizeHint().height()) + 14)
             self.files.append(dict(path=path, pages=pages, kind=kind, qty=qty))
         self.update_summary()
         if errors:
@@ -332,7 +354,10 @@ class LocalDerlemeDialog(QDialog):
         layout.addWidget(self.cost_summary)
         self.cost_detail = _plain('', 'Muted', True)
         layout.addWidget(self.cost_detail)
-        layout.addWidget(_plain(f"Oluşturuldu: {_date(order['created_at'])} · Bitiş: {_date(order['completed_at'])} · Son ZIP: {_date(order['last_zip_at'])}"))
+        history = QHBoxLayout()
+        history.addWidget(_zip_badge(order, detailed=True))
+        history.addWidget(_plain(f"Oluşturuldu: {_date(order['created_at'])} · Bitiş: {_date(order['completed_at'])}", wrap=True), 1)
+        layout.addLayout(history)
         if editing:
             form = QFormLayout()
             self.reference = QLineEdit(order['kod'])
@@ -539,6 +564,16 @@ class TariffDialog(QDialog):
                 min-height:26px; max-height:26px; padding:1px 8px;
                 border-radius:12px; font-size:13px; font-weight:650;
             }
+            /* Qt 6.12.0 collapses the editor to 1px with NoButtons + QSS.
+               Keep the normal edit geometry and hide only the arrow controls. */
+            QDialog#VendorTariff QAbstractSpinBox::up-button,
+            QDialog#VendorTariff QAbstractSpinBox::down-button {
+                width:0px; height:0px; border:0; padding:0; margin:0;
+            }
+            QDialog#VendorTariff QAbstractSpinBox::up-arrow,
+            QDialog#VendorTariff QAbstractSpinBox::down-arrow {
+                image:none; width:0px; height:0px;
+            }
             QDialog#VendorTariff QPushButton {
                 min-height:26px; max-height:26px; padding:1px 12px;
                 border-radius:13px; font-size:12px; font-weight:750;
@@ -602,7 +637,6 @@ class TariffDialog(QDialog):
 
     def number(self, value, label, *, money=False, upper=False):
         spin = QDoubleSpinBox() if money else QSpinBox()
-        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         spin.setKeyboardTracking(False)
         spin.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
@@ -778,7 +812,9 @@ class DerlemeHavuzuView(QWidget):
         self.vendor_tabs = QTabBar()
         self.vendor_tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.vendor_tabs.setDrawBase(False)
-        self.vendor_tabs.setStyleSheet('QTabBar::tab {border-radius:13px;padding:5px 13px;margin-right:4px;} QTabBar::tab:selected {font-weight:900;border-bottom-width:2px;}')
+        self.vendor_tabs.setObjectName('VendorTabs')
+        self.vendor_tabs.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.refresh_accessible_style()
         self.vendor_tabs.setExpanding(False)
         self.vendor_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.vendor_tabs.setUsesScrollButtons(True)
@@ -858,6 +894,29 @@ class DerlemeHavuzuView(QWidget):
         root.addWidget(self.empty)
         root.addWidget(text('ZIP oluşturmak siparişi bitirmez. Fason baskı tamamlandığında onaylayın.', 'Muted'))
         self.refresh()
+
+    def refresh_accessible_style(self):
+        # Standalone pills need four edges, unlike tabs attached to a pane.
+        app = QApplication.instance()
+        light = app.property('alfa_theme') == 'acik'
+        accessible = app.property('alfa_colorblind') or app.property('alfa_theme') == 'kontrast'
+        ink, base, hover, selected, active, edge, accent = (
+            ('#16334d','#fffaf3','#d7e9f7','#c3dff7','#abd2f4','#63778a','#155681')
+            if light else
+            ('#f5faff','#1b293c','#304c6a','#21466a','#345d81','#839ab5','#94d3ff'))
+        if accessible:
+            accent = '#614200' if light else '#ffdb77'
+        self.vendor_tabs.setStyleSheet(f"""
+            QTabBar#VendorTabs::tab {{
+                margin:2px 4px 2px 0; padding:5px 12px; min-height:16px;
+                border:2px solid {edge}; border-radius:13px;
+                color:{ink}; background:{base}; font-weight:750;
+            }}
+            QTabBar#VendorTabs::tab:enabled:hover {{background:{hover}; border-color:{accent};}}
+            QTabBar#VendorTabs::tab:selected {{background:{selected}; border-color:{accent}; font-weight:900;}}
+            QTabBar#VendorTabs::tab:selected:enabled:hover {{background:{active};}}
+            QTabBar#VendorTabs::tab:selected:focus {{border-style:dashed;}}
+        """)
 
     def set_completed(self, completed):
         self.completed = bool(completed)
@@ -965,11 +1024,14 @@ class DerlemeHavuzuView(QWidget):
         strip.addWidget(card.more)
         details = QVBoxLayout()
         details.setSpacing(1)
-        state = 'Bitti' if self.completed else ('ZIP hazır' if order['last_zip_at'] else 'ZIP bekliyor')
+        details.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        state = 'Bitti' if self.completed else ''
         mode = ' · ½ baskı' if order['yarim_baski'] else ''
-        note = ' · Not var' if order['order_note'].strip() else ''
-        lines = [order['kod'], f"{total['kitap']} kitap · {total['baski_sayfa']} yüz{mode}", state+note]
+        note = 'Not var' if order['order_note'].strip() else ''
+        lines = [order['kod'], f"{total['kitap']} kitap · {total['baski_sayfa']} yüz{mode}", ' · '.join(filter(None, (state, note)))]
         for i, line in enumerate(lines):
+            if not line:
+                continue
             label = _plain(line, 'TrackBookName' if i == 0 else 'TrackBookInfo')
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             details.addWidget(label)
@@ -1031,6 +1093,7 @@ class DerlemeHavuzuView(QWidget):
         self.tariff.setText(tariff + (' · ' + _cost_breakdown(totals) if totals['eksik_kitap'] or totals['tarife_disi'] else ''))
         self.table.setRowCount(0)
         self.table.setRowCount(len(rows))
+        vendor_width = self.table.columnWidth(3)
         for i, order in enumerate(rows):
             total = fason_totals([order])
             self.table.setItem(i, 0, _item(local_label(order['id'])))
@@ -1060,8 +1123,18 @@ class DerlemeHavuzuView(QWidget):
             combo.setMaximumHeight(34)
             combo.setToolTip(combo.currentText())
             combo.setAccessibleName(f"{local_label(order['id'])} fasoncusu")
+            layout.setSpacing(4)
+            layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
             layout.addWidget(combo)
+            badge = _zip_badge(order)
+            layout.addWidget(badge)
             self.table.setCellWidget(i, 3, selector)
+            # Account for text metrics, layout margins, cell padding and grid.
+            badge.ensurePolished()
+            vendor_width = max(vendor_width, badge.sizeHint().width() + 24)
+            self.table.setRowHeight(i, max(82, layout.sizeHint().height() + 12))
+        if vendor_width > self.table.columnWidth(3):
+            self.table.setColumnWidth(3, vendor_width)
         self.empty.setText('Bu grupta henüz sipariş yok.' if not rows else
                            f'{len(rows)} sipariş · Ctrl veya Shift ile çoklu seçim')
         self._update_actions()
