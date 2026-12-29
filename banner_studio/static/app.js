@@ -774,17 +774,16 @@ function bindUI(){
   try{
    const result=await uploadBinary('/api/upload/excel',file);
    // An accepted workbook REPLACES the entire working Excel catalog.
-   // Clear the old selection so cached book rows cannot mix into new sets.
-   // Saved designs and local cover archive are deliberately untouched.
+   // Refresh only verified book identities; keep the current design, UUID,
+   // manually selected frozen covers, and unsaved edits intact.
    state.catalog=result.catalog;
-   state.books=[];setCurrentArchive(null);
+   const updated=reconcileSelectedBooks();
    selectedCover=null;
-   $('bookSearch').value='';
-   $('groupFilter').value='';
-   $('quickGroup').value='';
    renderGroups();renderCatalog();renderSelected();showCoverStatus(result);scheduleRender(true);
    await saveDraft();
-   toast('Yeni Excel etkin: '+result.total+' geçerli kitap. Önceki Excel seçimleri sıfırlandı; kapak arşivi korundu.');
+   toast('Excel güncellendi: '+result.total+' kitap. Kapak klasörü yeniden kontrol edildi.'+
+     (updated.refreshed?' '+updated.refreshed+' seçili kitap eşleştirildi.':'')+
+     (updated.unresolved?' '+updated.unresolved+' eski kitap korunarak manuel kontrol bekliyor.':''));
   }catch(e){
    toast('Excel değişmedi: '+e.message);
    alert('Excel içe aktarılamadı; önceki katalog korundu.\n\n'+e.message);
