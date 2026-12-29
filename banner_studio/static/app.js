@@ -2,8 +2,11 @@
 const $ = id => document.getElementById(id);
 const qs = s => [...document.querySelectorAll(s)];
 let state={settings:{},books:[],catalog:[],palettes:{},styles:[],layouts:[],covers:0};
-let renderTimer=null,latestRender=0,selectedCover=null,cropMode=false,customTarget=null;
+let renderTimer=null,selectedCover=null,cropMode=false,customTarget=null;
+let renderDirty=false,previewEpoch=0,lastRenderedSignature='';
 let draftTimer=null,draftReady=false,selectedArchiveIds=new Set(),libraryEntries=[];
+let draftSavedPayload='',draftSaveBusy=false,draftSavePending=false;
+let libraryVisibleCount=48;
 let currentArchive=null,archiveSaveBusy=false;
 const studioClientId=(globalThis.crypto?.randomUUID?.() ||
  'studio-'+Math.random().toString(36).slice(2)+'-'+Date.now().toString(36));
@@ -31,8 +34,21 @@ async function api(url,options={}){const resp=await fetch(url,options);const typ
 function draftPayload(){return JSON.stringify({settings:state.settings,books:state.books,archive_id:currentArchive?.id||null})}
 async function saveDraft(){
  if(!draftReady)return;
- try{await api('/api/draft/save',{method:'POST',headers:{'Content-Type':'application/json'},body:draftPayload()})}
- catch(e){console.warn('Yerel taslak kaydedilemedi:',e.message)}
+ if(draftSaveBusy){draftSavePending=true;return}
+ const payload=draftPayload();
+ if(payload===draftSavedPayload)return;
+ draftSaveBusy=true;
+ try{
+  await api('/api/draft/save',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});
+  draftSavedPayload=payload;
+ }catch(e){console.warn('Yerel taslak kaydedilemedi:',e.message)}
+ finally{
+  draftSaveBusy=false;
+  if(draftSavePending){
+   draftSavePending=false;
+   if(draftPayload()!==draftSavedPayload)saveDraftSoon();
+  }
+ }
 }
 function saveDraftSoon(){
  if(!draftReady)return;
@@ -52,8 +68,9 @@ window.addEventListener('pagehide',()=>{
  studioPresence('closed');
  if(!draftReady)return;
  clearTimeout(draftTimer);
- // Works even if the ephemeral localhost port changes next time.
- navigator.sendBeacon('/api/draft/save',new Blob([draftPayload()],{type:'application/json'}));
+ const payload=draftPayload();
+ if(payload!==draftSavedPayload)
+  navigator.sendBeacon('/api/draft/save',new Blob([payload],{type:'application/json'}));
 });
 
 function updateControls(){
@@ -207,17 +224,52 @@ function renderSelected(){
  })
 }
 let renderInFlight=false;
-function scheduleRender(){saveDraftSoon();clearTimeout(renderTimer);renderTimer=setTimeout(()=>void renderPoster(),310)}
+function previewPayload(){
+ return JSON.stringify({settings:state.settings,books:state.books,square:cropMode});
+}
+// One active preview request, with only the latest change retained.
+// Hidden tabs and unchanged editor states never start background renders.
+function scheduleRender(invalidateCovers=false){
+ saveDraftSoon();
+ if(invalidateCovers)previewEpoch++;
+ renderDirty=true;
+ clearTimeout(renderTimer);
+ if(!document.hidden)renderTimer=setTimeout(()=>void renderPoster(),420);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&renderDirty){
+  clearTimeout(renderTimer);
+  renderTimer=setTimeout(()=>void renderPoster(),110);
+ }
+});
 async function renderPoster(){
- const n=++latestRender;
- const request={settings:state.settings,books:state.books,square:cropMode};
+ if(!renderDirty||renderInFlight||document.hidden)return;
+ renderDirty=false;
+ const body=previewPayload(),signature=previewEpoch+':'+body;
+ if(signature===lastRenderedSignature)return;
+ renderInFlight=true;
  $('previewMeta').textContent=`${state.books.length} kitap · ${state.settings.theme} · ${state.settings.layout}`;
  try{
-  const data=await api('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
-  if(n!==latestRender)return;
+  const data=await api('/api/render',{method:'POST',
+   headers:{'Content-Type':'application/json'},body});
+  // The user might have edited another banner while the server was rendering.
+  if(signature!==previewEpoch+':'+previewPayload()){
+   renderDirty=true;
+   return;
+  }
   $('poster').src=data.image;
   renderCoverOverlay(data.positions||[],cropMode);
- }catch(e){if(n===latestRender)toast('Önizleme hatası: '+e.message)}
+  lastRenderedSignature=signature;
+ }catch(e){
+  if(signature===previewEpoch+':'+previewPayload())
+   toast('Önizleme hatası: '+e.message);
+ }finally{
+  renderInFlight=false;
+  if(renderDirty&&!document.hidden){
+   clearTimeout(renderTimer);
+   renderTimer=setTimeout(()=>void renderPoster(),100);
+  }
+ }
 }
 function renderCoverOverlay(pos,isSquare){
  const root=$('coverOverlay');root.innerHTML='';
@@ -550,7 +602,7 @@ function renderLibraryEntries(position=null){
   list.innerHTML='<div class="empty">'+(libraryEntries.length?'Aramanızla eşleşen tasarım bulunamadı.':'Henüz kayıt yok. Arşive Kaydet ile tasarım ekleyebilirsiniz.')+'</div>';
   return;
  }
-  entries.forEach(entry=>{
+  entries.slice(0,libraryVisibleCount).forEach(entry=>{
    const card=document.createElement('article');card.className='library-card';
    const img='/api/library/preview?id='+encodeURIComponent(entry.id);
    card.innerHTML=`<label class="library-pick" title="Toplu ZIP için seç"><input type="checkbox" data-op="pick" ${selectedArchiveIds.has(entry.id)?'checked':''}><span>Seç</span></label><img loading="lazy" decoding="async" src="${img}" alt="${escapeHTML(entry.title)}">
@@ -593,12 +645,24 @@ function renderLibraryEntries(position=null){
    };
    list.append(card)
   });
+ if(entries.length>libraryVisibleCount){
+  const more=document.createElement('button');
+  more.className='btn compact ghost';
+  more.type='button';
+  more.textContent='Daha fazla tasarım göster ('+libraryVisibleCount+' / '+entries.length+')';
+  more.onclick=()=>{
+   const currentTop=list.scrollTop;
+   libraryVisibleCount+=48;
+   renderLibraryEntries(currentTop);
+  };
+  list.append(more);
+ }
  list.scrollTop=Math.max(0,Math.min(offset,list.scrollHeight-list.clientHeight));
 }
 async function openLibrary(){
  const alreadyOpen=$('libraryModal').classList.contains('show');
  const position=alreadyOpen?$('libraryList').scrollTop:0;
- if(!alreadyOpen)$('archiveSearch').value='';
+ if(!alreadyOpen){$('archiveSearch').value='';libraryVisibleCount=48;}
  $('libraryModal').classList.add('show');
  if(!alreadyOpen)$('libraryList').innerHTML='<div class="empty">Kayıtlar açılıyor…</div>';
  try{
@@ -653,7 +717,15 @@ async function downloadArchiveSelection(){
 }
 async function uploadBinary(url,file){return api(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file})}
 function bindUI(){
- $('bookSearch').addEventListener('input',renderCatalog);$('groupFilter').addEventListener('change',renderCatalog);
+ let catalogSearchTimer=null;
+ $('bookSearch').addEventListener('input',()=>{
+  clearTimeout(catalogSearchTimer);
+  catalogSearchTimer=setTimeout(renderCatalog,120);
+ });
+ $('groupFilter').addEventListener('change',()=>{
+  clearTimeout(catalogSearchTimer);
+  renderCatalog();
+ });
  $('addFiltered').onclick=()=>{let n=0;for(const item of filteredBooks()){if(state.books.length>=30)break;if(!state.books.some(x=>x.id===item.id)){state.books.push({...item});n++}}afterBooksChanged();toast(n+' kitap eklendi.')};
  $('addQuickGroup').onclick=addSelectedGroup;
  $('studioCheckUpdate').onclick=studioCheckUpdate;
@@ -686,7 +758,10 @@ function bindUI(){
  $('archiveSelectAll').onclick=()=>{for(const entry of libraryEntries.filter(libraryMatches))selectedArchiveIds.add(entry.id);renderLibraryEntries();updateLibrarySelection()};
  $('archiveClear').onclick=()=>{selectedArchiveIds.clear();renderLibraryEntries();updateLibrarySelection()};
  $('archiveDownload').onclick=()=>downloadArchiveSelection();
- $('archiveSearch').addEventListener('input',()=>renderLibraryEntries(0));
+ $('archiveSearch').addEventListener('input',()=>{
+  libraryVisibleCount=48;
+  renderLibraryEntries(0);
+ });
  $('saveLibrary').onclick=()=>saveToLibrary();
  $('saveLibraryAs').onclick=()=>saveToLibrary(true);
  $('closeLibrary').onclick=()=>closeLibrary();
@@ -707,7 +782,7 @@ function bindUI(){
    $('bookSearch').value='';
    $('groupFilter').value='';
    $('quickGroup').value='';
-   renderGroups();renderCatalog();renderSelected();showCoverStatus(result);scheduleRender();
+   renderGroups();renderCatalog();renderSelected();showCoverStatus(result);scheduleRender(true);
    await saveDraft();
    toast('Yeni Excel etkin: '+result.total+' geçerli kitap. Önceki Excel seçimleri sıfırlandı; kapak arşivi korundu.');
   }catch(e){
@@ -720,7 +795,7 @@ function bindUI(){
   busy('Kapak ZIP arşivi açılıyor (birkaç dakika sürebilir)…',true);
   try{
    const result=await uploadBinary('/api/upload/cover-zip',file);
-   state.covers=result.covers;showCoverStatus(result);renderSelected();scheduleRender();
+   state.covers=result.covers;showCoverStatus(result);renderSelected();scheduleRender(true);
    toast(`${result.uploaded} kapak eklendi · ${result.matched}/${result.total} Excel kaydı eşleşti`);
   }catch(e){toast('Kapak ZIP yüklenemedi: '+e.message)}
   finally{busy('',false);ev.target.value=''}
@@ -730,9 +805,9 @@ function bindUI(){
   busy('Kapaklar aktarılıyor: 0 / '+files.length,true);
   let done=0,failed=0;const concurrency=4;let cursor=0;
   async function worker(){while(cursor<files.length){let f=files[cursor++];try{await uploadBinary('/api/upload/cover?name='+encodeURIComponent(f.name),f)}catch(e){failed++}done++;$('busyTitle').textContent=`Kapaklar aktarılıyor: ${done} / ${files.length}`}}
-  try{await Promise.all(Array.from({length:Math.min(concurrency,files.length)},worker));let result=await api('/api/upload/commit',{method:'POST'});state.covers=result.covers;showCoverStatus(result);renderSelected();scheduleRender();toast(done-failed+' kapak yüklendi; '+result.matched+' kitapla eşleşti'+(failed?`, ${failed} dosya atlandı`:''))}catch(e){toast(e.message)}finally{busy('',false);ev.target.value=''}
+  try{await Promise.all(Array.from({length:Math.min(concurrency,files.length)},worker));let result=await api('/api/upload/commit',{method:'POST'});state.covers=result.covers;showCoverStatus(result);renderSelected();scheduleRender(true);toast(done-failed+' kapak yüklendi; '+result.matched+' kitapla eşleşti'+(failed?`, ${failed} dosya atlandı`:''))}catch(e){toast(e.message)}finally{busy('',false);ev.target.value=''}
  };
- $('fileCustom').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;busy('Kapak ekleniyor…',true);try{const result=await uploadBinary('/api/upload/custom?name='+encodeURIComponent(file.name),file);if(customTarget!==null&&state.books[customTarget]){state.books[customTarget].cover_override=result.cover_path}else if(state.books.length<30){state.books.push({id:'EXTRA-'+Date.now(),code:'ÖZEL',name:file.name.replace(/\.[^.]+$/,''),group:'Harici kapak',pages:null,color:false,cover_override:result.cover_path,badge_override:'',edition_override:''})}else{toast('30 kapak sınırı dolu.');return}afterBooksChanged();toast('Harici kapak eklendi')}catch(e){toast(e.message)}finally{busy('',false);ev.target.value=''}};
+ $('fileCustom').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;busy('Kapak ekleniyor…',true);try{const result=await uploadBinary('/api/upload/custom?name='+encodeURIComponent(file.name),file);if(customTarget!==null&&state.books[customTarget]){state.books[customTarget].cover_override=result.cover_path}else if(state.books.length<30){state.books.push({id:'EXTRA-'+Date.now(),code:'ÖZEL',name:file.name.replace(/\.[^.]+$/,''),group:'Harici kapak',pages:null,color:false,cover_override:result.cover_path,badge_override:'',edition_override:''})}else{toast('30 kapak sınırı dolu.');return}afterBooksChanged();previewEpoch++;toast('Harici kapak eklendi')}catch(e){toast(e.message)}finally{busy('',false);ev.target.value=''}};
  $('saveProject').onclick=()=>{const data={schema:3,settings:state.settings,books:state.books};const file=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(file);let a=document.createElement('a');a.href=url;a.download='ALFA_Banner_Proje.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Proje JSON indirildi.')};
 
  $('fileImportArtwork').onchange=async e=>{const f=e.target.files[0];if(!f)return;busy('Eski afiş arşive alınıyor…',true);try{await uploadBinary('/api/library/import?name='+encodeURIComponent(f.name),f);await openLibrary();toast('Önceden indirilmiş JPG/PNG arşive eklendi.')}catch(err){toast(err.message)}finally{busy('',false);e.target.value=''}};
@@ -754,8 +829,8 @@ async function boot(){try{const result=await api('/api/bootstrap');state={...sta
  generatePresets();renderGroups();bindUI();updateControls();renderCatalog();renderSelected();showCoverStatus(result);
  if(previous.draft?.archive_id){
   try{
-   const saved=await api('/api/library/list');
-   const entry=(saved.items||[]).find(item=>item.id===previous.draft.archive_id);
+   const saved=await api('/api/library/info?id='+encodeURIComponent(previous.draft.archive_id));
+   const entry=saved.record;
    if(entry&&entry.reason!=='import')setCurrentArchive(entry);
   }catch(e){console.warn('Arşiv düzenleme bağlantısı yüklenemedi:',e.message)}
  }
