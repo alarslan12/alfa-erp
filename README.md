@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.6.1
+# ALFACOPYCENTER Suite v2.6.2
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,18 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_1.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_2.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.6.2 — Banner Studio hızlandırma ve yerel kapak yenileme
+
+- Banner Studio önizlemesi aynı anda yalnız bir render çalıştırır; gereksiz tekrarlar ve arka plandaki sekme işlemleri azaltıldı.
+- Tasarım arşivi 48 kartlık bölümlerle açılır; yeni kartlar kullanıcı istediğinde yüklenir, açılışta tüm arşiv taranmaz.
+- Yerel kapak klasörü dosya adları değişmedikçe baştan indekslenmez; Excel güncellemesinde yeni/silinen kapaklar otomatik tespit edilir.
+- Excel yenilenince üzerinde çalışılan afiş ve arşiv UUID bağı korunur. Doğrulanmış kitap eşleşmeleri güncellenir, belirsiz kitaplar ve özel kapaklar silinmez.
+- Önbelleğe alınan kapak eşleşme raporu ve otomatik taslak kaydı tekrar işlem üretmez. Windows dosya sistemi zaman damgası gecikmelerine karşı dosya adı değişiklikleri kontrol edilir.
+- Bulut depolama, Firebase Rules, Hosting ve diğer Suite uygulama kodları değiştirilmedi. Açık Banner PR #78 ve #82 bu sürüme dahil edilmedi.
 
 ## v2.6.1 — Otomatik kapak kontrolü, sipariş takibi ve fasoncu yönetimi
 
