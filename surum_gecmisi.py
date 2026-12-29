@@ -6,6 +6,14 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.6.2", "Banner Studio hızlandırma ve yerel kapak yenileme", [
+        "Banner Studio önizlemesi aynı anda yalnız bir render çalıştırır; gereksiz tekrarlar ve arka plandaki sekme işlemleri azaltıldı.",
+        "Tasarım arşivi 48 kartlık bölümlerle açılır; yeni kartlar kullanıcı istediğinde yüklenir, açılışta tüm arşiv taranmaz.",
+        "Yerel kapak klasörü dosya adları değişmedikçe baştan indekslenmez; Excel güncellemesinde yeni/silinen kapaklar otomatik tespit edilir.",
+        "Excel yenilenince üzerinde çalışılan afiş ve arşiv UUID bağı korunur. Doğrulanmış kitap eşleşmeleri güncellenir, belirsiz kitaplar ve özel kapaklar silinmez.",
+        "Önbelleğe alınan kapak eşleşme raporu ve otomatik taslak kaydı tekrar işlem üretmez. Windows dosya sistemi zaman damgası gecikmelerine karşı dosya adı değişiklikleri kontrol edilir.",
+        "Bulut depolama, Firebase Rules, Hosting ve diğer Suite uygulama kodları değiştirilmedi. Açık Banner PR #78 ve #82 bu sürüme dahil edilmedi.",
+    ]),
     ("2.6.1", "Otomatik kapak kontrolü, sipariş takibi ve fasoncu yönetimi", [
         "Excel kataloğu güncellenince yeni kitaplar, sayfa bilgisi eklenen kayıtlar ve eksik kapaklar kontrol edilir. PDF klasörüne eklenen dosyalar otomatik algılanır. Sağlam kapaklar ve elle eklenen görseller korunur.",
         "Personel ve Yönetici eşitleme sonrasında aynı ortak sipariş numarasını gösterir. Yerel derlemeler D numaralarıyla ayrı kalır.",
