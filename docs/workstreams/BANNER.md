@@ -56,3 +56,12 @@ Bu durum kaydını **yalnız Banner sohbeti** kendi feature/fix PR'larında gün
 - Excel güncellemesi artık üzerinde çalışılan afişi ve arşiv bağlantısını sıfırlamaz: doğrulanmış kitap kimlikleri yenilenir, eşleşmeyenler ve dondurulmuş özel kapaklar saklanır.
 - Testler: Python kapak/ağaç indeksleme, arşiv metadata cache ve durum cache testleri; Node gerçek önizleme scheduler ve Excel kimlik koruma regresyonları.
 - Dokunulmayanlar: Firebase, yayın, diğer Suite uygulamaları ve ortak sürüm/Installer. CI ve birleştirme durumu ayrıca doğrulanacak.
+
+## 29.12.2026 — Arşiv konumu, güncel önizleme ve render darboğazı
+- Başlangıç: üretim `f1f5340f`, yayınlı Suite v2.6.2. Dal: `fix/banner-archive-refresh-render-cache-20261229`. Açık #78/#82 arama ve sayfa filtresi mantığına dokunulmadı; #92/#93 bağımsız.
+- Arşiv aç/kapat sırasında arama, yüklenmiş kart sayısı, UUID tabanlı kaydırma çapası ve piksel ofseti korunur; eski kartlar tekrar oluşturulmaz. Yalnız değişen kayıt kartı yenilenir.
+- Kayıt/üzerine yazma her seferinde yeni preview_revision alır; istemcide görsel URL'si değişir. Eski kayıtlar mevcut timestamp ile uyumlu; kayıt UUID, proje, orijinal dosyalar ve dondurulmuş görseller korunur.
+- Dosya parmak izli 64 öğelik boyutlandırılmış kapak cache, 256 öğelik küçük JPEG cache, ETag/304, arşiv kapakları için küçük thumbnail API; büyük dışa aktarma görselleri cache'e girmez. Aynı dosya yolu değişirse cache otomatik yenilenir.
+- Değişmeyen arşiv manifestleri yeniden okunmaz; dondurulmuş arşiv kapakları tekrar hash edilmez. Kayıpsız PNG sıkıştırma daha hızlı; PNG/JPG dışa aktarmada aynı kodlanmış dosya ikinci kez oluşturulmaz. Çözünürlük korunur.
+- Test: 23 yerel Python/Node regresyonu geçti (140 kayıtlı DOM modeli, aynı UUID üzerinde yeni thumbnail revizyonu, dosya değişimi ve cache sınırı). 12 sentetik 2200×3200 JPEG ile soğuk render 3.225 s, sıcak 0.042/0.034 s; kullanıcı PC'si ölçümü değildir. Yerel Chromium binary eksik olduğundan gerçek tarayıcı arayüz testi çalıştırılamadı.
+- Firebase/ERP/Mobil/Print/sürüm/Installer değişmedi. PR CI, birleştirme ve merkezi yayın ayrı doğrulanır.

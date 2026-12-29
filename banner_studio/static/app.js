@@ -6,7 +6,12 @@ let renderTimer=null,selectedCover=null,cropMode=false,customTarget=null;
 let renderDirty=false,previewEpoch=0,lastRenderedSignature='';
 let draftTimer=null,draftReady=false,selectedArchiveIds=new Set(),libraryEntries=[];
 let draftSavedPayload='',draftSaveBusy=false,draftSavePending=false;
-let libraryVisibleCount=48;
+let libraryVisibleCount=48,libraryLoaded=false,libraryLoading=false;
+let libraryScrollTop=0,libraryAnchor=null;
+const archiveDateFormatter=new Intl.DateTimeFormat('tr-TR',{
+ timeZone:'Europe/Istanbul',day:'2-digit',month:'2-digit',year:'numeric',
+ hour:'2-digit',minute:'2-digit',hour12:false
+});
 let currentArchive=null,archiveSaveBusy=false;
 const studioClientId=(globalThis.crypto?.randomUUID?.() ||
  'studio-'+Math.random().toString(36).slice(2)+'-'+Date.now().toString(36));
@@ -205,7 +210,7 @@ function renderSelected(){
   const row=document.createElement('div');row.className='selected-item';row.draggable=true;row.dataset.index=i;
   const coverName=book.cover_override?book.cover_override.split(/[\\/]/).pop():'';
   const fromArchive=/^[a-f0-9]{64}\.(jpe?g|png|webp)$/i.test(coverName);
-  let img=book.cover_override?`<img src="${fromArchive?'/api/library/asset':'/api/custom-cover'}?name=${encodeURIComponent(coverName)}" alt="kapak">`:`<img src="/api/cover?code=${encodeURIComponent(book.code)}&name=${encodeURIComponent(book.name||'')}" alt="kapak">`;
+  let img=book.cover_override?`<img src="${fromArchive?'/api/library/asset-thumb':'/api/custom-cover'}?name=${encodeURIComponent(coverName)}" alt="kapak">`:`<img src="/api/cover?code=${encodeURIComponent(book.code)}&name=${encodeURIComponent(book.name||'')}" alt="kapak">`;
   row.innerHTML=`<span class="grip" title="Sürükleyerek sırala">⠿</span>${img}
    <span class="name">${escapeHTML(book.name||'Özel Kapak')}<small>${escapeHTML(book.group||'Harici')}</small></span>
    <button class="icon-btn" title="Kapak görselini değiştir" data-action="cover">▧</button>
@@ -536,9 +541,13 @@ async function confirmExport(){
    if(!await saveImageBlob(blob,filename,selection))return;
    const recordId=response.headers.get('X-ALFA-Archive-ID');
    saved={id:recordId||archiveId,title};
+   if(saved.id){
+    try{saved=(await api('/api/library/info?id='+encodeURIComponent(saved.id))).record||saved}
+    catch(_err){/* the archive list will refresh on next open */}
+   }
    toast('Dosya kaydedildi: '+filename);
   }
-  if(saved?.id)setCurrentArchive(saved);
+  if(saved?.id){setCurrentArchive(saved);if(saved.preview_revision)updateCachedArchive(saved)}
   state.settings.export_scale=quality;
   saveDraftSoon();
   closeExportDialog();
@@ -570,12 +579,29 @@ async function saveToLibrary(forceNew=false){
   const result=await api('/api/library/save',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({settings:state.settings,books:state.books,name,format:'PNG',archive_id:recordId})});
   setCurrentArchive(result.saved);
+  updateCachedArchive(result.saved);
   saveDraftSoon();
   toast((editing||recordId?'Değişiklikler kaydedildi: ':'Tasarım arşive kaydedildi: ')+result.saved.title);
  }catch(e){toast('Arşive kaydedilemedi: '+e.message)}
  finally{busy('',false);archiveSaveBusy=false}
 }
-function closeLibrary(){$('libraryModal').classList.remove('show')}
+function updateCachedArchive(saved){
+ const index=libraryEntries.findIndex(entry=>entry.id===saved.id);
+ if(index>=0)libraryEntries[index]=saved;
+}
+function rememberLibraryPosition(card=null){
+ const list=$('libraryList');
+ libraryScrollTop=list.scrollTop;
+ if(!card?.dataset?.id){
+  const top=list.getBoundingClientRect().top;
+  card=[...list.querySelectorAll('.library-card')].find(el=>el.getBoundingClientRect().bottom>top);
+ }
+ libraryAnchor=card?{id:card.dataset.id,offset:card.getBoundingClientRect().top-list.getBoundingClientRect().top}:null;
+}
+function closeLibrary(card=null){
+ if($('libraryModal').classList.contains('show'))rememberLibraryPosition(card);
+ $('libraryModal').classList.remove('show');
+}
 function archiveDateTR(timestamp){
  if(!timestamp)return 'Tarih yok';
  const raw=String(timestamp).trim();
@@ -584,27 +610,37 @@ function archiveDateTR(timestamp){
   return raw.replace('T',' ').slice(0,16);
  const date=new Date(raw);
  if(Number.isNaN(date.getTime()))return raw.replace('T',' ').slice(0,16);
- return new Intl.DateTimeFormat('tr-TR',{
-  timeZone:'Europe/Istanbul',day:'2-digit',month:'2-digit',year:'numeric',
-  hour:'2-digit',minute:'2-digit',hour12:false
- }).format(date);
+ return archiveDateFormatter.format(date);
 }
 function libraryMatches(entry){
  const query=normalize($('archiveSearch').value).trim();
  return !query||normalize([entry.title,entry.created_at,entry.format,entry.books_count].join(' ')).includes(query);
 }
-function renderLibraryEntries(position=null){
+function renderLibraryEntries(position=null,anchor=null){
  const list=$('libraryList'),offset=position===null?list.scrollTop:position;
  const entries=libraryEntries.filter(libraryMatches);
+ if(anchor){
+  const index=entries.findIndex(entry=>entry.id===anchor.id);
+  if(index>=0)libraryVisibleCount=Math.max(libraryVisibleCount,Math.ceil((index+1)/48)*48);
+ }
  $('archiveVisibleCount').textContent=entries.length+' / '+libraryEntries.length+' tasarım';
- list.innerHTML='';
  if(!entries.length){
   list.innerHTML='<div class="empty">'+(libraryEntries.length?'Aramanızla eşleşen tasarım bulunamadı.':'Henüz kayıt yok. Arşive Kaydet ile tasarım ekleyebilirsiniz.')+'</div>';
   return;
  }
+  const previous=new Map([...list.querySelectorAll('.library-card')].map(card=>[card.dataset.id,card]));
+  const wanted=[];
   entries.slice(0,libraryVisibleCount).forEach(entry=>{
+   const signature=JSON.stringify(entry);
+   const existing=previous.get(entry.id);
+   if(existing&&existing.dataset.signature===signature){
+    existing.querySelector('[data-op=pick]').checked=selectedArchiveIds.has(entry.id);
+    wanted.push(existing);
+    return;
+   }
    const card=document.createElement('article');card.className='library-card';
-   const img='/api/library/preview?id='+encodeURIComponent(entry.id);
+   card.dataset.id=entry.id;card.dataset.signature=signature;
+   const img='/api/library/preview?id='+encodeURIComponent(entry.id)+'&v='+encodeURIComponent(entry.preview_revision||entry.updated_at||entry.created_at||'');
    card.innerHTML=`<label class="library-pick" title="Toplu ZIP için seç"><input type="checkbox" data-op="pick" ${selectedArchiveIds.has(entry.id)?'checked':''}><span>Seç</span></label><img loading="lazy" decoding="async" src="${img}" alt="${escapeHTML(entry.title)}">
     <div class="library-card-body"><strong>${escapeHTML(entry.title)}</strong>
     <small>${escapeHTML(entry.updated_at&&entry.updated_at!==entry.created_at?'Güncellendi: '+archiveDateTR(entry.updated_at):archiveDateTR(entry.created_at))} · ${entry.books_count} kitap · ${escapeHTML(entry.format.toUpperCase())}</small>
@@ -617,7 +653,7 @@ function renderLibraryEntries(position=null){
     try{const project=await api('/api/library/open?id='+encodeURIComponent(entry.id));
      if(project.editable===false)throw new Error('Bu kayıt dışarıdan eklenmiş bir JPG/PNG. Görüntülenebilir fakat katmanlı proje değildir.');
      state.books=project.books;state.settings={...state.settings,...project.settings};const restored=reconcileSelectedBooks();
-     setCurrentArchive(entry);updateControls();renderSelected();scheduleRender();closeLibrary();toast(restored.unresolved?'Tasarım açıldı. '+restored.unresolved+' eski kitap korunuyor; eşleşmeleri kontrol edin.':'Tasarım açıldı. Değişiklikleri Kaydet ile aynı kayıt güncellenir.');
+     setCurrentArchive(entry);updateControls();renderSelected();scheduleRender();closeLibrary(card);toast(restored.unresolved?'Tasarım açıldı. '+restored.unresolved+' eski kitap korunuyor; eşleşmeleri kontrol edin.':'Tasarım açıldı. Değişiklikleri Kaydet ile aynı kayıt güncellenir.');
     }catch(e){toast(e.message)}
    };
    card.querySelector('[data-op=download]').onclick=async()=>{
@@ -643,8 +679,12 @@ function renderLibraryEntries(position=null){
     try{await api('/api/library/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:entry.id})});if(currentArchive?.id===entry.id){setCurrentArchive(null);saveDraftSoon()}await openLibrary();toast('Kayıt arşivden silindi.')}
     catch(e){toast(e.message)}
    };
-   list.append(card)
+   wanted.push(card);
   });
+ const keep=new Set(wanted);
+ for(const child of [...list.children])if(!keep.has(child))child.remove();
+ // Keep unchanged DOM/image elements in place; only insert new/changed cards.
+ wanted.forEach((card,index)=>{if(list.children[index]!==card)list.insertBefore(card,list.children[index]||null)});
  if(entries.length>libraryVisibleCount){
   const more=document.createElement('button');
   more.className='btn compact ghost';
@@ -657,23 +697,39 @@ function renderLibraryEntries(position=null){
   };
   list.append(more);
  }
+ if(anchor){
+  const card=wanted.find(el=>el.dataset.id===anchor.id);
+  if(card){
+   list.scrollTop+=card.getBoundingClientRect().top-list.getBoundingClientRect().top-anchor.offset;
+   return;
+  }
+ }
  list.scrollTop=Math.max(0,Math.min(offset,list.scrollHeight-list.clientHeight));
 }
 async function openLibrary(){
- const alreadyOpen=$('libraryModal').classList.contains('show');
- const position=alreadyOpen?$('libraryList').scrollTop:0;
- if(!alreadyOpen){$('archiveSearch').value='';libraryVisibleCount=48;}
- $('libraryModal').classList.add('show');
- if(!alreadyOpen)$('libraryList').innerHTML='<div class="empty">Kayıtlar açılıyor…</div>';
+ const modal=$('libraryModal'),list=$('libraryList');
+ const alreadyOpen=modal.classList.contains('show');
+ if(alreadyOpen)rememberLibraryPosition();
+ modal.classList.add('show');
+ if(libraryLoaded)renderLibraryEntries(libraryScrollTop,libraryAnchor);
+ else list.innerHTML='<div class="empty">Kayıtlar açılıyor…</div>';
+ if(libraryLoading)return;
+ libraryLoading=true;
  try{
   const result=await api('/api/library/list');
+  // If the user scrolled during the fetch, retain their most recent position.
+  if(libraryLoaded&&modal.classList.contains('show'))rememberLibraryPosition();
   $('libraryLocation').textContent='Bu bilgisayarda · '+result.folder;
   libraryEntries=result.items||[];
+  libraryLoaded=true;
   const ids=new Set(libraryEntries.map(x=>x.id));
   selectedArchiveIds=new Set([...selectedArchiveIds].filter(id=>ids.has(id)));
   updateLibrarySelection();
-  renderLibraryEntries(position);
- }catch(e){$('libraryList').innerHTML='<div class="empty">Arşiv okunamadı: '+escapeHTML(e.message)+'</div>'}
+  if(modal.classList.contains('show'))renderLibraryEntries(libraryScrollTop,libraryAnchor);
+ }catch(e){
+  if(!libraryLoaded)list.innerHTML='<div class="empty">Arşiv okunamadı: '+escapeHTML(e.message)+'</div>';
+  else toast('Arşiv yenilenemedi: '+e.message);
+ }finally{libraryLoading=false}
 }
 
 function updateLibrarySelection(){

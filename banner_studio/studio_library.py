@@ -71,6 +71,9 @@ def _freeze_asset(source):
     source = Path(str(source or ''))
     if not source.is_file() or source.suffix.lower() not in EXTS:
         return ''
+    # Reopened archive artwork is already frozen, content-addressed and local.
+    if source.parent == ASSET_POOL and re.fullmatch(r'[a-f0-9]{64}\.(jpg|jpeg|png|webp)',source.name):
+        return str(source)
     if source.stat().st_size > 30 * 1024 * 1024:
         return ''
     with source.open('rb') as f:
@@ -139,7 +142,7 @@ def save_design(settings, books, image, cover_index, resolve_cover, name='',
             ext = 'jpg' if image_format == 'JPEG' else 'png'
             artwork = staging / ('afis.' + ext)
             image.convert('RGB').save(artwork, image_format,
-                **({'quality':97,'subsampling':0,'optimize':True} if ext == 'jpg' else {'optimize':True}))
+                **({'quality':97,'subsampling':0,'optimize':True} if ext == 'jpg' else {'compress_level':3}))
             preview = image.copy()
             preview.thumbnail((340, 455), Image.Resampling.LANCZOS)
             preview.convert('RGB').save(staging / 'onizleme.jpg', 'JPEG', quality=84)
@@ -147,6 +150,7 @@ def save_design(settings, books, image, cover_index, resolve_cover, name='',
                 'id': record_id, 'title': title,
                 'created_at': previous.get('created_at', now) if previous else now,
                 'updated_at': now,
+                'preview_revision': uuid.uuid4().hex,
                 'series': _safe_text(settings.title_series),
                 'set': _safe_text(settings.title_set),
                 'subtitle': _safe_text(settings.subtitle) if settings.show_subtitle else '',
@@ -203,17 +207,25 @@ def list_designs(limit=500):
                 now-_LIST_CACHE['at']<12):
             return [dict(entry) for entry in _LIST_CACHE['items'][:maximum]]
         out = []
+        # Refresh only manifests whose file fingerprints changed. A save or
+        # rename must not reread every other JSON file in a large archive.
+        prior=_LIST_CACHE.get('records',{}) if _LIST_CACHE['folder']==folder else {}
+        records={}
         for identifier in names:
             path = ARCHIVE / identifier / 'kayit.json'
             try:
-                item = json.loads(path.read_text(encoding='utf-8'))
+                info=path.stat()
+                fingerprint=(info.st_mtime_ns,info.st_ctime_ns,info.st_size,info.st_ino)
+                cached=prior.get(identifier)
+                item=cached[1] if cached and cached[0]==fingerprint else json.loads(path.read_text(encoding='utf-8'))
                 if isinstance(item, dict) and item.get('id') == identifier:
+                    records[identifier]=(fingerprint,item)
                     out.append(item)
             except (OSError, ValueError):
                 continue
         out.sort(key=lambda x: (_archive_order_key(x), x.get('created_at','')))
         _LIST_CACHE.update(folder=folder, stamp=stamp, names=names,
-                           at=now, items=out)
+                           at=now, items=out, records=records)
         return [dict(entry) for entry in out[:maximum]]
 
 
@@ -287,7 +299,7 @@ def import_image(raw, filename='Eski Afiş', title=''):
                 item={'id':ident,'title':_safe_text(title) or _safe_text(Path(filename).stem),
                       'created_at':datetime.now(timezone.utc).isoformat(timespec='seconds'),
                       'series':'','set':'Harici görsel','books_count':0,'format':kind,
-                      'reason':'import','theme':'','account':''}
+                      'reason':'import','theme':'','account':'','preview_revision':uuid.uuid4().hex}
                 _write_json(folder/'proje.json',{'schema':4,'editable':False,'books':[],
                                                 'settings':{}})
                 _write_json(folder/'kayit.json',item)
