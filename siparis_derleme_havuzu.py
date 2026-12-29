@@ -120,6 +120,39 @@ def spiral_kurus(pages, rates=DEFAULT_RATES):
     return None
 
 
+def print_options(item, default_half=False):
+    return dict(yarim_baski=bool(item.get('yarim_baski', default_half)),
+                tek_yon=bool(item.get('tek_yon')), spiralsiz=bool(item.get('spiralsiz')),
+                kitap_notu=str(item.get('kitap_notu') or '').strip()[:1000])
+
+
+def _apply_options(book, item):
+    for key, value in print_options(item).items():
+        if key in item:
+            if value or key == 'yarim_baski':
+                book[key] = value
+            else:
+                book.pop(key, None)
+
+
+def local_book_index(catalog):
+    from database import ERPDatabase
+    index = {}
+    for code, book in catalog.items():
+        key = ERPDatabase._book_identity_key(book.get('isim'))
+        if key:
+            index[key] = None if key in index else str(code)
+    return index
+
+
+def local_book_code(item, index):
+    from database import ERPDatabase
+    code = str(item['kod'])
+    if item.get('external_pdf') or index is None:
+        return code
+    return index.get(ERPDatabase._book_identity_key(item.get('isim')))
+
+
 def fason_totals(orders):
     """Current tariff estimate from the preserved local per-book snapshots.
 
@@ -129,25 +162,26 @@ def fason_totals(orders):
     """
     orders = list(orders)
     result = order_totals(orders)
-    result.update(sb_sayfa=0, rnk_sayfa=0, baski_sayfa=0, yarim_siparis=0, eksik_kitap=0, tarife_disi=0,
+    result.update(sb_sayfa=0, rnk_sayfa=0, baski_sayfa=0, yarim_siparis=0, yarim_kitap=0, eksik_kitap=0, tarife_disi=0,
                   sb_maliyet_kurus=0, rnk_maliyet_kurus=0, spiral_kurus=0)
     for order in orders:
         rates = order.get('tarife') or DEFAULT_RATES
         half = bool(order.get('yarim_baski', False))
-        result['yarim_siparis'] += int(half)
+        result['yarim_siparis'] += int(any(x.get('yarim_baski', half) for x in order['kitaplar']))
         for item in order['kitaplar']:
             qty, pages = item['adet'], item['sayfa_birim']
+            result['yarim_kitap'] += qty if item.get('yarim_baski', half) else 0
             kind = item['tur']
             if kind not in ('SB', 'RNK') or pages <= 0:
                 result['eksik_kitap'] += qty
                 continue
-            pages = billed_pages(pages, half)
+            pages = billed_pages(pages, item.get('yarim_baski', half))
             result['baski_sayfa'] += pages * qty
             key = 'sb' if kind == 'SB' else 'rnk'
             rate = rates[0 if kind == 'SB' else 1]
             result[key + '_sayfa'] += pages * qty
             result[key + '_maliyet_kurus'] += pages * qty * rate
-            spiral = spiral_kurus(pages, rates)
+            spiral = 0 if item.get('spiralsiz') else spiral_kurus(pages, rates)
             if spiral is None:
                 result['tarife_disi'] += qty
             else:
@@ -273,6 +307,8 @@ class DerlemeHavuzu:
     @staticmethod
     def _snapshot(items, catalog, previous=()):
         old = {(str(item['kod']), item['tur']): item for item in previous}
+        prior = {str(item['kod']): item for item in previous}
+        index = None
         external = {str(item['kod']): item for item in previous
                     if item.get('external_pdf') and external_pdf_code(item['kod'])}
         result = {}
@@ -282,6 +318,14 @@ class DerlemeHavuzu:
             book = catalog.get(code)
             key = (code, kind)
             saved = old.get(key) or external.get(code)
+            if saved is None and code in prior:
+                # A new SB/RNK variant must keep the original book identity.
+                if index is None:
+                    index = local_book_index(catalog)
+                current = catalog.get(local_book_code(prior[code], index))
+                if not current or (kind == 'RNK' and not current.get('renkli_opsiyon')):
+                    raise ValueError(f'#{code}: güncel kitap veya baskı seçeneği bulunamadı.')
+                saved = prior[code]
             if (book is None and saved is None) or kind not in ('SB', 'RNK'):
                 raise ValueError('Kitap kodu veya baskı türü geçersiz.')
             if kind == 'RNK' and saved is None and not book.get('renkli_opsiyon'):
@@ -297,6 +341,7 @@ class DerlemeHavuzu:
                     result[key] = dict(kod=code, tur=kind, adet=0,
                                        isim=str(book.get('isim') or code),
                                        sayfa=pages, sayfa_birim=pages)
+            _apply_options(result[key], item)
             result[key]['adet'] += qty
             if result[key]['adet'] > 100000:
                 raise ValueError('Toplam kitap adedi 100000 sınırını aşıyor.')
@@ -319,7 +364,7 @@ class DerlemeHavuzu:
                  json.dumps(books, ensure_ascii=False), _now(), int(bool(info.get('yarim_baski', False))), int(info.get('siparis_turu')=='Telafi Sipariş')))
             return cursor.lastrowid
 
-    def add_external(self, info, files, *, page_counter=pdf_page_count, cancel=None, progress=None):
+    def add_external(self, info, files, *, catalog=None, page_counter=pdf_page_count, cancel=None, progress=None):
         """Copy explicitly selected PDFs into the owner-only local archive.
         
         Each file is one book; count pages from the archived copy. On failure
@@ -330,13 +375,16 @@ class DerlemeHavuzu:
         validate_local(info)
         files = list(files)
         if not files:
-            raise ValueError('En az bir PDF seçin.')
+            raise ValueError('En az bir kitap veya PDF seçin.')
         self.external_root.mkdir(parents=True, exist_ok=True)
         created, books = [], []
         try:
             for index, item in enumerate(files, 1):
                 if cancel and cancel():
                     raise InterruptedError('PDF yükleme iptal edildi.')
+                if 'kod' in item:
+                    books.extend(self._snapshot([item], catalog or {}))
+                    continue
                 source = Path(item['path']).expanduser().resolve()
                 kind, qty = str(item.get('tur', '')).upper(), int(item.get('adet', 0))
                 if kind not in ('SB', 'RNK') or not 1 <= qty <= 100000:
@@ -364,8 +412,12 @@ class DerlemeHavuzu:
                     raise ValueError(f'PDF sayfa sayısı değişmiş veya okunamadı: {source.name}')
                 books.append(dict(kod=code, tur=kind, adet=qty, isim=source.stem,
                                   sayfa=pages, sayfa_birim=pages, external_pdf=True))
+                _apply_options(books[-1], item)
             if cancel and cancel():
                 raise InterruptedError('PDF yükleme iptal edildi.')
+            # Validate duplicates before committing the mixed order.
+            if len({book['kod'] for book in books}) != len(books):
+                raise ValueError('Aynı kitabı tekrar eklemek yerine adedi artırın.')
             return self._insert(info, books)
         except Exception:
             for dest in created:
@@ -429,7 +481,18 @@ class DerlemeHavuzu:
             validate_local({**info,'siparis_turu':'Telafi Sipariş' if order['telafi'] else ''})
             books = self._snapshot(items, catalog, order['kitaplar'])
             half = int(bool(info.get('yarim_baski', order['yarim_baski'])))
-            changed = (code != order['kod'] or note != order['order_note'] or books != order['kitaplar'] or half != order['yarim_baski'])
+            # Do not invalidate a legacy ZIP merely by opening and saving
+            # the editor, which also sends explicit values for default flags.
+            for book in books:
+                if book.get('yarim_baski') == bool(half):
+                    book.pop('yarim_baski', None)
+            previous = [dict(item) for item in order['kitaplar']]
+            for book in previous:
+                if book.get('yarim_baski') == bool(order['yarim_baski']):
+                    book.pop('yarim_baski', None)
+            changed = (code != order['kod'] or note != order['order_note'] or books != previous or half != order['yarim_baski'])
+            if not changed:
+                books = order['kitaplar']
             db.execute('''UPDATE orders SET kod=?, ciro_kurus=?, order_note=?, kitaplar=?,
                 yarim_baski=?, last_zip_at=?, last_zip_path=? WHERE id=?''',
                 (code, cents, note, json.dumps(books, ensure_ascii=False), half,
@@ -459,7 +522,7 @@ class DerlemeHavuzu:
                 raise ValueError('Derleme siparişi bulunamadı.')
 
 
-def compile_snapshot(order):
+def compile_snapshot(order, index=None):
     """Use stored book titles/pages, not subsequently changed catalog entries."""
     label = local_label(order['id'])
     reference = order.get('kod', '').strip()
@@ -467,6 +530,13 @@ def compile_snapshot(order):
                     order_note=order.get('order_note', ''),
                     kitaplar=[dict(item) for item in order['kitaplar']],
                     local_derleme=True, yarim_baski=bool(order.get('yarim_baski', False)))
-    catalog = {item['kod']: dict(isim=item['isim'], sayfa=item['sayfa_birim'])
-               for item in order['kitaplar']}
+    catalog = {}
+    for item in snapshot['kitaplar']:
+        code = local_book_code(item, index)
+        if not code:
+            raise ValueError(f"#{item['kod']} · {item['isim']} için tek bir arşiv eşleşmesi yok.")
+        if code in catalog and catalog[code]['original'] != item['kod']:
+            raise ValueError('İki eski kayıt aynı kitaba eşleşiyor. Siparişi kontrol edin.')
+        catalog[code] = dict(isim=item['isim'], sayfa=item['sayfa_birim'], original=item['kod'])
+        item['kod'] = code
     return snapshot, catalog

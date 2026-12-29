@@ -87,7 +87,7 @@ class VendorControls(unittest.TestCase):
         def status():
             view.refresh()
             self.app.processEvents()
-            badge = view.table.cellWidget(0, 3).findChild(QLabel, 'VendorZipStatus')
+            badge = view.table.cellWidget(0, 4).findChild(QLabel, 'VendorZipStatus')
             self.assertGreaterEqual(badge.width(), badge.sizeHint().width())
             return badge.text()
 

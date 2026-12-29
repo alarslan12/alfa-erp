@@ -103,6 +103,7 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
     total_pages = 0
     billed_total = 0
     half = bool(order.get('local_derleme') and order.get('yarim_baski'))
+    local_options = {}
     external_codes = set()
     for item in order.get('kitaplar', []):
         code = str(item.get('kod', ''))
@@ -126,7 +127,10 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
             amounts[key] = amounts.get(key, 0) + qty
             pages = _book_pages(item, catalog)
             total_pages += qty * pages
-            billed_total += qty * ((pages + 1) // 2 if half else pages)
+            if order.get('local_derleme'):
+                from siparis_derleme_havuzu import print_options
+                local_options[key] = print_options(item, half)
+            billed_total += qty * ((pages + 1) // 2 if local_options.get(key, {}).get('yarim_baski') else pages)
     items = [(code, kind, qty) for (code, kind), qty in amounts.items()]
     if not items:
         raise DerlemeHatasi('Seçilen kitaplarda derlenecek baskı bulunamadı.')
@@ -174,9 +178,26 @@ def derle_siparis(order, catalog, pdf_folder, desktop, *, codes=None,
         'Toplam Sayfa Sayısı: ' + str(total_pages),
         'Toplam Kitap Sayısı: ' + str(sum(x[2] for x in entries)),
     ]
-    if half:
+    if local_options and all(x['yarim_baski'] for x in local_options.values()):
         note.extend(['Baskı düzeni: 1 yüzde 2 sayfa (yarım sayfa hesabı)',
                      'Baskı yüzü sayısı: ' + str(billed_total)])
+    elif any(x['yarim_baski'] for x in local_options.values()):
+        note.append('Baskı yüzü sayısı: ' + str(billed_total))
+    if local_options and any(any(x.values()) for x in local_options.values()):
+        note.extend(['', 'Kitap bazında baskı talimatları'])
+        numbers = {}
+        for (code, kind, qty), (_, path, _) in zip(items, entries):
+            options = local_options[code, kind]
+            number = numbers.setdefault(code, len(numbers) + 1)
+            ref = f'Kitap {number:02d}' if code in external_codes else f'Kitap #{code}'
+            note.append(f'{ref} · {kind} · {path}')
+            flags = ['1 yüzde 2 sayfa' if options['yarim_baski'] else '1 yüzde 1 sayfa']
+            if options['tek_yon']:
+                flags.append('Tek yönlü baskı')
+            flags.append('Spiralleme yok' if options['spiralsiz'] else 'Spiralli')
+            note.append('  ' + ' · '.join(flags))
+            if options['kitap_notu']:
+                note.extend('  Not: ' + line for line in options['kitap_notu'].splitlines())
     order_note = str(order.get('order_note') or '').strip()
     if order_note:
         note.extend(['', 'Sipariş Notu:', order_note])
