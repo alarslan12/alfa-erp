@@ -20,6 +20,7 @@ const boxes={};
 const document={hidden:false,addEventListener(event,callback){callbacks[event]=callback}};
 const state={books:[{code:'1'}],settings:{theme:'A',layout:'Akıllı'}};
 const cropMode=false;
+let renderDirty=false,previewEpoch=0,lastRenderedSignature='';
 const saveDraftSoon=()=>{};
 const renderCoverOverlay=()=>{};
 const toast=value=>alerts.push(value);
