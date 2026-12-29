@@ -30,6 +30,7 @@ from PIL import Image
 from banner_engine import (with_cover_aliases, Renderer, Settings, read_excel, cover_files,
                            get_cover, upright_cover, PALETTES, LAYOUTS, STYLES, square_preview)
 import studio_library as library
+from studio_cover_index import CoverIndexCache
 
 SUITE_VERSION='2.6.1'
 UPDATE_NONCE=secrets.token_urlsafe(32)
@@ -106,13 +107,14 @@ def _catalog():
         return []
 
 CATALOG=_catalog()
+COVER_FILE_CACHE=CoverIndexCache()
 def _combined_covers():
     # Uploaded covers win. The bundled sample remains available, including
     # when a different Excel catalog has been uploaded.
-    uploaded=cover_files(str(ASSETS))
+    uploaded=COVER_FILE_CACHE.index(ASSETS, cover_files)
     # Do not discard bundled artwork just because Excel was reimported.
     # get_cover validates demo title + code before using those candidates.
-    demo=cover_files(str(BASE/'ornek'/'Kapaklar'))
+    demo=COVER_FILE_CACHE.index(BASE/'ornek'/'Kapaklar', cover_files)
     codes={key:list(uploaded[0].get(key,[]))+list(demo[0].get(key,[]))
            for key in set(uploaded[0])|set(demo[0])}
     titles={key:list(uploaded[1].get(key,[]))+list(demo[1].get(key,[]))
@@ -126,11 +128,17 @@ def _combined_covers():
 COVER_IDX=_combined_covers()
 
 def _cover_status():
-    matched=sum(bool(get_cover(book,COVER_IDX)) for book in CATALOG)
-    missing=[b['code']+' · '+b['name'] for b in CATALOG
-             if not get_cover(b,COVER_IDX)]
+    # Resolve each catalog row once. Repeated resolution can read and hash
+    # the same cover several times when names are ambiguous.
+    matched=0
+    missing=[]
+    for book in CATALOG:
+        if get_cover(book,COVER_IDX):
+            matched+=1
+        elif len(missing)<16:
+            missing.append(book['code']+' · '+book['name'])
     return {'covers':len(COVER_IDX[0]),'matched':matched,
-            'total':len(CATALOG),'missing':missing[:16]}
+            'total':len(CATALOG),'missing':missing}
 
 
 def _safe_filename(name):
@@ -330,6 +338,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._response({'filename':name})
             except ValueError as exc:
                 return self._response({'error':str(exc)},400)
+        if req.path=='/api/library/info':
+            ident=(q.get('id') or [''])[0]
+            try:
+                return self._response({'record':library.design_info(ident)})
+            except (OSError,ValueError,TypeError) as exc:
+                return self._response({'error':str(exc)[:200]},404)
         if req.path=='/api/library/list':
             return self._response({'items':library.list_designs(limit=5000),'folder':str(library.ROOT)})
         if req.path=='/api/library/png':
@@ -371,7 +385,8 @@ class Handler(SimpleHTTPRequestHandler):
                    'suite_version':SUITE_VERSION,
                    'update_nonce':UPDATE_NONCE,
                    'catalog_error':CATALOG_ERROR,
-                   'library_total':len(library.list_designs())})
+                   # Full archive metadata is read only when the library opens.
+                   'library_total':None})
         if req.path=='/api/custom-cover':
             filename=_safe_filename((q.get('name') or [''])[0])
             target=ASSETS/filename
