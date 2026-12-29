@@ -22,12 +22,18 @@ class CoverIndexCache:
         if not root.is_dir():
             return ()
         stamp = []
-        for parent, children, _files in os.walk(root):
+        for parent, children, files in os.walk(root):
             children.sort()
             path = Path(parent)
+            # Windows can temporarily report identical directory timestamps
+            # after a new file is created. Compare file *names* (not bytes or
+            # content hashes) to guarantee reliable incremental detection.
+            names=tuple(sorted(name for name in files
+                               if Path(name).suffix.lower() in
+                                  ('.jpg','.jpeg','.png','.webp')))
             try:
                 metadata = path.stat()
-                stamp.append((str(path), metadata.st_mtime_ns, metadata.st_ino))
+                stamp.append((str(path), metadata.st_mtime_ns, metadata.st_ino, names))
             except OSError:
                 return None
         return tuple(stamp)
