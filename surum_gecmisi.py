@@ -6,6 +6,14 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.6.4", "Yerel siparişler ve fasoncu tarifeleri", [
+        "Yerel siparişte arşiv kitapları ve dış PDF’ler birlikte eklenebilir. Dış PDF kapakları ilk sayfadan hazırlanır.",
+        "Kitap özelliklerinden tek yönlü baskı, yarım hesap, spiralsiz üretim ve kitap notu seçilebilir. Tümü spiralsiz seçeneği tüm kitapların spiral bedelini kaldırır.",
+        "Fasoncu tarifesinde sayfa ve spiral ücretleri doğrudan yazılabilir. Ayrı azaltma ve artırma düğmeleri ile manuel sayfa aralıkları kullanılabilir.",
+        "ZIP durumu ayrı sütunda gösterilir. Kitaba özel talimatlar BASKI_TALIMATI.txt içinde ilgili PDF ile eşleştirilir.",
+        "Numarası değişen yerel kitaplar benzersiz ad eşleşmesiyle bulunur. Belirsiz eşleşmede ZIP oluşturma durur.",
+        "Seçili ERP düğmelerine fareyle üzerine gelme stili ve yerel kapak/ZIP durum kontrolleri eklendi.",
+    ]),
     ("2.6.3", "Banner Studio arşiv konumu, güncel önizleme ve render performansı", [
         "Arşiv açılıp kapatıldığında son seçilen ilan, kaydırma konumu, arama filtresi ve yüklenen kart sayısı korunur.",
         "İlan kaydedildiğinde yeni önizleme revizyonu oluşturulur; arşivdeki değişen kart güncel görseli gösterir.",
