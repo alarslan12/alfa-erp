@@ -1,6 +1,7 @@
-# 0.1.1 doğrulama
-- 0.1.0 PDF motorları değişmedi: work.py, motor.py, stamp.py, scan.py, design.py.
-- Linux'ta msvcrt için geçici boş modül ve Segoe UI yerine geçici DejaVu font eşlemesiyle test_tools.py: PASS. Dört motorun örnekleri, sayfa sayıları ve tekrar QR damgası engeli doğrulandı.
-- Windows manifest ve .exe.config XML olarak ayrıştırıldı; ICO 16/24/32/48/64/128/256 px boyutları doğrulandı.
-- Windows C# derleme, kurulum ve 100/125/150/200% DPI görüntü denemesi henüz yapılmadı. ILK_KURULUM.cmd Windows yerleşik C# derleyicisini çalıştırır.
-- Sürüm yalnız bağımsız PDF aracı içindir, Suite sürümü değiştirilmedi.
+# 0.2.0 doğrulama
+- Linux, paketle aynı Python bağımlılık sürümleri: test_advanced.py 3/3 PASS.
+- 85 sayfalık sentetik PDF, 84+1 parçalama, vektör ve Q85 hazırlama, yatay sayfanın dikey yapılması, sayfa sayısı, önizleme, XLSX kapak eşleştirme, kırpma ve A4 kapak, PDF-native crop ve özgün metin, çıkış çakışması, iptal ve renklere dokunmama kontrolleri geçti.
+- Önceki dört motorun koduna dokunulmadı.
+- Windows C# derleme, DPI ekranları, gerçek tarama kitabı üzerinde görüntü kalitesi, kurulum ve performans henüz doğrulanmadı. ILK_KURULUM.cmd yerleşik .NET derleyicisini çalıştırır.
+- Online2PDF özel algoritması erişilebilir değil; yerel yaklaşımın görsel sonucu farklı olabilir.
+- Bağımsız PDF sürümü; Suite veya RTDB üretim dalı değiştirilmedi.

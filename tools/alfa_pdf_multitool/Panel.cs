@@ -11,13 +11,13 @@ using System.Reflection;
 [assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
 [assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
 [assembly: AssemblyCompany("ALFA Copy Center")]
-[assembly: AssemblyFileVersion("0.1.1.0")]
-[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
 
 class PanelApp : Form
 {
-    const string Version = "0.1.1";
+    const string Version = "0.2.0";
     static readonly Color Navy = Color.FromArgb(18, 36, 60);
     static readonly Color Blue = Color.FromArgb(21, 91, 151);
     static readonly Color Ink = Color.FromArgb(25, 44, 66);
@@ -26,16 +26,19 @@ class PanelApp : Form
     static readonly Color Paper = Color.FromArgb(245, 248, 251);
     static readonly Color White = Color.White;
 
-    readonly string[] ids = {"PDF", "JPEG", "Q85", "QR"};
-    readonly string[] labels = {"Görsel → PDF", "PDF → JPEG", "Q85 baskı", "QR son sayfa"};
-    readonly string[] subs = {"A4", "300 ppi · Q95", "300 ppi · Q85", "WhatsApp / Telegram"};
+    readonly string[] ids = {"PDF", "JPEG", "Q85", "QR", "CROP", "OPT", "FULL"};
+    readonly string[] labels = {"Görsel → PDF", "PDF → JPEG", "Q85 baskı", "QR son sayfa", "PDF Crop", "Optimization", "Full-Course"};
+    readonly string[] subs = {"A4", "300 ppi · Q95", "300 ppi · Q85", "WhatsApp / Telegram", "Önizleme", "Tarama iyileştirme", "Otomatik kitap"};
     readonly string[] notes = {
         "JPG, PNG, WebP, BMP, TIFF → her görsel ayrı, dikey A4 PDF.",
         "Her PDF için ayrı klasör; tüm sayfalar 300 ppi, JPEG kalite 95.",
         "300 ppi · kalite 85. Metin ve bağlantılar görüntüye dönüşür.",
-        "Arka yüz çiftlenir; gerekirse not sayfası ve QR sayfası eklenir."
+        "Arka yüz çiftlenir; gerekirse not sayfası ve QR sayfası eklenir.",
+        "Her sayfayı önizleyin, seçili alanı kırpın ve dönüşleri düzeltin.",
+        "Yerel tarama optimizasyonu: beyazlatma, metin, keskinlik ve vektör seçenekleri.",
+        "84 sayfalık parçalar, optimizasyon, Q85, kırpma onayı, A4, kapak ve Excel adı."
     };
-    readonly Button[] cards = new Button[4];
+    readonly Button[] cards = new Button[7];
     Button go, files, folder, show;
     Label hint, path, now, progressText;
     ListBox log;
@@ -158,6 +161,7 @@ class PanelApp : Form
             return;
         }
         if (input.Length == 0) return;
+        if (mode >= 4) { AdvancedFlow.Open(this, ids[mode], input); return; }
         Process p = null;
         try {
             string baseDir = Directory.Exists(input[0]) ? input[0] : Path.GetDirectoryName(input[0]);
@@ -202,12 +206,12 @@ class PanelApp : Form
         Text = "ALFA PDF Multi-Tool"; Font = Ui(10);
         BackColor = Paper; ForeColor = Ink; StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(860, 566); MinimumSize = new Size(688, 490);
+        ClientSize = new Size(860, 650); MinimumSize = new Size(688, 490);
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
         root = Grid(1, 6); root.BackColor = Paper; root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 142));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -231,12 +235,13 @@ class PanelApp : Form
         ver.TextAlign = ContentAlignment.MiddleRight;
         header.Controls.Add(ver,2,0); root.Controls.Add(header,0,0);
 
-        var tools = Grid(4,1); tools.Padding = new Padding(18,12,10,8);
-        for (int i = 0; i < 4; i++) {
-            tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        var tools = Grid(4,2); tools.Padding = new Padding(18,12,10,8);
+        for (int col=0;col<4;col++) tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+        tools.RowStyles.Add(new RowStyle(SizeType.Percent,50)); tools.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+        for (int i = 0; i < cards.Length; i++) {
             int j = i; cards[i] = ButtonStyle(labels[i]);
             cards[i].Font = Ui(10.75f,true); cards[i].Click += (s,e) => Change(j);
-            cards[i].AccessibleName = labels[i]; tools.Controls.Add(cards[i],i,0);
+            cards[i].AccessibleName = labels[i]; cards[i].Margin=new Padding(0,0,8,4); tools.Controls.Add(cards[i],i%4,i/4);
         }
         root.Controls.Add(tools,0,1);
         hint = TextLabel("",10.5f,Muted);
