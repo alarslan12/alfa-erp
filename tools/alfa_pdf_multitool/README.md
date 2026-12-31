@@ -1,4 +1,4 @@
-# ALFA PDF Multi-Tool 0.2.0
+# ALFA PDF Multi-Tool 0.2.2
 Windows 10/11 x64, bağımsız PDF aracı. Ana ERP ve Suite kurulumuna bağlı değildir.
 
 ## İlk kurulum
@@ -16,12 +16,29 @@ Windows 10/11 x64, bağımsız PDF aracı. Ana ERP ve Suite kurulumuna bağlı d
 - **Q85:** 300 ppi, JPEG 85, 4:4:4. Kayıplıdır; metin seçimi, arama ve bağlantılar baskı kopyasında kaybolur. Orijinalleri saklayın.
 - **QR son sayfa:** Q85 klasörü de seçilebilir. Bağlantılar ayarlar.json içinde, isteğe bağlı logo.png uygulama yanında bulunur. Son yüz tekse bir sayfa eklenir; çiftse boş sayfa veya uygun alan kullanılır. Yer yoksa not ve QR sayfası eklenir. Çok açık renkli içerikler boş algılanabilir; seri baskıdan önce QR'ları kontrol edin.
 
+## 0.2.2 — Baskıya Hazırla (Q85 + QR)
+
+1. **Baskıya Hazırla** aracını seçip kitap klasörünü seçin. Başlatıldığında yerinde güncelleme için onay alınır.
+2. Her PDF sayfasının JPEG kalite tablosu, 4:4:4 alt örnekleme ve fiziksel 300 PPI değerleri denetlenir. Zaten Q85 olan sayfalar yeniden kodlanmaz.
+3. Son yüzde mevcut ALFA QR düzeni ve sayfa sayısı doğrulanır. Eksikse QR eklenir; eski doğrulanabilen ALFA QR düzeni yenilenir. Son QR alanına gerçek toplam PDF sayfa adedi **yalnız rakam olarak** yazılır (kapak, not ve QR sayfası dahil).
+4. Sayfa adedini çift tutmak için önceki QR kuralları korunur. Yalnız değişen kitaplar kaynak klasörde güncellenir; orijinali aynı klasörün `ALFA_YEDEK/işlem-kodu/` altında tutulur. Hazır kitapların dosya içeriği ve değişiklik tarihi korunur.
+5. Son QR sayfası ve sayfa adedi doğrulanamazsa veya eski ALFA işareti belirsizse kaynak değiştirilmez; `ALFA_Rapor` altında kontrol listesi ve işlem günlüğü oluşur. Farklı QR tasarımları evrensel QR tanıma garantisine sahip değildir. Şifreli/formlu PDF'ler, belirsiz eski damgalar elle kontrol edilir.
+6. Q85 algılama tam JPEG kalite tablolarını denetler. Farklı kodlayıcıdan gelen benzer ama eşleşmeyen Q85 tabloları yeniden işlenebilir. Yeni üretilen QR sayfası da Q85/300 PPI'dır. Q85 mevcut OCR katmanını taşıyan zaten uygun sayfalara dokunmaz; yeni raster dönüşümünde metin katmanı kaybolabilir.
+
+## 0.2.1 — Akıllı Netleştirme / OCR (0.2.2 içinde)
+
+- Varsayılan hafif profil, kontrollü koyulaştırma ve ince metne kısmi kalınlık verir. Seviyeler 1–3. Manuel koyulaştırma/kalınlaştırma, profil kapatıldığında kullanılabilir.
+- Ayrı tarama gölgesi, silik leke, kâğıt tonu azaltma (1–2); renkli şemaları korumayı hedefler. Eğik yazı için küçük açı düzeltmesi; OCR yön modeli yeterli güven verdiğinde 90°/180° düzeltme. Ağır lekeler, delikler ve tablo/şekil yönleri için kullanıcı kontrolü gerekir.
+- OCR metin kutularında koyu gliflerin kapalı vektör konturları çizilir; orijinal görünen yazı OCR tahminleriyle değiştirilmez. Aranabilir PDF için ayrıca görünmez Unicode metin katmanı üretilir.
+- Türkçe + İngilizce / Türkçe / İngilizce dil seçimi. **OCR ilk kullanımında** `OCR_KUR.cmd` veya ayarlardaki OCR kur düğmesiyle Tesseract 5 ve dil paketleri yüklenir. İnternet yalnız kurulumda gereklidir; PDF'ler yerelde işlenir. OCR, vektör ve OCR yön seçeneklerini kapatarak netleştirme motorunu kurulum olmadan kullanabilirsiniz.
+- Full-Course Q85 sonrası kırpma onayından sonra OCR seçiliyse son A4 PDF aranabilir metin katmanıyla kaydedilir. Çıktı görseli Q85 kalır; vektör ara aşamada kullanılır. Online2PDF'nin özel algoritması değildir.
+
 ## 0.2.0 — PDF Crop, Optimization, Full-Course
 
 - **PDF Crop:** Sayfalar arasında gezinin, mavi dikdörtgeni sürükleyin veya köşelerinden büyütüp küçültün. Mevcut sayfaya uygulanır; tek, çift veya tüm sayfalara kopyalayabilirsiniz. 90° sağ/sol döndürme ve sıfırlama vardır. Yerel PDF sayfa kutuları değiştirilir; metin ve vektör kalite kaybı olmaz. Bu işlem bir güvenli redaksiyon değildir.
 - **Optimization:** 300/400/600 ppi; 0–6 arka plan beyazlatma, 0–6 koyu metin, 0–2 kalınlaştırma, keskinleştirme, renk tersleme, küçük açı düzeltme, isteğe bağlı vektör izleme. Vektör izleme nötr koyu piksel alanlarını PDF dikdörtgen yollarına çevirir; fotoğrafları zorlamaz ve OCR değildir. Online2PDF'nin yayımladığı seçeneklerden esinlenmiş bağımsız yerel motordur; sağlayıcının kapalı algoritması/API'si kullanılmaz ve eşdeğer çıktı garanti edilmez. Grafik ve resim içeren kitaplarda düşük seviyeler önerilir.
 - **Full-Course:** PDF başında sayısal kod olmalı (tek dosyada elle de girilebilir); Excel'de Sıra No + Kitap Adı sütunları ve KAPAKLAR içinde aynı sayısal kodla başlayan tek JPG/PNG gerekir. Excel .xlsx veya .csv olabilir. Eksik/çoklu eşleşme, yinelenen hedef ve kaynak hatası güvenli biçimde atlanır ve günlükte belirtilir.
-- Ayarlar bir defa seçilir ve yerelde hatırlanır. En fazla 84 sayfalık parçalar optimize edilir; sırası korunarak birleştirilir, Q85/300 ppi yapılır. Yatay sayfa düzeltme seçiliyse saat yönünde 90° çevrilir. Ters yönde veya portre içinde yan yatmış metinler önizlemede kullanıcı tarafından düzeltilmelidir; otomatik yön tespiti OCR temelli değildir.
+- Ayarlar bir defa seçilir ve yerelde hatırlanır. En fazla 84 sayfalık parçalar optimize edilir; sırası korunarak birleştirilir, Q85/300 ppi yapılır. Yatay sayfa düzeltme seçiliyse saat yönünde 90° çevrilir. 0.2.1 ve sonrasında ayrıca OCR yön tespiti isteğe bağlıdır; belirsiz yönler önizlemede kullanıcı tarafından düzeltilir.
 - Her kitap için kırpma onayı alınır. Kırpılan alanlar fiziksel olarak çıkarılır; kalan içerik oranı korunarak dikey A4'e ortalanır, A4 kapak başa eklenir. Sonuç varsayılan Masaüstü/ALFA İşlem klasörüne örn. `100 DUSAK Konu ADÇ Radyoloji.pdf` olarak yazılır. Q85 yeniden örnekleme kayıplıdır. Kaynak ve kapak dosyaları değiştirilmez. Var olan çıktılar ezilmez.
 - **Yeni araçlar çevrimdışı çalışır.** Orijinal ve kapaklar hiçbir siteye yüklenmez. Online işlem veya servis kotası yoktur.
 
