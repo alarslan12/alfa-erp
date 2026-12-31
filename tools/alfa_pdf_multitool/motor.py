@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
-import sys, os, json, re, time, shutil, tempfile, hashlib, io, zlib, math, traceback, msvcrt, datetime
+import sys, os, json, re, time, shutil, tempfile, hashlib, io, zlib, math, traceback, datetime
 from concurrent.futures import ProcessPoolExecutor
 import pypdfium2 as pdf
 from PIL import Image
