@@ -11,7 +11,10 @@ from PIL import Image
 from scan import MM
 ROOT=Path(__file__).resolve().parent
 for face,name in [('S','segoeui'),('B','segoeuib'),('H','seguisb')]:
- pdfmetrics.registerFont(TTFont(face,os.path.join(os.environ.get('WINDIR','C:/Windows'),'Fonts',name+'.ttf')))
+ path=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts'/(name+'.ttf')
+ if not path.is_file():
+  path=Path('/usr/share/fonts/truetype/dejavu')/('DejaVuSans.ttf' if face=='S' else 'DejaVuSans-Bold.ttf')
+ pdfmetrics.registerFont(TTFont(face,str(path)))
 INK='#122F4B';BLUE='#106887';GRAY='#4A6576';HAIR='#B5C7CF'
 def address(wa,tg):
  wa=wa.strip();tg=tg.strip()
@@ -26,7 +29,7 @@ def address(wa,tg):
  t=tg.removeprefix('https://').removeprefix('t.me/').removeprefix('@').rstrip('/')
  if not re.fullmatch(r'(?:[A-Za-z][A-Za-z0-9_]{3,31}|\+[A-Za-z0-9_-]{8,60}|joinchat/[a-zA-Z0-9_-]{8,60})',t):raise ValueError('Telegram kullanıcı adını veya t.me bağlantısını kontrol edin.')
  return a,'https://t.me/'+t
-def design(w,h,kind,code,links=None,box=None,logo=None):
+def design(w,h,kind,code,links=None,box=None,logo=None,total=None):
  buf=io.BytesIO();c=canvas.Canvas(buf,pagesize=(w*MM,h*MM),pageCompression=1)
  c.scale(MM,MM);c.setTitle('ALFA Copy Center')
  def text(x,y,t,sz=9,font='S',color=INK,limit=140,align='center'):
@@ -86,11 +89,18 @@ def design(w,h,kind,code,links=None,box=None,logo=None):
  elif kind=='space':
   a,b,W,H=box;c.translate(a,h-b-H)
   if W>80:
-   book(20,24,12);text(20,14,'ALFA Copy Center',10.3,'B',INK,37);done(20,7.5,36)
-   line(41,6,41,30);pair(70,20,26,23,False)
+   if total is None:
+    book(20,24,12);text(20,14,'ALFA Copy Center',10.3,'B',INK,37);done(20,7.5,36)
+    line(41,6,41,30);pair(70,20,26,23,False)
+   else:
+    book(20,27,10);text(20,20,'ALFA Copy Center',9.5,'B',INK,37);done(20,13,36)
+    text(20,4.4,str(total),15,'B',INK,36)
+    line(41,4,41,32);pair(70,23,26,23,False)
   else:
    text(34,35,'ALFA Copy Center',9,'B',INK,54)
-   pair(34,22.3,29,23,False);done(34,2.6,60)
+   pair(34,22.3,29,23,False)
+   if total is None:done(34,2.6,60)
+   else:done(16,2.6,32);text(51,2.2,str(total),13,'B',INK,30)
  else:
   y=h*.54
   book(x,y+38,23)
@@ -99,6 +109,7 @@ def design(w,h,kind,code,links=None,box=None,logo=None):
   line(x-9,y+5,x+9,y+5,BLUE,.4)
   pair(x,y-20,48,32,True)
   line(x-37,23,x-21,23);line(x+21,23,x+37,23)
+  if total is not None:text(x,35,str(total),22,'B',INK,75)
   done(x,22,38)
   if not links:text(x,12,'ÖN İZLEME   /   QR KODLARI EKLENMEDİ',8,'H',GRAY)
  c.showPage();c.save();return buf.getvalue()
