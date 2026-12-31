@@ -41,7 +41,7 @@ static class AdvancedFlow
     internal static string[] Sources(string[] paths)
     {
         return paths.SelectMany(p=>Directory.Exists(p)?Directory.EnumerateFiles(p,"*.pdf",SearchOption.AllDirectories):new[]{p})
-            .Where(p=>File.Exists(p)&&Path.GetExtension(p).Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&!p.Split(Path.DirectorySeparatorChar).Any(part=>part.StartsWith("ALFA_Cikti",StringComparison.OrdinalIgnoreCase)||part=="ALFA İşlem"))
+            .Where(p=>File.Exists(p)&&Path.GetExtension(p).Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&!p.Split(Path.DirectorySeparatorChar).Any(part=>part.StartsWith("ALFA_Cikti",StringComparison.OrdinalIgnoreCase)||part=="ALFA İşlem"||part.StartsWith("ALFA_YEDEK",StringComparison.OrdinalIgnoreCase)||part.StartsWith("ALFA_Rapor",StringComparison.OrdinalIgnoreCase)))
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
     }
     public static void Open(Form owner,string mode,string[] paths)
@@ -62,8 +62,11 @@ class AdvancedSettings : Form
     public string Excel,Covers,Output,Code;
     readonly string mode;
     readonly TextBox excel=new TextBox{Width=380},covers=new TextBox{Width=380},output=new TextBox{Width=380},code=new TextBox{Width=100};
+    readonly NumericUpDown smartLevel=new NumericUpDown{Minimum=1,Maximum=3,Value=1,Width=65},cleanLevel=new NumericUpDown{Minimum=1,Maximum=2,Value=1,Width=65};
+    readonly CheckBox smart=new CheckBox{Text="Akıllı Netleştirme (koyulaştırma + ince yazı kalınlaştırma)",AutoSize=true,Checked=true},clean=new CheckBox{Text="Tarama gölgesi / silik leke / kâğıt tonu temizliği",AutoSize=true,Checked=true},ocrSearch=new CheckBox{Text="Aranabilir PDF (OCR metin katmanı)",AutoSize=true,Checked=true},autoOrient=new CheckBox{Text="OCR ile güvenli 90° / 180° yön düzeltme",AutoSize=true,Checked=true};
+    readonly ComboBox language=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=150};
     readonly NumericUpDown bg=new NumericUpDown{Minimum=0,Maximum=6,Value=0,Width=65},fg=new NumericUpDown{Minimum=0,Maximum=6,Value=0,Width=65},weight=new NumericUpDown{Minimum=0,Maximum=2,Width=65};
-    readonly CheckBox vector=new CheckBox{Text="Koyu metin alanlarını vektörleştir (deneysel)",AutoSize=true},invert=new CheckBox{Text="Renkleri ters çevir",AutoSize=true},deskew=new CheckBox{Text="Küçük açıları düzelt (deskew)",AutoSize=true},sharp=new CheckBox{Text="Keskinlik artır",AutoSize=true},portrait=new CheckBox{Text="Yatay sayfaları 90° saat yönünde çevir",AutoSize=true};
+    readonly CheckBox vector=new CheckBox{Text="OCR ile metin alanlarını vektörleştir",AutoSize=true,Checked=true},invert=new CheckBox{Text="Renkleri ters çevir",AutoSize=true},deskew=new CheckBox{Text="Eğik tarama yazılarını düzelt (deskew)",AutoSize=true,Checked=true},sharp=new CheckBox{Text="Keskinlik artır",AutoSize=true},portrait=new CheckBox{Text="Tüm yatay sayfaları 90° çevir (isteğe bağlı)",AutoSize=true};
     readonly ComboBox dpi=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=100};
     FlowLayoutPanel list;
     string PreferenceFile {get{return Path.Combine(Application.StartupPath,"advanced-"+mode.ToLowerInvariant()+".json");}}
@@ -79,12 +82,21 @@ class AdvancedSettings : Form
         if(m!="CROP"){
             dpi.Items.AddRange(new object[]{"300","400","600"});dpi.SelectedIndex=0;
             Row("Çözünürlük (ppi)",dpi);
+            list.Controls.Add(smart);Row("Netleştirme seviyesi (1: Hafif)",smartLevel);
+            list.Controls.Add(clean);Row("Leke/ton temizliği (1: Hafif)",cleanLevel);
+            list.Controls.Add(deskew);
+            list.Controls.Add(vector);list.Controls.Add(ocrSearch);list.Controls.Add(autoOrient);
+            language.Items.AddRange(new object[]{"Türkçe + İngilizce","Türkçe","İngilizce"});language.SelectedIndex=0;Row("OCR dili",language);
+            var ocrInstall=AdvancedFlow.Button("OCR kur / dil paketlerini yükle");
+            ocrInstall.Click+=(s,e)=>{try{Process.Start(Path.Combine(Application.StartupPath,"OCR_KUR.cmd"));}catch(Exception ex){MessageBox.Show(this,ex.Message);}};
+            list.Controls.Add(ocrInstall);
+            list.Controls.Add(new Label{Text="İlk OCR kullanımı için bir defa Tesseract ve dil paketi gerekir. OCR kapalıysa yerel netleştirme yine çalışır.",AutoSize=true,MaximumSize=new Size(575,0)});
             Row("Arka plan beyazlatma (0–6)",bg);
             Row("Metni siyahlaştırma (0–6)",fg);
             Row("Metni kalınlaştırma (0–2)",weight);
-            list.Controls.Add(sharp);list.Controls.Add(deskew);list.Controls.Add(invert);list.Controls.Add(vector);
-            portrait.Checked=m=="FULL";list.Controls.Add(portrait);
-            list.Controls.Add(new Label{Text="Renkli grafikler için düşük düzey veya 0 seçin. Vektör izleme, OCR değildir; yoğun görsellerde raster kullanılır.",AutoSize=true,MaximumSize=new Size(575,0)});
+            list.Controls.Add(sharp);list.Controls.Add(invert);list.Controls.Add(portrait);
+            smart.CheckedChanged+=(s,e)=>UpdateProfile();clean.CheckedChanged+=(s,e)=>UpdateProfile();
+            list.Controls.Add(new Label{Text="Hafif profil renkli şekilleri korumayı hedefler; vektör izleme yalnız OCR metin alanlarında yapılır. Aranabilir metin katmanı görünümü değiştirmez.",AutoSize=true,MaximumSize=new Size(575,0)});
         }
         if(m=="FULL"){
             covers.Text=Path.Combine(desktop,"KAPAKLAR");
@@ -99,8 +111,10 @@ class AdvancedSettings : Form
         var cancel=AdvancedFlow.Button("Vazgeç");cancel.Click+=(s,e)=>{DialogResult=DialogResult.Cancel;Close();};
         var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(go);buttons.Controls.Add(cancel);list.Controls.Add(buttons);
         AcceptButton=go;CancelButton=cancel;
-        RestorePrefs();
+        RestorePrefs();UpdateProfile();
     }
+    void UpdateProfile(){fg.Enabled=weight.Enabled=!smart.Checked;smartLevel.Enabled=smart.Checked;cleanLevel.Enabled=clean.Checked;}
+    string OcrLanguage(){return language.SelectedIndex==1?"tur":language.SelectedIndex==2?"eng":"tur+eng";}
     void Row(string title,Control c){var r=new FlowLayoutPanel{AutoSize=true,WrapContents=false};var l=AdvancedFlow.Label(title);l.AutoSize=false;l.Width=260;r.Controls.Add(l);r.Controls.Add(c);list.Controls.Add(r);}
     void PathRow(string title,TextBox box,bool dir){
         list.Controls.Add(AdvancedFlow.Label(title));var r=new FlowLayoutPanel{AutoSize=true,WrapContents=false};r.Controls.Add(box);
@@ -127,14 +141,29 @@ class AdvancedSettings : Form
                 if(o.TryGetValue("deskew",out v))deskew.Checked=Convert.ToBoolean(v);
                 if(o.TryGetValue("sharp",out v))sharp.Checked=Convert.ToBoolean(v);
                 if(o.TryGetValue("portrait",out v))portrait.Checked=Convert.ToBoolean(v);
+                // Migrate older profile settings while preserving folder selections and DPI.
+                if(o.ContainsKey("smart")){
+                    smart.Checked=Convert.ToBoolean(o["smart"]);
+                    if(o.TryGetValue("smart_strength",out v))smartLevel.Value=Math.Min(3,Math.Max(1,Convert.ToDecimal(v)));
+                    if(o.TryGetValue("scan_clean",out v))clean.Checked=Convert.ToBoolean(v);
+                    if(o.TryGetValue("clean_strength",out v))cleanLevel.Value=Math.Min(2,Math.Max(1,Convert.ToDecimal(v)));
+                    if(o.TryGetValue("ocr",out v))ocrSearch.Checked=Convert.ToBoolean(v);
+                    if(o.TryGetValue("auto_orient",out v))autoOrient.Checked=Convert.ToBoolean(v);
+                    if(o.TryGetValue("ocr_lang",out v))language.SelectedIndex=Convert.ToString(v)=="tur"?1:Convert.ToString(v)=="eng"?2:0;
+                }else if(mode!="CROP"){vector.Checked=deskew.Checked=true;portrait.Checked=false;bg.Value=0;sharp.Checked=false;}
             }
         }catch{}
     }
-    void Save(){
+    async void Save(){
         if(String.IsNullOrWhiteSpace(output.Text)||(mode=="FULL"&&(!File.Exists(excel.Text)||!Directory.Exists(covers.Text)))){MessageBox.Show(this,"Çıktı klasörünü, Excel listesini ve kapak klasörünü kontrol edin.");return;}
         if(mode=="FULL"&&code.Text.Trim().Length>0&&!code.Text.Trim().All(Char.IsDigit)){MessageBox.Show(this,"Kitap kodu yalnızca rakam olmalı.");return;}
+        if(mode!="CROP"&&(ocrSearch.Checked||vector.Checked||autoOrient.Checked)){
+            try{Enabled=false;await AdvancedFlow.Call("ocr-check "+OcrLanguage(),null);}
+            catch(Exception e){MessageBox.Show(this,e.Message+"\nOCR kurulum düğmesini kullanın veya OCR, vektör ve otomatik yön seçeneklerini kapatın.","OCR kurulumu");return;}
+            finally{Enabled=true;}
+        }
         Excel=excel.Text;Covers=covers.Text;Output=output.Text;Code=code.Text.Trim();
-        Options=new Dictionary<string,object>{{"dpi",dpi.SelectedItem==null?300:Int32.Parse((string)dpi.SelectedItem)},{"background",(int)bg.Value},{"text",(int)fg.Value},{"weight",(int)weight.Value},{"vector",vector.Checked},{"invert",invert.Checked},{"deskew",deskew.Checked},{"sharp",sharp.Checked},{"portrait",portrait.Checked}};
+        Options=new Dictionary<string,object>{{"dpi",dpi.SelectedItem==null?300:Int32.Parse((string)dpi.SelectedItem)},{"background",(int)bg.Value},{"text",(int)fg.Value},{"weight",(int)weight.Value},{"vector",vector.Checked},{"invert",invert.Checked},{"deskew",deskew.Checked},{"sharp",sharp.Checked},{"portrait",portrait.Checked},{"smart",smart.Checked},{"smart_strength",(int)smartLevel.Value},{"scan_clean",clean.Checked},{"clean_strength",(int)cleanLevel.Value},{"ocr",ocrSearch.Checked},{"ocr_guided",vector.Checked},{"auto_orient",autoOrient.Checked},{"ocr_lang",OcrLanguage()}};
         try{File.WriteAllText(PreferenceFile,AdvancedFlow.Json.Serialize(new{excel=Excel,covers=Covers,output=Output,options=Options}),new UTF8Encoding(false));}catch{}
         DialogResult=DialogResult.OK;Close();
     }
@@ -182,7 +211,7 @@ class AdvancedProgress : Form
                     } else {
                         using(var review=new CropReview(prepared,work,Path.GetFileName(src),mode=="FULL")){
                             if(review.ShowDialog(this)!=DialogResult.OK){Add("Kırpma onaylanmadı; dosya atlandı.");continue;}
-                            await AdvancedFlow.Config(work,"finish",new{src=prepared,dest=dest,edits=review.Edits(),full=mode=="FULL",cover=cover,stop=stop},Add);
+                            await AdvancedFlow.Config(work,"finish",new{src=prepared,dest=dest,edits=review.Edits(),full=mode=="FULL",cover=cover,stop=stop,options=setup.Options},Add);
                         }
                     }
                     ok++;Add("Tamamlandı · "+dest);

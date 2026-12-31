@@ -11,13 +11,13 @@ using System.Reflection;
 [assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
 [assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
 [assembly: AssemblyCompany("ALFA Copy Center")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.2.0")]
+[assembly: AssemblyVersion("0.2.2.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
 
 class PanelApp : Form
 {
-    const string Version = "0.2.0";
+    const string Version = "0.2.2";
     static readonly Color Navy = Color.FromArgb(18, 36, 60);
     static readonly Color Blue = Color.FromArgb(21, 91, 151);
     static readonly Color Ink = Color.FromArgb(25, 44, 66);
@@ -26,9 +26,9 @@ class PanelApp : Form
     static readonly Color Paper = Color.FromArgb(245, 248, 251);
     static readonly Color White = Color.White;
 
-    readonly string[] ids = {"PDF", "JPEG", "Q85", "QR", "CROP", "OPT", "FULL"};
-    readonly string[] labels = {"Görsel → PDF", "PDF → JPEG", "Q85 baskı", "QR son sayfa", "PDF Crop", "Optimization", "Full-Course"};
-    readonly string[] subs = {"A4", "300 ppi · Q95", "300 ppi · Q85", "WhatsApp / Telegram", "Önizleme", "Tarama iyileştirme", "Otomatik kitap"};
+    readonly string[] ids = {"PDF", "JPEG", "Q85", "QR", "CROP", "OPT", "FULL", "READY"};
+    readonly string[] labels = {"Görsel → PDF", "PDF → JPEG", "Q85 baskı", "QR son sayfa", "PDF Crop", "Optimization", "Full-Course", "Baskıya Hazırla"};
+    readonly string[] subs = {"A4", "300 ppi · Q95", "300 ppi · Q85", "WhatsApp / Telegram", "Önizleme", "Tarama iyileştirme", "Otomatik kitap", "Q85 + QR · Akıllı"};
     readonly string[] notes = {
         "JPG, PNG, WebP, BMP, TIFF → her görsel ayrı, dikey A4 PDF.",
         "Her PDF için ayrı klasör; tüm sayfalar 300 ppi, JPEG kalite 95.",
@@ -36,9 +36,10 @@ class PanelApp : Form
         "Arka yüz çiftlenir; gerekirse not sayfası ve QR sayfası eklenir.",
         "Her sayfayı önizleyin, seçili alanı kırpın ve dönüşleri düzeltin.",
         "Yerel tarama optimizasyonu: beyazlatma, metin, keskinlik ve vektör seçenekleri.",
-        "84 sayfalık parçalar, optimizasyon, Q85, kırpma onayı, A4, kapak ve Excel adı."
+        "84 sayfalık parçalar, optimizasyon, Q85, kırpma onayı, A4, kapak ve Excel adı.",
+        "Q85 ve QR denetimi; eksikleri düzeltir, sayfa adedini ekler, hazır kitapları atlar."
     };
-    readonly Button[] cards = new Button[7];
+    readonly Button[] cards = new Button[8];
     Button go, files, folder, show;
     Label hint, path, now, progressText;
     ListBox log;
@@ -161,13 +162,14 @@ class PanelApp : Form
             return;
         }
         if (input.Length == 0) return;
-        if (mode >= 4) { AdvancedFlow.Open(this, ids[mode], input); return; }
+        if (mode >= 4 && mode <= 6) { AdvancedFlow.Open(this, ids[mode], input); return; }
+        if (ids[mode]=="READY" && MessageBox.Show(this,"Kitaplar bulunduğu klasörde güncellenir. Yalnız değişen PDF dosyalarının orijinalleri ALFA_YEDEK klasörüne alınır. Hazır dosyalara dokunulmaz. Devam edilsin mi?","Baskıya hazırla",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
         Process p = null;
         try {
             string baseDir = Directory.Exists(input[0]) ? input[0] : Path.GetDirectoryName(input[0]);
-            output = Path.Combine(baseDir, "ALFA_Cikti", ids[mode]);
+            output = ids[mode]=="READY" ? baseDir : Path.Combine(baseDir, "ALFA_Cikti", ids[mode]);
             job = Path.GetTempFileName();
-            File.WriteAllLines(job, new[] { ids[mode], output, job + ".stop" }.Concat(input), Encoding.UTF8);
+            File.WriteAllLines(job, new[] { ids[mode], ids[mode]=="READY"?Path.Combine(output,"ALFA_Rapor"):output, job + ".stop" }.Concat(input), Encoding.UTF8);
             p = new Process();
             p.StartInfo = new ProcessStartInfo(Path.Combine(Application.StartupPath, @"runtime\python.exe"),
                 "-B work.py \"" + job + "\"");

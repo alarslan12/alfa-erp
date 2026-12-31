@@ -10,6 +10,8 @@ from pypdf.generic import RectangleObject
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
+import scan_enhance as enhance
+import ocr_engine as ocr
 
 def notify(msg):
     print(msg, flush=True)
@@ -31,17 +33,7 @@ def render(doc,i,dpi=300):
         finally: b.close()
 
 def correction(im):
-    """Small-angle projection search; only apply when horizontal evidence is strong."""
-    g=ImageOps.grayscale(im); g.thumbnail((800,800))
-    g=g.point(lambda p: 255 if p<155 else 0)
-    def score(a):
-        r=g.rotate(a, resample=Image.Resampling.BILINEAR, fillcolor=0)
-        rows=r.resize((1,r.height),Image.Resampling.BOX).getdata()
-        return sum((x-y)**2 for x,y in zip(rows,list(rows)[1:]))
-    base=score(0); best=max(range(-5,6),key=score)
-    if best and base>0 and score(best)>base*1.19:
-        return im.rotate(best,Image.Resampling.BICUBIC,fillcolor="white")
-    return im
+    return enhance.deskew(im)
 
 def neutral_mask(im, threshold, dark=True):
     r,g,b=im.split()
@@ -54,12 +46,14 @@ def neutral_mask(im, threshold, dark=True):
 def optimize(im,o):
     if o.get("invert"): im=ImageOps.invert(im)
     if o.get("deskew"): im=correction(im)
+    if o.get("scan_clean"): im=enhance.clean_scan(im,int(o.get("clean_strength",1)))
+    if o.get("smart"): im=enhance.smart_text(im,int(o.get("smart_strength",1)))
     bg=int(o.get("background",0)); fg=int(o.get("text",0)); weight=int(o.get("weight",0))
     if bg:
         im=Image.composite(Image.new("RGB",im.size,"white"),im,neutral_mask(im,[0,244,233,222,210,195,180][bg],False))
-    if fg:
+    if fg and not o.get("smart"):
         im=Image.composite(Image.new("RGB",im.size,"black"),im,neutral_mask(im,[0,70,95,120,145,170,195][fg]))
-    if weight:
+    if weight and not o.get("smart"):
         m=neutral_mask(im,135).filter(ImageFilter.MaxFilter(3 if weight==1 else 5))
         im=Image.composite(Image.new("RGB",im.size,"black"),im,m)
     if o.get("sharp"):
@@ -73,32 +67,79 @@ def jpeg(im,q=95):
 def draw_image(c,im,w,h,q=95):
     c.drawImage(jpeg(im,q),0,0,w,h)
 
-def vector_page(c,im,w,h):
-    """Trace neutral dark raster areas as merged horizontal vector rectangles.
-    Retains other pixels as an image. This is not OCR or Online2PDF's private tracer."""
+def subtract_runs(a,b):
+    j=0
+    for l,r in a:
+        while j<len(b) and b[j][1]<=l:j+=1
+        x=l;k=j
+        while k<len(b) and b[k][0]<r:
+            if b[k][0]>x:yield x,min(r,b[k][0])
+            x=max(x,b[k][1])
+            if x>=r:break
+            k+=1
+        if x<r:yield x,r
+
+def contours(mask,limit=300000):
+    """Trace pixel-run boundaries as closed vector outlines, preserving glyph holes."""
+    w,h=mask.size;data=mask.tobytes();pat=re.compile(b"\\xff+")
+    edges={};count=0
+    def edge(a,b):
+        nonlocal count
+        if a!=b:edges.setdefault(a,[]).append(b);count+=1
+    prev=[]
+    for y in range(h+1):
+        cur=[(m.start(),m.end()) for m in pat.finditer(data[y*w:(y+1)*w])] if y<h else []
+        for l,r in cur:edge((l,y+1),(l,y));edge((r,y),(r,y+1))
+        for l,r in subtract_runs(cur,prev):edge((l,y),(r,y))
+        for l,r in subtract_runs(prev,cur):edge((r,y),(l,y))
+        if count>limit:return None
+        prev=cur
+    result=[]
+    while edges:
+        start=next(iter(edges));points=[start];current=start;previous=None
+        while True:
+            opts=edges.get(current)
+            if not opts:return None
+            if previous is None or len(opts)==1:nxt=opts.pop()
+            else:
+                dx,dy=current[0]-previous[0],current[1]-previous[1]
+                def turn(n):
+                    ex,ey=n[0]-current[0],n[1]-current[1]
+                    cross=dx*ey-dy*ex;dot=dx*ex+dy*ey
+                    return 3 if cross>0 else 2 if dot>0 else 1 if cross<0 else 0
+                nxt=max(opts,key=turn);opts.remove(nxt)
+            if not opts:del edges[current]
+            if nxt==start:break
+            if len(points)>limit:return None
+            if len(points)>=2:
+                a,b=points[-2],points[-1]
+                if (b[0]-a[0])*(nxt[1]-b[1])==(b[1]-a[1])*(nxt[0]-b[0]):
+                    points[-1]=nxt
+                else:points.append(nxt)
+            else:points.append(nxt)
+            previous,current=current,nxt
+        if len(points)>=3:result.append(points)
+    return result
+
+def vector_page(c,im,w,h,words=None):
+    """Trace dark glyph contours, guided by OCR boxes when supplied; never rewrite text."""
     mask=neutral_mask(im,115)
-    # Avoid pathology on photographs/huge masks. Raster fallback is visually safer.
-    mw,mh=mask.size; data=mask.tobytes(); black=data.count(255)
+    if words is not None:mask=ImageChops.multiply(mask,ocr.word_mask(im.size,words))
+    mw,mh=mask.size;black=mask.histogram()[255]
     if black>mw*mh*.38 or black==0:
-        draw_image(c,im,w,h); return False
-    paths=[]; active={}
-    pattern=re.compile(b"\\xff+")
-    for y in range(mh):
-        runs={(m.start(),m.end()) for m in pattern.finditer(data[y*mw:(y+1)*mw])}
-        for run in list(active):
-            if run not in runs:
-                paths.append((*run,active.pop(run),y))
-        for run in runs: active.setdefault(run,y)
-        if len(paths)>200000:
-            draw_image(c,im,w,h); return False
-    paths.extend((*run,start,mh) for run,start in active.items())
+        draw_image(c,im,w,h);return False
+    shapes=contours(mask)
+    if not shapes:
+        draw_image(c,im,w,h);return False
+    # Retain the raster background with color illustrations; only mask traced pixels.
     base=Image.composite(Image.new("RGB",im.size,"white"),im,mask)
     draw_image(c,base,w,h)
-    c.setFillColorRGB(0,0,0); path=c.beginPath()
-    sx,sy=w/mw,h/mh
-    for x1,x2,y1,y2 in paths:
-        path.rect(x1*sx,h-y2*sy,(x2-x1)*sx,(y2-y1)*sy)
-    c.drawPath(path,stroke=0,fill=1)
+    c.setFillColorRGB(0,0,0);path=c.beginPath();sx,sy=w/mw,h/mh
+    for shape in shapes:
+        x,y=shape[0];path.moveTo(x*sx,h-y*sy)
+        for x,y in shape[1:]:path.lineTo(x*sx,h-y*sy)
+        path.close()
+    c.drawPath(path,stroke=0,fill=1,fillMode=0)
     return True
 
 def make_optimized(src,dest,o,stop=None,full=False):
@@ -106,6 +147,12 @@ def make_optimized(src,dest,o,stop=None,full=False):
     if dpi not in (300,400,600): raise ValueError("Geçersiz DPI")
     for k,maxv in (("background",6),("text",6),("weight",2)):
         if not 0<=int(o.get(k,0))<=maxv: raise ValueError("Geçersiz ayar: "+k)
+    searchable=bool(o.get("ocr")); guided=bool(o.get("vector") and o.get("ocr_guided"))
+    auto_orient=bool(o.get("auto_orient"))
+    lang=o.get("ocr_lang","tur+eng")
+    langs=ocr.check(lang) if searchable or guided or auto_orient else set()
+    if auto_orient and "osd" not in langs:
+        notify("OCR yön modeli (osd) yok; elle yön düzeltme kullanılacak."); auto_orient=False
     with tempfile.TemporaryDirectory(dir=Path(dest).parent) as td:
         td=Path(td); parts=[]
         with pdf.PdfDocument(src) as doc:
@@ -117,15 +164,23 @@ def make_optimized(src,dest,o,stop=None,full=False):
                 notify(f"Parça {k+1}/{len(ranges)} · {a+1}–{b}")
                 for i in range(a,b):
                     guard(stop); im,(w,h)=render(doc,i,dpi)
+                    if auto_orient:
+                        im,angle=ocr.orient(im,stop,dpi)
+                        if angle:
+                            if angle%180:w,h=h,w
+                            notify(f"Sayfa {i+1}: OCR yön düzeltme {angle}°")
                     im=optimize(im,o)
                     # Keep source orientation unless explicitly enabled. This avoids
                     # the vector operator guessing orientation from tables.
                     if o.get("portrait") and w>h:
                         im=im.transpose(Image.Transpose.ROTATE_270); w,h=h,w
                     c.setPageSize((w,h))
+                    words=ocr.recognize(im,lang,stop,dpi) if guided or (searchable and not full) else None
                     if o.get("vector"):
-                        if not vector_page(c,im,w,h): notify(f"Sayfa {i+1}: güvenli raster yedek")
+                        if not vector_page(c,im,w,h,words if guided else None): notify(f"Sayfa {i+1}: güvenli raster yedek")
                     else: draw_image(c,im,w,h)
+                    if searchable and not full:
+                        ocr.overlay(c,words,im.size,0,0,w,h)
                     c.showPage(); notify(f"@{i+1}/{n}")
                 c.save(); parts.append(part)
         writer=PdfWriter()
@@ -172,12 +227,16 @@ def cover_image(path):
         im=ImageOps.exif_transpose(opened).convert("RGBA")
         base=Image.new("RGB",im.size,"white"); base.paste(im,mask=im.getchannel("A")); return base
 
-def fit(c,im,w,h,q=85):
+def fit(c,im,w,h,q=85,ocr_lang=None,stop=None):
     scale=min(w/im.width,h/im.height); x,y=im.width*scale,im.height*scale
     # Output image has at most 300ppi relative to page placement.
     size=(max(1,round(x*300/72)),max(1,round(y*300/72)))
     if im.size!=size: im=im.resize(size,Image.Resampling.LANCZOS)
-    c.drawImage(jpeg(im,q),(w-x)/2,(h-y)/2,x,y)
+    ox,oy=(w-x)/2,(h-y)/2
+    c.drawImage(jpeg(im,q),ox,oy,x,y)
+    if ocr_lang:
+        words=ocr.recognize(im,ocr_lang,stop,300)
+        ocr.overlay(c,words,im.size,ox,oy,x,y)
 
 def crop_pdf(src,tmp,edits,stop=None):
     # PDF-native crop preserves original text, fonts and vectors. It is not redaction.
@@ -201,7 +260,9 @@ def crop_pdf(src,tmp,edits,stop=None):
     writer.close()
     return len(edits)
 
-def finish(src,dest,edits,full=False,cover=None,stop=None):
+def finish(src,dest,edits,full=False,cover=None,stop=None,options=None):
+    lang=(options or {}).get("ocr_lang","tur+eng") if full and (options or {}).get("ocr") else None
+    if lang:ocr.check(lang)
     dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True)
     if dest.exists(): raise FileExistsError("Hedef zaten mevcut: "+str(dest))
     # Atomic publication, no partial file or overwritten originals.
@@ -218,7 +279,7 @@ def finish(src,dest,edits,full=False,cover=None,stop=None):
                 for i,e in enumerate(edits):
                     guard(stop); im,_=render(doc,i,300)
                     im=transformed(im,int(e.get("rotation",0)),e.get("crop",[0,0,1,1]))
-                    c.setPageSize(A4);fit(c,im,*A4,85);c.showPage();notify(f"@{i+1}/{n}")
+                    c.setPageSize(A4);fit(c,im,*A4,85,lang,stop);c.showPage();notify(f"@{i+1}/{n}")
                 c.save()
         with pdf.PdfDocument(tmp) as check:
             if len(check)!=n+int(full): raise ValueError("Çıktı sayfa sayısı hatalı")
@@ -295,10 +356,11 @@ def match(src,xlsx,covers,override=""):
 def cli(args):
     cmd=args[0]
     if cmd=="preview": preview(args[1],int(args[2]),args[3]); return
+    if cmd=="ocr-check": notify("OCR hazır: "+", ".join(sorted(ocr.check(args[1])))); return
     config=json.loads(Path(args[1]).read_text(encoding="utf-8-sig"))
     if cmd=="match": notify(json.dumps(match(config["src"],config["excel"],config["covers"],config.get("code","")),ensure_ascii=False)); return
     if cmd=="prepare": make_optimized(config["src"],config["dest"],config["options"],config.get("stop"),config["full"]); return
-    if cmd=="finish": finish(config["src"],config["dest"],config["edits"],config["full"],config.get("cover"),config.get("stop")); return
+    if cmd=="finish": finish(config["src"],config["dest"],config["edits"],config["full"],config.get("cover"),config.get("stop"),config.get("options")); return
     raise ValueError("Bilinmeyen komut")
 
 if __name__=="__main__":
