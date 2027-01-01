@@ -4,7 +4,7 @@ from contextlib import closing
 import functools, hashlib, io, json, os, shutil, tempfile, time
 from PIL import Image, ImageChops, ImageFilter, JpegImagePlugin
 import pypdfium2 as pdf
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, PageObject, Transformation
 from pypdf.generic import NameObject, TextStringObject
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import ImageReader
@@ -93,6 +93,68 @@ def q85_page(page):
             if im.format!="JPEG" or im.quantization!=expected_quant() or JpegImagePlugin.get_sampling(im)!=0:return None
         return hashlib.sha256(data).hexdigest()
     except Exception:return None
+
+def jpeg_page(page):
+    """Already fast raster JPEG page; accept any existing JPEG quality without re-encoding."""
+    try:
+        objs=list(page.get_objects(max_depth=15))
+        if not objs:return True  # blank page is already fast
+        leaves=[x for x in objs if x.type!=pdf.raw.FPDF_PAGEOBJ_FORM]
+        return bool(leaves) and all(isinstance(x,pdf.PdfImage) and "DCTDecode" in x.get_filters() for x in leaves)
+    except Exception:return False
+
+def manual_jpeg_book(path,stop=None):
+    """Recognize a precompressed raster body rather than a JPEG cover alone."""
+    with pdf.PdfDocument(path) as doc:
+        n=len(doc)
+        indices=range(1,n-1) if n>2 else range(0,max(1,n-1))
+        manual=False
+        for i in indices:
+            guard(stop)
+            with closing(doc[i]) as pg:
+                sig=q85_page(pg)
+                if sig:continue
+                if not jpeg_page(pg):return False
+                if any(isinstance(x,pdf.PdfImage) for x in pg.get_objects(max_depth=15)):manual=True
+        return manual
+
+def native_fit(raw):
+    """Change A4 page geometry, retaining JPEG streams byte-for-byte."""
+    raw.transfer_rotation_to_content()
+    box=raw.cropbox;w,h=float(box.width),float(box.height)
+    if min(w,h)<=0:raise ValueError("Geçersiz PDF ölçüsü")
+    scale,x,y=fit_geometry(w,h,*A4)
+    target=PageObject.create_blank_page(width=A4[0],height=A4[1])
+    transform=Transformation().translate(-float(box.left),-float(box.bottom)).scale(scale).translate(x,y)
+    target.merge_transformed_page(raw,transform)
+    return target
+
+def native_stamp(raw,w,h,code,links,box=None,total=None,logo=None,erase=None):
+    pg=native_fit(raw)
+    if erase:
+        buf=io.BytesIO();c=Canvas(buf,pagesize=A4);x,y,a,b=erase
+        c.setFillColorRGB(1,1,1);c.rect(x*scan.MM,(h-y-b)*scan.MM,a*scan.MM,b*scan.MM,fill=1,stroke=0)
+        c.showPage();c.save();pg.merge_page(PdfReader(io.BytesIO(buf.getvalue())).pages[0])
+    if box:
+        layer=PdfReader(io.BytesIO(design(w,h,"space",code,links,box,logo,total=total))).pages[0]
+        pg.merge_page(layer)
+    return pg
+
+def visual_sig(page):
+    im=print_image(page,144)
+    return hashlib.sha256(im.tobytes()).hexdigest()
+
+def native_page_sig(page):
+    buf=io.BytesIO();writer=PdfWriter();writer.add_page(page);writer.write(buf);writer.close()
+    with pdf.PdfDocument(buf.getvalue()) as doc:
+        with closing(doc[0]) as p:return visual_sig(p)
+
+def native_marker(reader):
+    try:return json.loads(str(reader.root_object.get(MARK,""))).get("v")==3
+    except Exception:return False
+
+def marker_for(reader,last,sig,links):
+    return checked_marker(reader,visual_sig(last) if native_marker(reader) else sig,links)
 
 def setup_links():
     settings=json.loads((ROOT/"ayarlar.json").read_text(encoding="utf-8-sig"))
@@ -239,13 +301,13 @@ def page_image_pdf(im,wh):
 def checked_marker(reader,last_sig,links):
     try:
         info=json.loads(str(reader.root_object.get(MARK,"")))
-        if info.get("v")==2 and info.get("sig")==last_sig and last_sig and info.get("kind") in ("end","space"):
+        if info.get("v") in (2,3) and info.get("sig")==last_sig and last_sig and info.get("kind") in ("end","space"):
             info["correct"]=info.get("count")==len(reader.pages) and len(reader.pages)%2==0 and info.get("links")==linkid(links)
             return info
     except Exception:pass
     return None
 
-def audit_prepared(path,links,stop=None,logo=None):
+def audit_prepared(path,links,stop=None,logo=None,preserve_jpeg=True):
     """Read-only target inspection. Never render/re-encode a ready book."""
     guard(stop)
     reader=PdfReader(path)
@@ -259,10 +321,11 @@ def audit_prepared(path,links,stop=None,logo=None):
             guard(stop)
             with closing(doc[i]) as pg:
                 sig=q85_page(pg)
-                if not sig or not is_a4(pg,reader.pages[i]):return False,n,None
-        marker=checked_marker(reader,sig,links)
-        if marker is None:
-            with closing(doc[n-1]) as last:
+                if not is_a4(pg,reader.pages[i]):return False,n,None
+                if not sig and not (preserve_jpeg and (jpeg_page(pg) or i==n-1)):return False,n,None
+        with closing(doc[n-1]) as last:
+            marker=marker_for(reader,last,sig,links)
+            if marker is None:
                 w,h=(v/scan.MM for v in last.get_size())
                 marked=bool(reader.root_object.get("/ALFASon") or reader.root_object.get(MARK))
                 marker=locate_legacy(print_image(last,144),w,h,n,stamp.idof(Path(path).name),links,marked,logo)
@@ -275,7 +338,7 @@ def choose_new(src,n):
     if r["kind"]=="space":return "space",r["box"],0
     return "end",None,2
 
-def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False,a4=False,source_info=None):
+def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False,a4=False,source_info=None,preserve_jpeg=False,notice=None):
     """Returns changed/unchanged. Original is not modified by this function."""
     guard(stop)
     reader=PdfReader(src)
@@ -285,16 +348,18 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
     root=reader.root_object
     with pdf.PdfDocument(src) as doc:
         if doc.get_formtype():raise ReviewRequired("Etkileşimli form; elle kontrol")
-        sigs=[];sized=[]
+        sigs=[];sized=[];jpegs=[]
         for i in range(n):
             guard(stop)
             with closing(doc[i]) as p:
-                sigs.append(q85_page(p));sized.append(not a4 or is_a4(p,reader.pages[i]))
+                sigs.append(q85_page(p));sized.append(not a4 or is_a4(p,reader.pages[i]));jpegs.append(preserve_jpeg and jpeg_page(p))
+        if preserve_jpeg and notice and any(jpegs):
+            notice(f"JPEG/boş sayfa korunuyor · {sum(jpegs)}/{n} · yeniden Q85 yok")
         with closing(doc[n-1]) as last:
             wp,hp=last.get_size();w,h=wp/scan.MM,hp/scan.MM
             old_w,old_h=w,h;resize_last=not sized[-1]
             if min(w,h)<125 and not a4:raise ReviewRequired("QR yerleşimi için sayfa küçük")
-            existing=checked_marker(reader,sigs[-1],links)
+            existing=marker_for(reader,last,sigs[-1],links)
             if existing is None:
                 marked=bool(root.get("/ALFASon") or root.get(MARK))
                 try:txt=reader.pages[-1].extract_text() or ""
@@ -305,7 +370,9 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                 # An old ALFA marker without a verified region may indicate an embedded
                 # stamp or damaged document. Do not duplicate/delete content.
                 if existing is None and marked:raise ReviewRequired("Eski ALFA QR konumu doğrulanamadı; elle kontrol")
-            if existing and existing["correct"] and all(sigs) and all(sized):return "unchanged",n,0
+            native_last=bool(preserve_jpeg and (jpegs[-1] or (existing and not sigs[-1])))
+            if existing and existing["correct"] and all(s or j or (i==n-1 and native_last) for i,(s,j) in enumerate(zip(sigs,jpegs))) and all(sized):
+                return "unchanged",n,0
             odd_existing=bool(existing and n%2)
             if existing:
                 kind=existing["kind"];box=existing.get("box");add=0
@@ -332,13 +399,18 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                 revise=True
             total=n+add
             code=stamp.idof(src.name)
-            writer=PdfWriter();changed=0;last_sig=None
+            writer=PdfWriter();changed=0;last_sig=None;last_native=False
             for i in range(n):
                 guard(stop)
                 if i==n-1 and (odd_existing or relocate):
                     if odd_existing and old_kind=="end":
                         im=render_design(w,h,"note",code,links,logo=logo,dpi=300)
                     else:
+                        if native_last:
+                            old_region=erase if resize_last else old_box
+                            region=fit_box(old_region,old_w,old_h,A4[0]/scan.MM,A4[1]/scan.MM)
+                            pg=native_stamp(reader.pages[i],A4[0]/scan.MM,A4[1]/scan.MM,code,links,erase=region)
+                            writer.add_page(pg);changed+=1;progress(i+1,n);continue
                         if resize_last:im=a4_image(last,erase)
                         else:
                             im=print_image(last,300);im.paste("white",bounds(im,w,h,old_box))
@@ -349,6 +421,11 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                         im=render_design(w,h,"end",code,links,logo=logo,total=total,dpi=300)
                     else:
                         if not box:raise ReviewRequired("QR bölgesi belirsiz")
+                        if native_last:
+                            # Old verified compact stamp is erased only within its own region.
+                            region=(fit_box(erase,old_w,old_h,w,h) if erase else (existing.get("box") if existing else None))
+                            pg=native_stamp(reader.pages[i],A4[0]/scan.MM,A4[1]/scan.MM,code,links,box,total,logo,region)
+                            writer.add_page(pg);changed+=1;last_native=True;progress(i+1,n);continue
                         im=a4_image(last,erase) if resize_last else print_image(last,300)
                         pbox=bounds(im,w,h,box)
                         # Replace only verified old stamp region or scan.check-confirmed blank area.
@@ -358,6 +435,11 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                 elif sigs[i] and sized[i]:
                     writer.add_page(reader.pages[i])
                     if i==n-1:last_sig=sigs[i]
+                elif jpegs[i] or (i==n-1 and native_last):
+                    pg=reader.pages[i] if sized[i] else native_fit(reader.pages[i])
+                    writer.add_page(pg)
+                    if not sized[i]:changed+=1
+                    if i==n-1:last_native=True
                 else:
                     with closing(doc[i]) as p:
                         im=a4_image(p) if not sized[i] else print_image(p)
@@ -366,11 +448,13 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                     changed+=1
                 progress(i+1,n)
             if add:
+                last_native=False
                 if add==2:
                     pg,_=page_image_pdf(render_design(w,h,"note",code,links,logo=logo,dpi=300),(wp,hp));writer.add_page(pg)
                 pg,last_sig=page_image_pdf(render_design(w,h,"end",code,links,logo=logo,total=total,dpi=300),(wp,hp));writer.add_page(pg)
                 changed+=add
-            info={"v":2,"count":total,"kind":kind,"box":box,"links":linkid(links),"sig":last_sig}
+            if last_native:last_sig=native_page_sig(writer.pages[-1])
+            info={"v":3 if last_native else 2,"count":total,"kind":kind,"box":box,"links":linkid(links),"sig":last_sig}
             if source_info is not None:info["source"]=source_info
             writer.root_object[NameObject("/ALFASon")]=TextStringObject("ALFA-2")
             writer.root_object[NameObject(MARK)]=TextStringObject(json.dumps(info,separators=(",",":")))
@@ -384,10 +468,10 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
             for i in range(total):
                 guard(stop)
                 with closing(done[i]) as pg:
-                    if not is_a4(pg,final_reader.pages[i]) or not q85_page(pg):
+                    if not is_a4(pg,final_reader.pages[i]) or not (q85_page(pg) or (preserve_jpeg and (jpeg_page(pg) or (i==total-1 and last_native)))):
                         raise ValueError(f"A4/Q85 doğrulaması başarısız: sayfa {i+1}")
         with closing(done[total-1]) as p:
-            if q85_page(p)!=last_sig:raise ValueError("Son QR sayfası Q85 doğrulaması başarısız")
+            if (visual_sig(p) if last_native else q85_page(p))!=last_sig:raise ValueError("Son QR sayfası doğrulaması başarısız")
             final_im=print_image(p,144).convert("L")
             if qr_score(final_im,w,h,kind,links,box,total)<.91:raise ValueError("Son QR kodları görsel doğrulamadan geçmedi")
             expected=render_design(w,h,kind,code,links,box,logo,total)

@@ -61,15 +61,19 @@ def fingerprint(src,stop):
     if ready.file_signature(src)!=signature:raise ValueError("Kaynak değişti")
     return {"size":signature[0],"mtime_ns":signature[1],"sha256":h.hexdigest()}
 
-def ready_one(src,dest,stop,tell,links=None,source_info=None,target_sig=None):
+def ready_one(src,dest,stop,tell,links=None,source_info=None,target_sig=None,repair_existing=False):
     if src.resolve()==dest.resolve():raise ValueError("Kaynak ve hedef aynı dosya")
     signature=ready.file_signature(src)
     if source_info is not None and signature!=(source_info["size"],source_info["mtime_ns"]):
         raise ValueError("Kaynak işlem sırasında değişti")
     with tempfile.TemporaryDirectory(dir=dest.parent,prefix=".alfa-") as td:
         tmp=Path(td)/"ready.pdf"
-        state,n,changed=ready.update_pdf(src,tmp,links or ready.setup_links(),stop,lambda a,b:tell(f"@{a}/{b}"),logo(),a4=True,source_info=source_info)
-        if state=="unchanged":shutil.copy2(src,tmp)
+        original=dest if repair_existing else src
+        if repair_existing and ready.file_signature(dest)!=target_sig:raise ValueError("Hedef işlem sırasında değişti")
+        state,n,changed=ready.update_pdf(original,tmp,links or ready.setup_links(),stop,lambda a,b:tell(f"@{a}/{b}"),logo(),a4=True,source_info=source_info,preserve_jpeg=True,notice=tell)
+        if state=="unchanged":
+            if repair_existing:return state,n,changed
+            shutil.copy2(src,tmp)
         ready.guard(stop)
         if signature!=ready.file_signature(src):raise ValueError("Kaynak işlem sırasında değişti")
         if target_sig is None:publish(tmp,dest)
@@ -119,7 +123,7 @@ def sync_ready(items,out,stop,tell,cache_path=None):
                 dest=found[0] if found else out/src.name
                 if src.resolve()==dest.resolve():raise ValueError("Kaynak ve hedef aynı dosya")
                 target_sig=ready.file_signature(dest) if found else None
-                info=None
+                info=None;repair_existing=False
                 if found:
                     entry=cache.get(str(dest.resolve()).casefold(),{})
                     if isinstance(entry,dict) and entry.get("sig")==list(target_sig) and entry.get("links")==links_id and isinstance(entry.get("count"),int) and entry["count"]>0:
@@ -144,9 +148,17 @@ def sync_ready(items,out,stop,tell,cache_path=None):
                         if old.get("sha256")==info["sha256"] or (target_sig[0]==info["size"] and fingerprint(dest,stop)["sha256"]==info["sha256"]):
                             remember(dest,target_sig,n,info)
                             skip+=1;tell(f"Zaten hazır · {dest.name} · {n}");continue
+                        # Do not discard a separately compressed JPEG edition because
+                        # its OCR master changed; only explicit target removal refreshes it.
+                        if ready.manual_jpeg_book(dest,stop):
+                            remember(dest,target_sig,n,info)
+                            skip+=1;tell(f"JPEG hedef korundu · {dest.name} · kaynak değişmiş");continue
                         tell(f"Kaynak güncellenmiş · {src.name}")
+                    elif n>0:
+                        repair_existing=True
+                        tell(f"Mevcut hedefin yalnız eksikleri tamamlanıyor · {dest.name}")
                 if info is None:info=fingerprint(src,stop)
-                _,n,_=ready_one(src,dest,stop,tell,links,info,target_sig)
+                _,n,_=ready_one(src,dest,stop,tell,links,info,target_sig,repair_existing)
                 remember(dest,ready.file_signature(dest),n,info)
                 ok+=1;tell(f"{'Yenilendi' if found else 'Aktarıldı'} · {dest.name} · {n}")
             except InterruptedError:break

@@ -25,3 +25,9 @@
 - Tek satırlı/tek sütunlu tablolarda açık yüzde boyutu, DPI ile uyarlanan sabit satırlar, esnek işlem günlüğü, kompakt pencere düzeni ve çalışma alanına sığdırma. Başlık çubuğunda sürüm.
 - 30 statik DPI/pencere/satır bütçesi vakası ve üç kapak motor regresyon testi PASS.
 - Windows C# derleme ve gerçek ekran/DPI testi bu Linux ortamında gerçekleştirilemedi. Windows için --layout-check tanı modu eklendi; kurulum derlenen ve kurulan sürümü doğrular.
+
+# 0.3.4 JPEG baskı dosyalarını yeniden Q85 yapmama
+- 17 print-ready/course regresyon testi PASS; son kaynak değişikliği koruması sonrası 2 hedefli test PASS.
+- Manuel JPEG (Q60/4:2:0) iç görüntü akışları A4 yerleşimi ve QR ekleme/yenileme sonrası bayt eşit; hazır hedef tekrar yazılmaz. Eksik hedef kaynak OCR'dan yeniden yapılmaz, kendi üzerinden düzeltilir.
+- A4'e oranlı yerleşim fiziksel efektif PPI'ı değiştirebilir; JPEG piksel/kalite/kodlama aynen korunur. Kaynağı değişen manuel JPEG hedefi koruma varsayılandır; yeniden aktarım için eski hedef taşınır.
+- Gerçek Windows derlemesi ve fiziksel yazıcı spool testi bekliyor.
