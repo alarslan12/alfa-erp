@@ -147,6 +147,44 @@ class Workflows(unittest.TestCase):
             self.assertTrue(r.audit_prepared(dst,r.setup_links())[0])
             self.assertEqual(list(o.iterdir()),[dst])
 
+    def test_manual_jpeg_preservation_and_partial_target(self):
+        import io
+        from PIL import ImageDraw
+        from reportlab.lib.utils import ImageReader
+        from unittest.mock import patch
+        def manual(path,sizes):
+            cv=Canvas(str(path))
+            for wh in sizes:
+                im=Image.new("RGB",(600,800),"white");ImageDraw.Draw(im).rectangle((60,60,500,250),fill="black")
+                b=io.BytesIO();im.save(b,"JPEG",quality=60,subsampling=2);b.seek(0)
+                cv.setPageSize(wh);cv.drawImage(ImageReader(b),0,0,*wh);cv.showPage()
+            cv.save()
+        def images(path,i):
+            pg=PdfReader(path).pages[i]
+            return [x.get_object()._data for x in pg["/Resources"]["/XObject"].values() if x.get_object().get("/Subtype")=="/Image"]
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);src=p/"OCR";out=p/"PRINT";src.mkdir();out.mkdir()
+            a=src/"100 Book.pdf";manual(a,[(420,595),(595.28,841.89)])
+            b=out/a.name;before=[images(a,i) for i in range(2)]
+            self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertEqual([images(b,i) for i in range(2)],before)
+            self.assertTrue(r.audit_prepared(b,r.setup_links())[0])
+            self.assertEqual(len(PdfReader(b).pages),2)
+            old=b.read_bytes()
+            with patch("print_ready.update_pdf",side_effect=AssertionError("manual JPEG already ready")):
+                self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertEqual(b.read_bytes(),old)
+            # Existing manually compressed target must be repaired, not replaced by OCR source.
+            s=src/"101 Other.pdf";book(s,"OCR original")
+            t=out/s.name;manual(t,[(420,595)]);data=images(t,0)
+            self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertEqual(images(t,0),data)
+            self.assertTrue(r.audit_prepared(t,r.setup_links())[0])
+            self.assertTrue(all(abs(float(pg.mediabox.width)-595.28)<1 for pg in PdfReader(t).pages))
+            old=t.read_bytes();book(s,"Edited OCR master")
+            self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertEqual(t.read_bytes(),old)
+
     def test_course(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);src=p/"101 Book.pdf";book(src);cover=p/"101.png"
