@@ -70,9 +70,9 @@ def convert(src,tmp,mode):
  return '300 ppi · Q85'
 def run(mode,items,output,stop):
  motor.STOP=stop
- if mode=="READY":
-  import print_ready
-  return print_ready.run(items,output,stop,tell)
+ if mode in ("READY","COVER","SPLIT"):
+  import course_tools
+  return course_tools.run(mode,items,output,stop,tell)
  files=[]
  for p in items:
   if p.is_dir():

@@ -7,3 +7,5 @@
 
 
 0.2.2 — 0.2.1 Akıllı Netleştirme/Tesseract OCR + baskıya hazırlama: Q85 görüntü denetimi, eski ALFA QR düzeni revizyonu, son PDF adedi, yerinde atomik değişim ve orijinal yedek, hazır kitapları değiştirmeme. 5/5 print-ready, 3/3 OCR/netleştirme, 3/3 advanced, eski dört araç PASS Linux. Türkçe model/Windows GUI kurulumu ve gerçek kitap testi bekliyor. #102 üstüne ayrı dal; Suite ve RTDB üretimi değişmez. Yayın yok.
+
+0.3.0 — Arayüz beş araç: Kapak Takıcı, Q85 + QR masaüstü PDF-only, maksimum 84 sayfa bölücü, deneysel genel optimizasyon, Full Course OCR → crop → A4 → Q85 → kapak ve doğrulanmış final QR/Excel adı. Hazır dosyalar bayt kopyası, kaynaklar korunur. 15 motor testi ve yeni Full Course İngilizce OCR testi PASS; Windows derleme, Türkçe model ve gerçek kitaplar bekliyor. #103 üstüne ayrı dal; üretim, Suite, RTDB/Hosting değişmedi. Yayın yok.

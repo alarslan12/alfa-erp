@@ -213,7 +213,7 @@ def choose_new(src,n):
     if r["kind"]=="space":return "space",r["box"],0
     return "end",None,2
 
-def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None):
+def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False):
     """Returns changed/unchanged. Original is not modified by this function."""
     guard(stop)
     reader=PdfReader(src)
@@ -250,7 +250,7 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None):
                     old_kind,old_box=kind,box
                     kind,box,add="end",None,1
             else:
-                kind,box,add=choose_new(src,n);revise=True
+                kind,box,add=("end",None,1 if n%2 else 2) if dedicated else choose_new(src,n);revise=True
             total=n+add
             code=stamp.idof(src.name)
             writer=PdfWriter();changed=0;last_sig=None

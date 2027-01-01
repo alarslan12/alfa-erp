@@ -342,24 +342,39 @@ def leading_code(name):
     m=re.match(r"^\s*(\d+)(?!\d)(?:\D|$)",Path(name).stem)
     return str(int(m[1])) if m else None
 
-def match(src,xlsx,covers,override=""):
+def match_indexed(src,titles,index,override=""):
+    from course_tools import find_cover
     book=leading_code(override) if override.strip() else leading_code(src)
     if book is None: raise ValueError("PDF adının başında kitap kodu yok: "+str(src))
-    titles=catalogue(xlsx)
     if book not in titles: raise ValueError("Excel'de kitap kodu yok: "+book)
-    found=[p for p in Path(covers).rglob("*") if p.is_file() and p.suffix.lower() in (".png",".jpg",".jpeg") and leading_code(p)==book]
-    if len(found)!=1: raise ValueError(f"Kapak kodu {book}: {len(found)} eşleşme (tam 1 gerekli)")
+    found=find_cover(index,book)
     title=re.sub(r'[<>:"/\\|?*\x00-\x1f]'," ",titles[book]).strip(" .")
     if not title: raise ValueError("Boş kitap adı")
-    return {"name":book+" "+title+".pdf","cover":str(found[0])}
+    return {"name":book+" "+title+".pdf","cover":str(found)}
+
+def match(src,xlsx,covers,override=""):
+    from course_tools import cover_index
+    return match_indexed(src,catalogue(xlsx),cover_index(covers),override)
+
+def match_batch(sources,xlsx,covers,override=""):
+    from course_tools import cover_index
+    titles=catalogue(xlsx);index=cover_index(covers);result=[]
+    for src in sources:
+        try:result.append(match_indexed(src,titles,index,override))
+        except Exception as e:result.append({"error":str(e)})
+    return result
 
 def cli(args):
     cmd=args[0]
     if cmd=="preview": preview(args[1],int(args[2]),args[3]); return
     if cmd=="ocr-check": notify("OCR hazır: "+", ".join(sorted(ocr.check(args[1])))); return
     config=json.loads(Path(args[1]).read_text(encoding="utf-8-sig"))
+    if cmd=="match-batch": notify(json.dumps(match_batch(config["sources"],config["excel"],config["covers"],config.get("code","")),ensure_ascii=False));return
     if cmd=="match": notify(json.dumps(match(config["src"],config["excel"],config["covers"],config.get("code","")),ensure_ascii=False)); return
     if cmd=="prepare": make_optimized(config["src"],config["dest"],config["options"],config.get("stop"),config["full"]); return
+    if cmd=="finish-course":
+        from course_tools import finish_course
+        finish_course(config["src"],config["dest"],config["edits"],config["cover"],config.get("stop"),config["options"]); return
     if cmd=="finish": finish(config["src"],config["dest"],config["edits"],config["full"],config.get("cover"),config.get("stop"),config.get("options")); return
     raise ValueError("Bilinmeyen komut")
 
