@@ -85,6 +85,55 @@ class PrintReadyTests(unittest.TestCase):
             final=root/"104 ready.pdf";self.assertEqual(p.update_pdf(old,final,links)[1],4)
             self.assertEqual(p.update_pdf(final,root/"unused.pdf",links),("unchanged",4,0))
 
+    def test_a4_mixed_and_bypass(self):
+        with TemporaryDirectory() as d:
+            root=Path(d);src=root/"200 mixed.pdf";out=root/"ready.pdf"
+            c=Canvas(str(src),pagesize=A4)
+            c.drawString(70,450,"A4 BODY");c.showPage()
+            for wh in ((420,595),(800,500)):
+                c.setPageSize(wh);c.setFillColorRGB(0,0,0);c.rect(10,10,wh[0]-20,wh[1]-20,fill=1)
+                c.showPage()
+            c.save()
+            flat=root/"200 flat.pdf";work.convert(src,flat,"Q85")
+            with PdfDocument(flat) as doc:
+                with p.closing(doc[0]) as pg:before=p.q85_page(pg)
+            original=hashfile(flat)
+            self.assertEqual(p.update_pdf(flat,out,LINKS,a4=True)[1],4)
+            self.assertEqual(hashfile(flat),original)
+            reader=PdfReader(out)
+            with PdfDocument(out) as doc:
+                for i in range(len(doc)):
+                    with p.closing(doc[i]) as pg:
+                        self.assertTrue(p.is_a4(pg,reader.pages[i]))
+                        self.assertTrue(p.q85_page(pg))
+                        if i==0:self.assertEqual(p.q85_page(pg),before)
+                        if i==2:
+                            im=p.print_image(pg,72)
+                            self.assertGreater(im.getpixel((im.width//2,5))[0],240)
+                            self.assertLess(im.getpixel((im.width//2,im.height//2))[0],20)
+            self.assertEqual(p.update_pdf(out,root/"unused.pdf",LINKS,a4=True),("unchanged",4,0))
+
+    def test_a4_existing_dedicated_and_compact_qr(self):
+        with TemporaryDirectory() as d:
+            root=Path(d)
+            # Old non-A4 PDF with a verified dedicated or embedded QR.
+            for compact in (False,True):
+                src=root/f"201 {compact}.pdf";old=root/f"202 {compact}.pdf";out=root/f"203 {compact}.pdf"
+                c=Canvas(str(src),pagesize=(720,960))
+                for i in range(2 if compact else 1):
+                    c.drawString(70,450,"BODY");c.showPage()
+                c.save()
+                state,n,_=p.update_pdf(src,old,LINKS)
+                meta=json.loads(str(PdfReader(old).root_object[p.MARK]))
+                self.assertEqual(meta["kind"],"space" if compact else "end")
+                self.assertEqual(n,2)
+                state,n,_=p.update_pdf(old,out,LINKS,a4=True)
+                self.assertEqual((state,n),("changed",4 if compact else 2))
+                self.assertEqual(p.update_pdf(out,root/"unused.pdf",LINKS,a4=True),("unchanged",n,0))
+                rr=PdfReader(out)
+                self.assertTrue(all(abs(float(pg.mediabox.width)-A4[0])<1 for pg in rr.pages))
+                self.assertTrue(all(abs(float(pg.mediabox.height)-A4[1])<1 for pg in rr.pages))
+
     def test_unverified_marker(self):
         with TemporaryDirectory() as d:
             root=Path(d);src=root/"100 ambiguous.pdf";book(src,2)
