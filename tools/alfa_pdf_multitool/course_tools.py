@@ -54,7 +54,7 @@ def ready_one(src,dest,stop,tell):
     signature=ready.file_signature(src)
     with tempfile.TemporaryDirectory(dir=dest.parent,prefix=".alfa-") as td:
         tmp=Path(td)/"ready.pdf"
-        state,n,changed=ready.update_pdf(src,tmp,ready.setup_links(),stop,lambda a,b:tell(f"@{a}/{b}"),logo())
+        state,n,changed=ready.update_pdf(src,tmp,ready.setup_links(),stop,lambda a,b:tell(f"@{a}/{b}"),logo(),a4=True)
         if state=="unchanged":shutil.copy2(src,tmp)
         ready.guard(stop)
         if signature!=ready.file_signature(src):raise ValueError("Kaynak işlem sırasında değişti")

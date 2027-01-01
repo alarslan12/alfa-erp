@@ -11,13 +11,13 @@ using System.Reflection;
 [assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
 [assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
 [assembly: AssemblyCompany("ALFA Copy Center")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.1.0")]
+[assembly: AssemblyVersion("0.3.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
 
 class PanelApp : Form
 {
-    const string Version = "0.3.0";
+    const string Version = "0.3.1";
     static readonly Color Navy = Color.FromArgb(18, 36, 60);
     static readonly Color Blue = Color.FromArgb(21, 91, 151);
     static readonly Color Ink = Color.FromArgb(25, 44, 66);
@@ -28,10 +28,10 @@ class PanelApp : Form
 
     readonly string[] ids = {"COVER", "READY", "SPLIT", "OPT", "FULL"};
     readonly string[] labels = {"Kitap Kapak Takıcı", "Q85 + QR", "PDF Bölücü", "Genel Optimizasyon (Deneysel)", "Full Course Optimization"};
-    readonly string[] subs = {"Numaraya göre kapak", "Baskıya hazır kitaplar", "En fazla 84 sayfa", "OCR · Vektör · Netleştirme", "OCR · Crop · A4 · QR · Kapak"};
+    readonly string[] subs = {"Numaraya göre kapak", "A4 · 300 ppi · Baskıya hazır", "En fazla 84 sayfa", "OCR · Vektör · Netleştirme", "OCR · Crop · A4 · QR · Kapak"};
     readonly string[] notes = {
         "Hedef kitapları seçin; Başlat ile aynı kodlu PDF/JPG/PNG kapakların klasörünü seçin.",
-        "Hazır kitaplar aynen kopyalanır; eksik Q85/QR tamamlanır. Sonuç masaüstünde.",
+        "Hazır kitaplar aynen kopyalanır; eksik A4/Q85/QR tamamlanır. Sonuç masaüstünde.",
         "PDF'ler en fazla 84 sayfalık parçalar halinde kendi isimli klasörlerine ayrılır.",
         "Yerel, deneysel OCR + vektörleştirme ve tarama görüntüsü iyileştirme.",
         "OCR → kırpma onayı → A4 → Q85 + QR → kapak ve Excel adı. Sonuç masaüstünde."

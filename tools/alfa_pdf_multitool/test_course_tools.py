@@ -35,11 +35,12 @@ class Workflows(unittest.TestCase):
             self.assertEqual(len(PdfReader(targets/"100 Book.pdf").pages),1)
     def test_ready_desktop(self):
         with tempfile.TemporaryDirectory() as td:
-            p=Path(td);src=p/"100 Book.pdf";book(src);data=src.read_bytes()
+            p=Path(td);src=p/"100 Book.pdf";cv=Canvas(str(src),pagesize=(612,792));cv.drawString(40,700,"Letter sample");cv.showPage();cv.save();data=src.read_bytes()
             out=p/"ready";out2=p/"second"
             self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
             self.assertEqual(c.run("READY",[out],out2,p/"stop",lambda *_:None),0)
             self.assertEqual(src.read_bytes(),data)
+            self.assertTrue(all(abs(float(pg.mediabox.width)-595.28)<1 and abs(float(pg.mediabox.height)-841.89)<1 for pg in PdfReader(out/src.name).pages))
             self.assertEqual(list(out2.iterdir()),[out2/src.name])
             self.assertEqual((out/src.name).read_bytes(),(out2/src.name).read_bytes())
     def test_course(self):

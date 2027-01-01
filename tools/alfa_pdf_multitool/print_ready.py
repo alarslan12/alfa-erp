@@ -8,6 +8,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject, TextStringObject
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import ImageReader
+from reportlab.lib.pagesizes import A4
 from reportlab.graphics.barcode.qrencoder import QRCode,QRErrorCorrectLevel
 import motor, scan, stamp
 from design import design
@@ -25,6 +26,44 @@ def print_image(page,dpi=300):
     bitmap=page.render(scale=dpi/72,draw_annots=True)
     try:return bitmap.to_pil().convert("RGB")
     finally:bitmap.close()
+
+def is_a4(page, raw):
+    """Physical media and displayed crop must both be portrait A4 (rounding tolerance)."""
+    sizes=(page.get_size(),(float(raw.mediabox.width),float(raw.mediabox.height)),
+           (float(raw.cropbox.width),float(raw.cropbox.height)))
+    return all(all(abs(v-t)<=1.0 for v,t in zip(wh,A4)) for wh in sizes)
+
+def fit_geometry(w,h,tw,th):
+    scale=min(tw/w,th/h)
+    return scale,(tw-w*scale)/2,(th-h*scale)/2
+
+def fit_box(box,w,h,tw,th):
+    scale,x,y=fit_geometry(w,h,tw,th)
+    a,b,c,d=box
+    return (x+a*scale,y+b*scale,c*scale,d*scale)
+
+def compact_fit(box):
+    """Use an unscaled, readable QR template wholly inside the available region."""
+    x,y,w,h=box
+    for a,b in ((98,36),(68,39)):
+        if w+1e-6>=a and h+1e-6>=b:
+            return (x+(w-a)/2,y+(h-b)/2,a,b)
+    return None
+
+def a4_image(page,erase=None):
+    """Render once at final physical 300ppi, preserve aspect and center on white A4."""
+    w,h=page.get_size();scale,_,_=fit_geometry(w,h,*A4)
+    dims=tuple(round(x*300/72) for x in A4)
+    bitmap=page.render(scale=scale*300/72,draw_annots=True)
+    try:im=bitmap.to_pil().convert("RGB")
+    finally:bitmap.close()
+    if erase:
+        # Erase only the previously verified ALFA compact stamp, before fitting.
+        im.paste("white",bounds(im,w/scan.MM,h/scan.MM,erase))
+    target=(max(1,round(w*scale*300/72)),max(1,round(h*scale*300/72)))
+    if im.size!=target:im=im.resize(target,Image.Resampling.LANCZOS)
+    out=Image.new("RGB",dims,"white");out.paste(im,((dims[0]-im.width)//2,(dims[1]-im.height)//2))
+    return out
 
 @functools.lru_cache(maxsize=1)
 def expected_quant():
@@ -213,7 +252,7 @@ def choose_new(src,n):
     if r["kind"]=="space":return "space",r["box"],0
     return "end",None,2
 
-def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False):
+def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False,a4=False):
     """Returns changed/unchanged. Original is not modified by this function."""
     guard(stop)
     reader=PdfReader(src)
@@ -223,24 +262,27 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
     root=reader.root_object
     with pdf.PdfDocument(src) as doc:
         if doc.get_formtype():raise ReviewRequired("Etkileşimli form; elle kontrol")
-        sigs=[]
+        sigs=[];sized=[]
         for i in range(n):
             guard(stop)
-            with closing(doc[i]) as p:sigs.append(q85_page(p))
+            with closing(doc[i]) as p:
+                sigs.append(q85_page(p));sized.append(not a4 or is_a4(p,reader.pages[i]))
         with closing(doc[n-1]) as last:
             wp,hp=last.get_size();w,h=wp/scan.MM,hp/scan.MM
-            if min(w,h)<125:raise ReviewRequired("QR yerleşimi için sayfa küçük")
+            old_w,old_h=w,h;resize_last=not sized[-1]
+            if min(w,h)<125 and not a4:raise ReviewRequired("QR yerleşimi için sayfa küçük")
             existing=checked_marker(reader,sigs[-1],links)
             if existing is None:
                 marked=bool(root.get("/ALFASon") or root.get(MARK))
                 try:txt=reader.pages[-1].extract_text() or ""
                 except Exception:txt=""
                 marked=marked or ("BASKI SONU" in txt and ("Telegram" in txt or "WhatsApp" in txt))
-                existing=locate_legacy(print_image(last,144),w,h,n,stamp.idof(src.name),links,marked,logo)
+                if min(w,h)>=125:
+                    existing=locate_legacy(print_image(last,144),w,h,n,stamp.idof(src.name),links,marked,logo)
                 # An old ALFA marker without a verified region may indicate an embedded
                 # stamp or damaged document. Do not duplicate/delete content.
                 if existing is None and marked:raise ReviewRequired("Eski ALFA QR konumu doğrulanamadı; elle kontrol")
-            if existing and existing["correct"] and all(sigs):return "unchanged",n,0
+            if existing and existing["correct"] and all(sigs) and all(sized):return "unchanged",n,0
             odd_existing=bool(existing and n%2)
             if existing:
                 kind=existing["kind"];box=existing.get("box");add=0
@@ -251,16 +293,32 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                     kind,box,add="end",None,1
             else:
                 kind,box,add=("end",None,1 if n%2 else 2) if dedicated else choose_new(src,n);revise=True
+            # Detect the original QR before rescaling. On A4 regenerate the QR at
+            # real physical size, never stretch its modules or trust stale geometry.
+            erase=None;relocate=False
+            if resize_last:
+                wp,hp=A4;w,h=wp/scan.MM,hp/scan.MM
+                if existing and existing["kind"]=="space":
+                    erase=existing["box"]
+                if kind=="space":
+                    mapped=compact_fit(fit_box(box,old_w,old_h,w,h))
+                    if mapped is None:
+                        kind,box,add="end",None,1 if n%2 else 2
+                        relocate=bool(erase)
+                    else:box=mapped
+                revise=True
             total=n+add
             code=stamp.idof(src.name)
             writer=PdfWriter();changed=0;last_sig=None
             for i in range(n):
                 guard(stop)
-                if i==n-1 and odd_existing:
-                    if old_kind=="end":
+                if i==n-1 and (odd_existing or relocate):
+                    if odd_existing and old_kind=="end":
                         im=render_design(w,h,"note",code,links,logo=logo,dpi=300)
                     else:
-                        im=print_image(last,300);im.paste("white",bounds(im,w,h,old_box))
+                        if resize_last:im=a4_image(last,erase)
+                        else:
+                            im=print_image(last,300);im.paste("white",bounds(im,w,h,old_box))
                     pg,last_sig=page_image_pdf(im,(wp,hp));writer.add_page(pg);changed+=1
                 elif i==n-1 and add==0 and revise:
                     if kind=="end":
@@ -268,18 +326,19 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                         im=render_design(w,h,"end",code,links,logo=logo,total=total,dpi=300)
                     else:
                         if not box:raise ReviewRequired("QR bölgesi belirsiz")
-                        im=print_image(last,300)
+                        im=a4_image(last,erase) if resize_last else print_image(last,300)
                         pbox=bounds(im,w,h,box)
                         # Replace only verified old stamp region or scan.check-confirmed blank area.
                         tile=render_design(box[2],box[3],"space",code,links,(0,0,box[2],box[3]),logo,total,300)
                         im.paste(tile.resize((pbox[2]-pbox[0],pbox[3]-pbox[1]),Image.Resampling.LANCZOS),pbox[:2])
                     pg,last_sig=page_image_pdf(im,(wp,hp));writer.add_page(pg);changed+=1
-                elif sigs[i]:
+                elif sigs[i] and sized[i]:
                     writer.add_page(reader.pages[i])
                     if i==n-1:last_sig=sigs[i]
                 else:
                     with closing(doc[i]) as p:
-                        im=print_image(p);pg,digest=page_image_pdf(im,p.get_size());writer.add_page(pg)
+                        im=a4_image(p) if not sized[i] else print_image(p)
+                        pg,digest=page_image_pdf(im,A4 if not sized[i] else p.get_size());writer.add_page(pg)
                     if i==n-1:last_sig=digest
                     changed+=1
                 progress(i+1,n)
@@ -296,6 +355,13 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
     guard(stop)
     with pdf.PdfDocument(dest) as done:
         if len(done)!=total or total%2:raise ValueError("Son sayfa adedi yanlış")
+        if a4:
+            final_reader=PdfReader(dest)
+            for i in range(total):
+                guard(stop)
+                with closing(done[i]) as pg:
+                    if not is_a4(pg,final_reader.pages[i]) or not q85_page(pg):
+                        raise ValueError(f"A4/Q85 doğrulaması başarısız: sayfa {i+1}")
         with closing(done[total-1]) as p:
             if q85_page(p)!=last_sig:raise ValueError("Son QR sayfası Q85 doğrulaması başarısız")
             final_im=print_image(p,144).convert("L")
