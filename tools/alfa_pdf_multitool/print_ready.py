@@ -245,6 +245,29 @@ def checked_marker(reader,last_sig,links):
     except Exception:pass
     return None
 
+def audit_prepared(path,links,stop=None,logo=None):
+    """Read-only target inspection. Never render/re-encode a ready book."""
+    guard(stop)
+    reader=PdfReader(path)
+    if reader.is_encrypted:return False,0,None
+    n=len(reader.pages)
+    if not n or n%2:return False,n,None
+    with pdf.PdfDocument(path) as doc:
+        if doc.get_formtype():return False,n,None
+        sig=None
+        for i in range(n):
+            guard(stop)
+            with closing(doc[i]) as pg:
+                sig=q85_page(pg)
+                if not sig or not is_a4(pg,reader.pages[i]):return False,n,None
+        marker=checked_marker(reader,sig,links)
+        if marker is None:
+            with closing(doc[n-1]) as last:
+                w,h=(v/scan.MM for v in last.get_size())
+                marked=bool(reader.root_object.get("/ALFASon") or reader.root_object.get(MARK))
+                marker=locate_legacy(print_image(last,144),w,h,n,stamp.idof(Path(path).name),links,marked,logo)
+        return bool(marker and marker.get("correct")),n,(marker or {}).get("source")
+
 def choose_new(src,n):
     r=scan.check(src)
     if r["kind"]=="odd":return "end",None,1
@@ -252,7 +275,7 @@ def choose_new(src,n):
     if r["kind"]=="space":return "space",r["box"],0
     return "end",None,2
 
-def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False,a4=False):
+def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedicated=False,a4=False,source_info=None):
     """Returns changed/unchanged. Original is not modified by this function."""
     guard(stop)
     reader=PdfReader(src)
@@ -348,6 +371,7 @@ def update_pdf(src,dest,links,stop=None,progress=lambda *_:None,logo=None,dedica
                 pg,last_sig=page_image_pdf(render_design(w,h,"end",code,links,logo=logo,total=total,dpi=300),(wp,hp));writer.add_page(pg)
                 changed+=add
             info={"v":2,"count":total,"kind":kind,"box":box,"links":linkid(links),"sig":last_sig}
+            if source_info is not None:info["source"]=source_info
             writer.root_object[NameObject("/ALFASon")]=TextStringObject("ALFA-2")
             writer.root_object[NameObject(MARK)]=TextStringObject(json.dumps(info,separators=(",",":")))
             with Path(dest).open("wb") as f:writer.write(f)
