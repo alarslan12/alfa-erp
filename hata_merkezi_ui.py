@@ -220,6 +220,7 @@ class ErrorInbox(QWidget):
             heading="Windows / Qt native olay"
             help_text={
                 "NativeCrash_COMInterfaceNotRegistered":"0x80040155 · COM arayüzü kayıtlı değil. Dosya seçici için Qt alternatifi eklendi.",
+                "NativeCrash_COMWrongThread":"0x8001010E · Windows COM iş parçacığı uyuşmazlığı. Dosya veya klasör seçimi sırasında oluşup oluşmadığını kontrol edin.",
                 "NativeCrash_COMCallout":"0x8001010D · COM çağrı kısıtlaması; kesin kaynak için yerel log gerekli.",
                 "NativeCrash_AccessViolation":"Bellek erişim ihlali; kesin kaynak için yerel log gerekli."
             }.get(kind,"Önceki oturumda native hata kaydı oluştu; kesin neden bu raporda yok.")

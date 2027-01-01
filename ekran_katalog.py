@@ -357,7 +357,7 @@ class KatalogView(QWidget):
         # Display-only preference shared by Personel and Yönetici; it never
         # deletes books or alters Firebase / existing order lines.
         settings=self.config or getattr(self.window(),'config',None)
-        if settings is None or not settings.get('show_books_without_pages',False):
+        if settings is None or settings.get('show_books_without_pages',False) is not True:
             rows=[book for book in rows if int(book.get('sayfa') or 0)>0]
         # Both the initial Excel and Firebase-origin catalog use stable
         # numerical order; data/code values are not rewritten.
@@ -375,6 +375,7 @@ class KatalogView(QWidget):
         pages=max(1,(n+PAGE_SIZE-1)//PAGE_SIZE);self.page=max(0,min(self.page,pages-1))
         shown=self.last_filter[self.page*PAGE_SIZE:(self.page+1)*PAGE_SIZE]
         columns=self._column_count()
+        self._last_columns=columns
         self._visible_cards=[]
         for i,book in enumerate(shown):
             card=KitapKarti(book,self.covers,self.cart,self.set_qty)
@@ -393,7 +394,11 @@ class KatalogView(QWidget):
             columns=self._column_count()
             if self._last_columns!=columns:
                 self._last_columns=columns
-                QTimer.singleShot(0,self.refresh_grid)
+                if not hasattr(self,'_resize_grid_timer'):
+                    self._resize_grid_timer=QTimer(self)
+                    self._resize_grid_timer.setSingleShot(True)
+                    self._resize_grid_timer.timeout.connect(self.refresh_grid)
+                self._resize_grid_timer.start(75)
     def change_page(self,d):self.page+=d;self.refresh_grid();self.scroller.verticalScrollBar().setValue(0)
     def set_qty(self,code,kind,value):
         qty=self.cart.setdefault(code,{'SB':0,'RNK':0});qty[kind]=int(value)

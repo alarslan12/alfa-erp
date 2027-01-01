@@ -215,10 +215,17 @@ class LocalCovers(QObject):
         self.data_dir = data_dir
         self.pending = {}
         self.library = None
-        self.finished.connect(self._loaded)
+        self.finished.connect(self._loaded, Qt.ConnectionType.QueuedConnection)
         self.pool = QThreadPool(self)
-        self.pool.setMaxThreadCount(2)
-        QApplication.instance().aboutToQuit.connect(self.pool.waitForDone)
+        self.pool.setMaxThreadCount(1)
+        self.stopping = False
+        QApplication.instance().aboutToQuit.connect(self.stop)
+
+    def stop(self):
+        self.stopping = True
+        self.pending.clear()
+        self.pool.clear()
+        self.pool.waitForDone()
 
     def _loaded(self, key, result):
         for label in self.pending.pop(key, []):
@@ -237,6 +244,8 @@ class LocalCovers(QObject):
         return None
 
     def watch(self, label):
+        if self.stopping or label is None or not isValid(label):
+            return
         book = label.book
         if book.get('eslesme_bekliyor'):
             return
@@ -381,11 +390,13 @@ class _LocalOptions:
         query = query.strip()
         self.matches.clear()
         exact = query.lstrip('#').strip()
-        if exact in self.catalog:
+        if exact in self.catalog and int(self.catalog[exact].get('sayfa') or 0)>0:
             book = self.catalog[exact]
             self.matches.addItem(f"#{exact} · {book.get('isim', exact)}", exact)
         elif len(query) >= 2:
             for code, book in self.catalog.items():
+                if int(book.get('sayfa') or 0)<=0:
+                    continue
                 if metin_eslesiyor_mu(query, dict(book, kod=str(code))):
                     self.matches.addItem(f"#{code} · {book.get('isim', code)}", str(code))
                     if self.matches.count() >= 60:
@@ -1769,6 +1780,9 @@ class DerlemeHavuzuView(QWidget):
         selected = self.selected()
         if len(selected) != 1 or self._worker is not None:
             return
+        # Active details use the existing validated editor and explicit save.
+        if not selected[0].get('completed_at'):
+            return self.edit_selected()
         dialog = LocalDerlemeDialog(selected[0], self.catalog(), self.covers, self)
         try:
             dialog.exec()

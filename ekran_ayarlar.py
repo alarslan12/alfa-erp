@@ -131,7 +131,7 @@ class SettingsPage(QWidget):
         self.show_unknown_pages=QCheckBox('Sayfa sayısı olmayan kitapları katalogda göster')
         self.show_unknown_pages.setToolTip('Varsayılan: gizli. Bu seçenek yalnızca katalog görünümünü değiştirir; Firebase kitaplarını silmez.')
         self.show_unknown_pages.setChecked(
-            bool(self.config.get('show_books_without_pages', False)))
+            self.config.get('show_books_without_pages', False) is True)
         self.show_unknown_pages.toggled.connect(self._set_unknown_page_visibility)
         controls.addWidget(self.show_unknown_pages)
         appearance_card=card
@@ -351,7 +351,7 @@ class SettingsPage(QWidget):
         worker.progress.connect(self._cover_progress)
         worker.completed.connect(self._covers_done)
         worker.failed.connect(self._covers_failed)
-        worker.finished.connect(lambda w=worker:self._cover_finished(w))
+        worker.finished.connect(self._cover_worker_finished, Qt.ConnectionType.QueuedConnection)
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
@@ -405,6 +405,9 @@ class SettingsPage(QWidget):
 
     def _covers_failed(self,message):
         self.pdf_status.setText('PDF kapak taraması tamamlanamadı: '+message)
+
+    def _cover_worker_finished(self):
+        self._cover_finished(self.sender())
 
     def _cover_finished(self,worker):
         if self._cover_worker is worker:

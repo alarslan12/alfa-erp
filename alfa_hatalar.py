@@ -257,6 +257,7 @@ def native_crash_kind(tail):
     if not matches:return "NativeCrash"
     match=matches[-1]
     return {"0x80040155":"NativeCrash_COMInterfaceNotRegistered",
+            "0x8001010e":"NativeCrash_COMWrongThread",
             "0x8001010d":"NativeCrash_COMCallout",
             "access violation":"NativeCrash_AccessViolation"}.get(
                 (match.group(1) or match.group(2) or "").strip().lower(),"NativeCrash")

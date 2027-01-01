@@ -4,6 +4,12 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.4 (29.12.2026, yayın workflow'u 52579043671 başarılı).
 
+## 02.01.2027 · ERP kararlılık
+
+- integration/erp-stability-20270102, üretim 22dead69, #101 dahil. Excel boş sayfalar önceki değeri devralmaz. Ortak katalog sonraki açık Excel aktarımında güncellenir. Geçmiş satırlar korunur.
+- Cihaza ve çalışma dönemine bağlı son katalog, sunucu yanıtı öncelikli. PDF kapakları, açılış, pencere boyutlandırma, COM sınıflandırması ve aktif yerel sipariş özellikleri. Bitmiş ayrıntı salt okunur.
+- Yerel katalog ve tanı kontrolleri geçti. Fiziksel Windows COM olayı yeniden üretilemedi. Sürüm, Rules ve Hosting değişmedi.
+
 ## 29.12.2026 · Windows dosya seçici quickfix
 
 - `integration/erp-native-file-picker-20261229`, üretim `93020396` (2.6.4). Yerel fatal logda `0x8001010e` (RPC_E_WRONG_THREAD), PDF klasörü seçimi ve yönetici Excel seçimi çağrılarında tekrarlanıyor. Ham log repoya eklenmedi. Kapak render'ının native crash nedeni olduğu doğrulanmadı.

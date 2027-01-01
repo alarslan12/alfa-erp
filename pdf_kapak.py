@@ -176,8 +176,10 @@ def refresh_pdf_covers(data_dir,book_codes,progress=None,*,library=None,force=Fa
                 continue
             stat=src.stat()
             signature=[str(root),rel,stat.st_size,stat.st_mtime_ns]
-            if (entries.get(code)==signature and cover and
-                    (old.get('cover')==cover or (not old and not QImage(str(target)).isNull()))):
+            if (entries.get(code)==signature and cover and old.get('auto_title',title)==title and
+                    not old.get('retry') and
+                    (old.get('cover')==cover or not old) and
+                    (not (force or not old) or not QImage(str(target)).isNull())):
                 stats['unchanged']+=1
             else:
                 if stat.st_size>MAX_SOURCE_BYTES:

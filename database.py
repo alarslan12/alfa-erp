@@ -908,6 +908,24 @@ class ERPDatabase:
         if inventory_changed:changed.append('__envanter__')
         return reset_changes+changed
 
+    def restore_catalog_cache(self, uid):
+        # Keep the first grid and PDF watcher on the last known catalog.
+        # Never use this cache as a server revision or write it to the cloud.
+        import hashlib
+        key=hashlib.sha256(str(uid).encode()).hexdigest()
+        path=Path(self.siparis_dosyasi).parent/('catalog_'+key+'.json')
+        self._catalog_file=None
+        try:
+            cached=json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(cached,dict) and cached.get('epoch')==self.cloud_epoch:
+                self.apply_cloud_catalog(cached)
+        except (OSError,ValueError,TypeError,OverflowError):
+            pass
+        finally:
+            self._restored_revision=self.cloud_catalog_revision
+            self.cloud_catalog_revision=None
+            self._catalog_file=path
+
     def apply_cloud_catalog(self,payload):
         revision=payload.get('catalog_revision')
         rows=payload.get('books')
@@ -937,12 +955,26 @@ class ERPDatabase:
         books.sort(key=sort_code)
         for book in books:
             groups.setdefault(book['grup'],[]).append(book['kod'])
+        if (getattr(self,'_catalog_file',None) and self.cloud_catalog_revision is None
+                and getattr(self,'_restored_revision',None)==revision
+                and mapping==self.katalog and archived==self.archived_catalog):
+            self.cloud_catalog_revision=revision
+            return False
         self.katalog.clear();self.katalog.update(mapping)
         self._book_title_index=None
         self.kitaplar.clear();self.kitaplar.extend(books)
         self.gruplar.clear();self.gruplar.update(groups)
         self.archived_catalog=archived
         self.cloud_catalog_revision=revision
+        path=getattr(self,'_catalog_file',None)
+        if path:
+            fields=('code','name','page_count','group_name','supports_color','is_active')
+            snapshot=[{k:r.get(k) for k in fields} for r in rows if isinstance(r,dict)]
+            try:
+                self._atomik_json_yaz(str(path),dict(epoch=self.cloud_epoch,
+                    catalog_revision=revision,books=snapshot))
+            except OSError:
+                pass
         return True
 
     def bulut_bilinen_kayitlar(self):
