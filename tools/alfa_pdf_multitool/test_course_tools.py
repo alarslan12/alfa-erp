@@ -33,6 +33,57 @@ class Workflows(unittest.TestCase):
             self.assertIn("Cover",PdfReader(out/"100 Book.pdf").pages[0].extract_text())
             self.assertEqual(len(PdfReader(out/"101 Book.pdf").pages),2)
             self.assertEqual(len(PdfReader(targets/"100 Book.pdf").pages),1)
+    def test_replace_cover_preserves_ocr_and_streams(self):
+        import io,hashlib
+        from reportlab.lib.utils import ImageReader
+        from pypdf.generic import NameObject
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);targets=p/"books";covers=p/"covers";out=p/"out"
+            targets.mkdir();covers.mkdir()
+            src=targets/"100 Book.pdf";base=p/"raw.pdf"
+            im=io.BytesIO();Image.new("RGB",(300,400),"silver").save(im,"JPEG",quality=65);im.seek(0)
+            cv=Canvas(str(base),pagesize=(595,842))
+            cv.drawString(40,700,"OLD COVER");cv.showPage()
+            cv.drawImage(ImageReader(im),0,0,595,842)
+            text=cv.beginText(40,700);text.setTextRenderMode(3);text.textLine("Hidden OCR searchable words");cv.drawText(text);cv.showPage();cv.save()
+            w=PdfWriter(clone_from=base);w.add_metadata({"/Title":"Original OCR Book"});w.add_outline_item("Cover bookmark",0);w.add_outline_item("Body bookmark",1);w.write(src);w.close()
+            book(covers/"100.pdf","NEW COVER")
+            before=src.read_bytes()
+            old=PdfReader(src);old_body=old.pages[1]
+            old_image=next(iter(old_body["/Resources"]["/XObject"].values())).get_object()._data
+            old_content=old_body.get_contents().get_data()
+            self.assertEqual(c.run("COVER_REPLACE",[covers,targets],out,p/"stop",lambda *_:None),0)
+            self.assertEqual(src.read_bytes(),before)
+            new=PdfReader(out/src.name)
+            self.assertEqual(len(new.pages),2)
+            self.assertIn("NEW COVER",new.pages[0].extract_text())
+            self.assertNotIn("OLD COVER",new.pages[0].extract_text())
+            self.assertIn("Hidden OCR searchable words",new.pages[1].extract_text())
+            self.assertEqual(new.pages[1].get_contents().get_data(),old_content)
+            self.assertEqual(next(iter(new.pages[1]["/Resources"]["/XObject"].values())).get_object()._data,old_image)
+            self.assertEqual(new.metadata.title,"Original OCR Book")
+            self.assertEqual([new.get_destination_page_number(item) for item in new.outline],[0,1])
+
+    def test_replace_inplace_png_and_unmatched(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);targets=p/"books";covers=p/"covers";targets.mkdir();covers.mkdir()
+            src=targets/"007 Book.pdf";cv=Canvas(str(src),pagesize=(595,842))
+            cv.drawString(40,700,"Old cover");cv.showPage();cv.drawString(40,700,"Interior");cv.showPage();cv.save()
+            Image.new("RGB",(200,300),"red").save(covers/"7.png")
+            unmatched=targets/"8 No match.pdf";book(unmatched);before=unmatched.read_bytes()
+            self.assertEqual(c.run("COVER_REPLACE_INPLACE",[covers,targets],targets,p/"stop",lambda *_:None),0)
+            new=PdfReader(src)
+            self.assertEqual(len(new.pages),2)
+            self.assertNotIn("Old cover",new.pages[0].extract_text())
+            self.assertIn("Interior",new.pages[1].extract_text())
+            self.assertEqual(unmatched.read_bytes(),before)
+            self.assertEqual(len(list(targets.iterdir())),2)
+            # Duplicate numeric cover: do not touch the original.
+            Image.new("RGB",(200,300),"blue").save(covers/"007.jpg")
+            original=src.read_bytes()
+            self.assertEqual(c.run("COVER_REPLACE_INPLACE",[covers,targets],targets,p/"stop",lambda *_:None),1)
+            self.assertEqual(src.read_bytes(),original)
+
     def test_ready_desktop(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);src=p/"100 Book.pdf";cv=Canvas(str(src),pagesize=(612,792));cv.drawString(40,700,"Letter sample");cv.showPage();cv.save();data=src.read_bytes()
@@ -43,6 +94,59 @@ class Workflows(unittest.TestCase):
             self.assertTrue(all(abs(float(pg.mediabox.width)-595.28)<1 and abs(float(pg.mediabox.height)-841.89)<1 for pg in PdfReader(out/src.name).pages))
             self.assertEqual(list(out2.iterdir()),[out2/src.name])
             self.assertEqual((out/src.name).read_bytes(),(out2/src.name).read_bytes())
+    def test_ready_persistent_target(self):
+        import json,os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);src=p/"OCR";out=p/"PRINT";src.mkdir();out.mkdir()
+            old=src/"100 Book.pdf";book(old,"Original")
+            existing=out/"100 Previous name.pdf"
+            r.update_pdf(old,existing,r.setup_links(),a4=True)  # legacy prepared, no source provenance
+            before=existing.read_bytes();mtime=existing.stat().st_mtime_ns
+            new=src/"101 New.pdf";book(new,"New original")
+            original=new.read_bytes()
+            extra=out/"999 Unrelated.pdf";book(extra);extra_data=extra.read_bytes()
+            self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            dest=out/new.name;prepared=dest.read_bytes();prepared_mtime=dest.stat().st_mtime_ns
+            self.assertEqual(existing.read_bytes(),before)
+            self.assertEqual(existing.stat().st_mtime_ns,mtime)
+            self.assertEqual(new.read_bytes(),original)
+            self.assertEqual(extra.read_bytes(),extra_data)
+            self.assertEqual(json.loads(str(PdfReader(dest).root_object[r.MARK]))["source"]["size"],len(original))
+            with patch("print_ready.update_pdf",side_effect=AssertionError("ready books must not be rewritten")):
+                self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertEqual(dest.read_bytes(),prepared);self.assertEqual(dest.stat().st_mtime_ns,prepared_mtime)
+            # A genuinely edited OCR source refreshes only its own print cache.
+            book(new,"Updated OCR source");updated=new.read_bytes()
+            self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertNotEqual(dest.read_bytes(),prepared)
+            self.assertEqual(new.read_bytes(),updated)
+            self.assertEqual(existing.stat().st_mtime_ns,mtime)
+            self.assertTrue(r.audit_prepared(dest,r.setup_links())[0])
+            # An invalid existing target is repaired from the original.
+            dest.write_bytes(b"not a PDF")
+            self.assertEqual(c.run("READY",[src],out,p/"stop",lambda *_:None),0)
+            self.assertTrue(r.audit_prepared(dest,r.setup_links())[0])
+            self.assertEqual(sorted(x.name for x in out.iterdir()),["100 Previous name.pdf","101 New.pdf","999 Unrelated.pdf"])
+            self.assertEqual(c.run("READY",[src],src,p/"stop",lambda *_:None),1)
+            self.assertEqual(new.read_bytes(),updated)
+
+    def test_ready_verified_cache_and_legacy_revision(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);s=p/"src";o=p/"dst";s.mkdir();o.mkdir()
+            src=s/"222 Book.pdf";dst=o/src.name;book(src,"Before")
+            r.update_pdf(src,dst,r.setup_links(),a4=True)
+            cache=p/"cache.json";old=dst.read_bytes()
+            self.assertEqual(c.sync_ready([s],o,p/"stop",lambda *_:None,cache),0)
+            self.assertTrue(cache.exists());self.assertEqual(dst.read_bytes(),old)
+            with patch("print_ready.audit_prepared",side_effect=AssertionError("cached audit")),patch("print_ready.update_pdf",side_effect=AssertionError("cached update")):
+                self.assertEqual(c.sync_ready([s],o,p/"stop",lambda *_:None,cache),0)
+            book(src,"After");self.assertEqual(c.sync_ready([s],o,p/"stop",lambda *_:None,cache),0)
+            self.assertNotEqual(dst.read_bytes(),old)
+            self.assertTrue(r.audit_prepared(dst,r.setup_links())[0])
+            self.assertEqual(list(o.iterdir()),[dst])
+
     def test_course(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);src=p/"101 Book.pdf";book(src);cover=p/"101.png"
