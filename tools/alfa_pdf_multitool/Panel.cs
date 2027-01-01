@@ -11,13 +11,13 @@ using System.Reflection;
 [assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
 [assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
 [assembly: AssemblyCompany("ALFA Copy Center")]
-[assembly: AssemblyFileVersion("0.2.2.0")]
-[assembly: AssemblyVersion("0.2.2.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
 
 class PanelApp : Form
 {
-    const string Version = "0.2.2";
+    const string Version = "0.3.0";
     static readonly Color Navy = Color.FromArgb(18, 36, 60);
     static readonly Color Blue = Color.FromArgb(21, 91, 151);
     static readonly Color Ink = Color.FromArgb(25, 44, 66);
@@ -26,20 +26,17 @@ class PanelApp : Form
     static readonly Color Paper = Color.FromArgb(245, 248, 251);
     static readonly Color White = Color.White;
 
-    readonly string[] ids = {"PDF", "JPEG", "Q85", "QR", "CROP", "OPT", "FULL", "READY"};
-    readonly string[] labels = {"Görsel → PDF", "PDF → JPEG", "Q85 baskı", "QR son sayfa", "PDF Crop", "Optimization", "Full-Course", "Baskıya Hazırla"};
-    readonly string[] subs = {"A4", "300 ppi · Q95", "300 ppi · Q85", "WhatsApp / Telegram", "Önizleme", "Tarama iyileştirme", "Otomatik kitap", "Q85 + QR · Akıllı"};
+    readonly string[] ids = {"COVER", "READY", "SPLIT", "OPT", "FULL"};
+    readonly string[] labels = {"Kitap Kapak Takıcı", "Q85 + QR", "PDF Bölücü", "Genel Optimizasyon (Deneysel)", "Full Course Optimization"};
+    readonly string[] subs = {"Numaraya göre kapak", "Baskıya hazır kitaplar", "En fazla 84 sayfa", "OCR · Vektör · Netleştirme", "OCR · Crop · A4 · QR · Kapak"};
     readonly string[] notes = {
-        "JPG, PNG, WebP, BMP, TIFF → her görsel ayrı, dikey A4 PDF.",
-        "Her PDF için ayrı klasör; tüm sayfalar 300 ppi, JPEG kalite 95.",
-        "300 ppi · kalite 85. Metin ve bağlantılar görüntüye dönüşür.",
-        "Arka yüz çiftlenir; gerekirse not sayfası ve QR sayfası eklenir.",
-        "Her sayfayı önizleyin, seçili alanı kırpın ve dönüşleri düzeltin.",
-        "Yerel tarama optimizasyonu: beyazlatma, metin, keskinlik ve vektör seçenekleri.",
-        "84 sayfalık parçalar, optimizasyon, Q85, kırpma onayı, A4, kapak ve Excel adı.",
-        "Q85 ve QR denetimi; eksikleri düzeltir, sayfa adedini ekler, hazır kitapları atlar."
+        "Hedef kitapları seçin; Başlat ile aynı kodlu PDF/JPG/PNG kapakların klasörünü seçin.",
+        "Hazır kitaplar aynen kopyalanır; eksik Q85/QR tamamlanır. Sonuç masaüstünde.",
+        "PDF'ler en fazla 84 sayfalık parçalar halinde kendi isimli klasörlerine ayrılır.",
+        "Yerel, deneysel OCR + vektörleştirme ve tarama görüntüsü iyileştirme.",
+        "OCR → kırpma onayı → A4 → Q85 + QR → kapak ve Excel adı. Sonuç masaüstünde."
     };
-    readonly Button[] cards = new Button[8];
+    readonly Button[] cards = new Button[5];
     Button go, files, folder, show;
     Label hint, path, now, progressText;
     ListBox log;
@@ -151,9 +148,15 @@ class PanelApp : Form
         bool cancelled = stopping;
         if (!String.IsNullOrWhiteSpace(error)) Event(error.Trim().Split('\n').Last().Trim());
         if (cancelled) now.Text = "Durduruldu";
-        else if (exit != 0) { now.Text = "İşlem uyarıyla tamamlandı — günlüğü kontrol edin."; }
+        else if (exit != 0) { now.Text = "İşlem tamamlandı — hata olan dosyaları kontrol edin."; }
         else { SetProgress(100); if (!now.Text.StartsWith("Bitti")) now.Text = "Tamamlandı"; }
         proc = null; stopping = false; p.Dispose(); CleanJob(); Busy(false);
+    }
+    internal static string DesktopOutput(string name) {
+        string root=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string stem=Path.Combine(root,name+" "+DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss"));
+        string p=stem;int n=1;while(Directory.Exists(p)||File.Exists(p))p=stem+" ("+(++n)+")";
+        return p;
     }
     void StartJob() {
         if (proc != null) {
@@ -162,14 +165,23 @@ class PanelApp : Form
             return;
         }
         if (input.Length == 0) return;
-        if (mode >= 4 && mode <= 6) { AdvancedFlow.Open(this, ids[mode], input); return; }
-        if (ids[mode]=="READY" && MessageBox.Show(this,"Kitaplar bulunduğu klasörde güncellenir. Yalnız değişen PDF dosyalarının orijinalleri ALFA_YEDEK klasörüne alınır. Hazır dosyalara dokunulmaz. Devam edilsin mi?","Baskıya hazırla",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if (ids[mode]=="OPT" || ids[mode]=="FULL") { AdvancedFlow.Open(this, ids[mode], input); return; }
+        string[] args = input;
+        if (ids[mode]=="COVER") {
+            using(var d=new FolderBrowserDialog()) {
+                d.Description="KAYNAK: Kapak PDF/JPG/JPEG/PNG klasörünü seçin";
+                string defaultPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"KAPAKLAR");
+                if(Directory.Exists(defaultPath))d.SelectedPath=defaultPath;
+                if(d.ShowDialog(this)!=DialogResult.OK)return;
+                args=new[]{d.SelectedPath}.Concat(input).ToArray();
+            }
+        }
         Process p = null;
         try {
             string baseDir = Directory.Exists(input[0]) ? input[0] : Path.GetDirectoryName(input[0]);
-            output = ids[mode]=="READY" ? baseDir : Path.Combine(baseDir, "ALFA_Cikti", ids[mode]);
+            output = ids[mode]=="SPLIT" ? baseDir : DesktopOutput(ids[mode]=="READY"?"ALFA Q85 + QR":"ALFA Kapaklı Kitaplar");
             job = Path.GetTempFileName();
-            File.WriteAllLines(job, new[] { ids[mode], ids[mode]=="READY"?Path.Combine(output,"ALFA_Rapor"):output, job + ".stop" }.Concat(input), Encoding.UTF8);
+            File.WriteAllLines(job, new[] { ids[mode], output, job + ".stop" }.Concat(args), Encoding.UTF8);
             p = new Process();
             p.StartInfo = new ProcessStartInfo(Path.Combine(Application.StartupPath, @"runtime\python.exe"),
                 "-B work.py \"" + job + "\"");
@@ -237,13 +249,13 @@ class PanelApp : Form
         ver.TextAlign = ContentAlignment.MiddleRight;
         header.Controls.Add(ver,2,0); root.Controls.Add(header,0,0);
 
-        var tools = Grid(4,2); tools.Padding = new Padding(18,12,10,8);
-        for (int col=0;col<4;col++) tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+        var tools = Grid(6,2); tools.Padding = new Padding(18,12,10,8);
+        for (int col=0;col<6;col++) tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/6));
         tools.RowStyles.Add(new RowStyle(SizeType.Percent,50)); tools.RowStyles.Add(new RowStyle(SizeType.Percent,50));
         for (int i = 0; i < cards.Length; i++) {
             int j = i; cards[i] = ButtonStyle(labels[i]);
             cards[i].Font = Ui(10.75f,true); cards[i].Click += (s,e) => Change(j);
-            cards[i].AccessibleName = labels[i]; cards[i].Margin=new Padding(0,0,8,4); tools.Controls.Add(cards[i],i%4,i/4);
+            cards[i].AccessibleName = labels[i]; cards[i].Margin=new Padding(0,0,8,4); tools.Controls.Add(cards[i],i<3?i*2:(i-3)*3,i<3?0:1); tools.SetColumnSpan(cards[i],i<3?2:3);
         }
         root.Controls.Add(tools,0,1);
         hint = TextLabel("",10.5f,Muted);
@@ -262,13 +274,13 @@ class PanelApp : Form
         files.Click += (s,e) => {
             using (var d = new OpenFileDialog()) {
                 d.Title = "Kaynak dosyaları seçin"; d.Multiselect = true;
-                d.Filter = mode == 0 ? "Görseller|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.tif;*.tiff" : "PDF|*.pdf";
+                d.Filter = "PDF|*.pdf";
                 if (d.ShowDialog(this) == DialogResult.OK) Choose(d.FileNames);
             }
         };
         folder.Click += (s,e) => {
             using (var d = new FolderBrowserDialog()) {
-                d.Description = "Alt klasörler dahil kaynak klasörü seçin";
+                d.Description = "İşlenecek PDF klasörünü seçin";
                 if (d.ShowDialog(this) == DialogResult.OK) Choose(new[] {d.SelectedPath});
             }
         };
@@ -283,7 +295,7 @@ class PanelApp : Form
         log = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, HorizontalScrollbar = true,
             IntegralHeight = false, Font = Ui(10.5f), BackColor = White, ForeColor = Ink, Margin = Padding.Empty };
         log.Items.Add("Dosyaları bu pencereye sürükleyip bırakabilirsiniz.");
-        log.Items.Add("Çıktılar kaynak klasöründeki ALFA_Cikti içine kaydedilir.");
+        log.Items.Add("PDF Bölücü hariç çıktılar masaüstündeki yeni klasöre kaydedilir.");
         activity.Controls.Add(log,0,1); root.Controls.Add(activity,0,4);
 
         var footer = Grid(2,1); footer.Padding = new Padding(18,12,18,12);
@@ -301,7 +313,7 @@ class PanelApp : Form
         go.Enabled = false; go.Click += (s,e) => StartJob();
         footer.Controls.Add(go,1,0); root.Controls.Add(footer,0,5);
 
-        EnableDrop(this); Change(2);
+        EnableDrop(this); Change(1);
         FormClosing += (s,e) => {
             if (proc != null) { e.Cancel = true; MessageBox.Show(this, "Önce işlemi durdurun.", "Devam eden işlem"); }
         };
