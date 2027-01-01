@@ -155,7 +155,7 @@ def finish_course(src,dest,edits,cover,stop,options):
                 im=adv.transformed(im,int(e.get("rotation",0)),e.get("crop",[0,0,1,1]))
                 adv.fit(c,im,*A4,85,lang,stop);c.showPage();adv.notify(f"@{i+1}/{n}")
             c.save()
-        state,total,_=ready.update_pdf(stage,final,ready.setup_links(),stop,lambda a,b:adv.notify(f"@{a}/{b}"),logo())
+        state,total,_=ready.update_pdf(stage,final,ready.setup_links(),stop,lambda a,b:adv.notify(f"@{a}/{b}"),logo(),dedicated=True)
         ready.guard(stop)
         publish(stage if state=="unchanged" else final,dest)
         adv.notify(f"Kapak ve QR dahil: {total}")
