@@ -70,7 +70,7 @@ def convert(src,tmp,mode):
  return '300 ppi · Q85'
 def run(mode,items,output,stop):
  motor.STOP=stop
- if mode in ("READY","COVER","SPLIT"):
+ if mode in ("READY","SPLIT") or mode.startswith("COVER"):
   import course_tools
   return course_tools.run(mode,items,output,stop,tell)
  files=[]

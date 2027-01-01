@@ -8,3 +8,14 @@
 - 12 print-ready / course motor testi PASS; masaüstü iş akışı için Letter → A4 ve birebir bypass testi ayrıca PASS.
 - Karma A4, küçük dikey ve geniş yatay sayfalarda orantılı merkezleme; 300 ppi Q85 doğrulaması; hazır A4 JPEG baytları korunur. Eski standart ve kompakt QR, yeniden yerleştirme, toplam sayfa adedi, çift son yüz ve tekrar işlememe doğrulandı.
 - Windows UI ve gerçek yazıcı testi yapılmadı. A4 dikey tercih edildi; yatay içerik kesilmeden sığdırılır.
+
+# 0.3.2 Kapak ekle/değiştir
+- 7 course-workflow motor testi PASS; PDF ve PNG kapak, ilk sayfa değişimi, yeni sayfa ekleme, OCR görünmez metin katmanı, iç JPEG akışı ve içerik akışı bayt eşitliği, metadata ve yer imleri, sayfa adedi, eşleşmeyen ve çift kapak kodları, onaylı yerinde güncelleme.
+- İç sayfalar rasterize edilmez. Dosya PDF yapısı yeniden yazıldığı için toplam boyut birebir aynı olmayabilir.
+- Windows C# derleme/arayüz ve gerçek kitap koleksiyonu testi bekliyor.
+
+# 0.3.2 Kalıcı OCR → baskı klasörü aktarımı
+- 15 print-ready/course regresyon testi PASS + ayrı yerel önbellek testi PASS (16 toplam).
+- Eski hazır hedefi bayt/mtime değişmeden atlama, yeni kaynak aktarımı, kaynağın değişmesi ile hedefi yenileme, geçersiz hedefi onarma, kaynak/hedef aynı klasörü engelleme, ilgisiz hedefi koruma.
+- Yerel uygulama önbelleğinde boyut/değişiklik zamanı ve bağlantı kontrolü; doğrulanmış değişmeyen hedef tekrar okunmaz; eski hedefin OCR başlangıç sürümü yerelde kaydedilir.
+- PDF sonuç klasörlerine rapor/önbellek yazılmaz. Windows arayüz/gerçek koleksiyon testi bekliyor.

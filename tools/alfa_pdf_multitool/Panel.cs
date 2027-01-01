@@ -11,13 +11,13 @@ using System.Reflection;
 [assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
 [assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
 [assembly: AssemblyCompany("ALFA Copy Center")]
-[assembly: AssemblyFileVersion("0.3.1.0")]
-[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyFileVersion("0.3.2.0")]
+[assembly: AssemblyVersion("0.3.2.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
 
 class PanelApp : Form
 {
-    const string Version = "0.3.1";
+    const string Version = "0.3.2";
     static readonly Color Navy = Color.FromArgb(18, 36, 60);
     static readonly Color Blue = Color.FromArgb(21, 91, 151);
     static readonly Color Ink = Color.FromArgb(25, 44, 66);
@@ -28,10 +28,10 @@ class PanelApp : Form
 
     readonly string[] ids = {"COVER", "READY", "SPLIT", "OPT", "FULL"};
     readonly string[] labels = {"Kitap Kapak Takıcı", "Q85 + QR", "PDF Bölücü", "Genel Optimizasyon (Deneysel)", "Full Course Optimization"};
-    readonly string[] subs = {"Numaraya göre kapak", "A4 · 300 ppi · Baskıya hazır", "En fazla 84 sayfa", "OCR · Vektör · Netleştirme", "OCR · Crop · A4 · QR · Kapak"};
+    readonly string[] subs = {"Numaraya göre ekle / değiştir", "A4 · 300 ppi · Baskıya hazır", "En fazla 84 sayfa", "OCR · Vektör · Netleştirme", "OCR · Crop · A4 · QR · Kapak"};
     readonly string[] notes = {
-        "Hedef kitapları seçin; Başlat ile aynı kodlu PDF/JPG/PNG kapakların klasörünü seçin.",
-        "Hazır kitaplar aynen kopyalanır; eksik A4/Q85/QR tamamlanır. Sonuç masaüstünde.",
+        "Hedef kitapları seçin; Başlat ile kapak ekleme veya ilk sayfayı değiştirme seçeneğini belirleyin.",
+        "Kaynak OCR ve hedef baskı klasörünü seçin. Yeni/eksik kitaplar aktarılır, hazır kitaplar atlanır.",
         "PDF'ler en fazla 84 sayfalık parçalar halinde kendi isimli klasörlerine ayrılır.",
         "Yerel, deneysel OCR + vektörleştirme ve tarama görüntüsü iyileştirme.",
         "OCR → kırpma onayı → A4 → Q85 + QR → kapak ve Excel adı. Sonuç masaüstünde."
@@ -44,6 +44,8 @@ class PanelApp : Form
     ToolTip tips = new ToolTip();
     string[] input = new string[0];
     string output, job;
+    string readySource, readyTarget;
+    string ReadyPrefs { get { return Path.Combine(Application.StartupPath,"ready-folders.cfg"); } }
     int mode, fileIndex, fileCount;
     Process proc;
     bool stopping;
@@ -96,6 +98,12 @@ class PanelApp : Form
     void Change(int i) {
         if (proc != null) return;
         mode = i; hint.Text = notes[i]; tips.SetToolTip(hint, notes[i]); UpdateCards(); ResetSelection();
+        files.Text=ids[mode]=="READY"?"Kaynak klasör":"Dosya seç";
+        folder.Text=ids[mode]=="READY"?"Hedef klasör":"Klasör seç";
+        if(ids[mode]=="READY"){
+            if(Directory.Exists(readySource))input=new[]{readySource};
+            UpdateReadyPaths();
+        }
     }
     void Choose(string[] paths) {
         if (proc != null || paths == null || paths.Length == 0) return;
@@ -104,6 +112,25 @@ class PanelApp : Form
         path.Text = input.Length == 1 ? input[0] : input.Length + " kaynak seçildi";
         tips.SetToolTip(path, string.Join(Environment.NewLine, input));
         go.Enabled = true; output = null; show.Enabled = false; now.Text = "Hazır"; SetProgress(0);
+        if(ids[mode]=="READY"){
+            if(input.Length==1&&Directory.Exists(input[0])){readySource=input[0];SaveReadyPrefs();}
+            UpdateReadyPaths();
+        }
+    }
+    void SaveReadyPrefs() {
+        try { File.WriteAllLines(ReadyPrefs,new[]{readySource??"",readyTarget??""},Encoding.UTF8); } catch {}
+    }
+    void LoadReadyPrefs() {
+        try { var p=File.ReadAllLines(ReadyPrefs,Encoding.UTF8);if(p.Length>=2){readySource=p[0];readyTarget=p[1];} } catch {}
+    }
+    void UpdateReadyPaths() {
+        string source=input.Length==0?"Seçin":input.Length==1?input[0]:input.Length+" PDF";
+        string target=Directory.Exists(readyTarget)?readyTarget:"Seçin";
+        path.Text="Kaynak: "+source+"\r\nHedef: "+target;
+        tips.SetToolTip(path,path.Text);
+        output=Directory.Exists(readyTarget)?readyTarget:null;
+        show.Enabled=output!=null;go.Enabled=input.Length>0&&output!=null;
+        now.Text=go.Enabled?"Senkronizasyona hazır":"Kaynak ve hedef klasör seçin";
     }
     void AppendLog(string s) {
         log.Items.Add(s); log.TopIndex = log.Items.Count - 1;
@@ -158,6 +185,33 @@ class PanelApp : Form
         string p=stem;int n=1;while(Directory.Exists(p)||File.Exists(p))p=stem+" ("+(++n)+")";
         return p;
     }
+    bool CoverOptions(out bool replace,out bool inplace) {
+        replace=true;inplace=false;
+        using(var dlg=new Form()) {
+            dlg.Text="Kitap Kapak Takıcı";dlg.StartPosition=FormStartPosition.CenterParent;
+            dlg.FormBorderStyle=FormBorderStyle.FixedDialog;dlg.MaximizeBox=false;dlg.MinimizeBox=false;
+            dlg.ClientSize=new Size(600,250);dlg.Font=Ui(10);dlg.BackColor=Paper;
+            dlg.AutoScaleMode=AutoScaleMode.Dpi;dlg.AutoScaleDimensions=new SizeF(96F,96F);
+            var panel=Grid(1,5);panel.Padding=new Padding(18,12,18,12);
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
+            var change=new RadioButton{Text="Mevcut kapağı değiştir (ilk sayfa) — sayfa adedi sabit",Checked=true,Dock=DockStyle.Fill};
+            var add=new RadioButton{Text="Yeni kapak ekle (başa bir sayfa)",Dock=DockStyle.Fill};
+            var direct=new CheckBox{Text="Hedef kitapları yerinde güncelle",Dock=DockStyle.Fill};
+            panel.Controls.Add(change,0,0);panel.Controls.Add(add,0,1);panel.Controls.Add(direct,0,2);
+            panel.Controls.Add(TextLabel("İç sayfalar ve OCR yeniden işlenmez. Yerinde güncelleme kapalıysa yalnız eşleşen kitaplar masaüstüne yazılır. Kapak dosyası eşleşmeyen kitaplar atlanır.",10,Muted),0,3);
+            var buttons=Grid(2,1);buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            var cancel=ButtonStyle("Vazgeç");cancel.DialogResult=DialogResult.Cancel;
+            var ok=ButtonStyle("Devam",true);ok.DialogResult=DialogResult.OK;
+            buttons.Controls.Add(cancel,0,0);buttons.Controls.Add(ok,1,0);panel.Controls.Add(buttons,0,4);
+            dlg.Controls.Add(panel);dlg.AcceptButton=ok;dlg.CancelButton=cancel;
+            if(dlg.ShowDialog(this)!=DialogResult.OK)return false;
+            replace=change.Checked;inplace=direct.Checked;return true;
+        }
+    }
     void StartJob() {
         if (proc != null) {
             try { File.WriteAllText(job + ".stop", ""); stopping = true; go.Enabled = false; now.Text = "Durduruluyor…"; }
@@ -165,9 +219,14 @@ class PanelApp : Form
             return;
         }
         if (input.Length == 0) return;
+        if(ids[mode]=="READY"&&!Directory.Exists(readyTarget))return;
         if (ids[mode]=="OPT" || ids[mode]=="FULL") { AdvancedFlow.Open(this, ids[mode], input); return; }
         string[] args = input;
+        string jobMode=ids[mode];bool inplace=false;
         if (ids[mode]=="COVER") {
+            bool replace;
+            if(!CoverOptions(out replace,out inplace))return;
+            jobMode="COVER"+(replace?"_REPLACE":"")+(inplace?"_INPLACE":"");
             using(var d=new FolderBrowserDialog()) {
                 d.Description="KAYNAK: Kapak PDF/JPG/JPEG/PNG klasörünü seçin";
                 string defaultPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"KAPAKLAR");
@@ -175,13 +234,14 @@ class PanelApp : Form
                 if(d.ShowDialog(this)!=DialogResult.OK)return;
                 args=new[]{d.SelectedPath}.Concat(input).ToArray();
             }
+            if(inplace && MessageBox.Show(this,"Eşleşen hedef kitaplar doğrudan güncellenecek. Eski dosyalar ayrıca yedeklenmez. Devam edilsin mi?","Yerinde kapak güncelleme",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         }
         Process p = null;
         try {
             string baseDir = Directory.Exists(input[0]) ? input[0] : Path.GetDirectoryName(input[0]);
-            output = ids[mode]=="SPLIT" ? baseDir : DesktopOutput(ids[mode]=="READY"?"ALFA Q85 + QR":"ALFA Kapaklı Kitaplar");
+            output = ids[mode]=="READY"?readyTarget:ids[mode]=="SPLIT"||inplace?baseDir:DesktopOutput("ALFA Kapaklı Kitaplar");
             job = Path.GetTempFileName();
-            File.WriteAllLines(job, new[] { ids[mode], output, job + ".stop" }.Concat(args), Encoding.UTF8);
+            File.WriteAllLines(job, new[] { jobMode, output, job + ".stop" }.Concat(args), Encoding.UTF8);
             p = new Process();
             p.StartInfo = new ProcessStartInfo(Path.Combine(Application.StartupPath, @"runtime\python.exe"),
                 "-B work.py \"" + job + "\"");
@@ -272,6 +332,14 @@ class PanelApp : Form
         show.Click += (s,e) => { try { if (Directory.Exists(output)) Process.Start("explorer.exe", "\"" + output + "\""); }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "Çıktılar açılamadı"); } };
         files.Click += (s,e) => {
+            if(ids[mode]=="READY"){
+                using(var d=new FolderBrowserDialog()){
+                    d.Description="KAYNAK: Orijinal OCR kitap klasörünü seçin";
+                    if(Directory.Exists(readySource))d.SelectedPath=readySource;
+                    if(d.ShowDialog(this)==DialogResult.OK)Choose(new[]{d.SelectedPath});
+                }
+                return;
+            }
             using (var d = new OpenFileDialog()) {
                 d.Title = "Kaynak dosyaları seçin"; d.Multiselect = true;
                 d.Filter = "PDF|*.pdf";
@@ -280,8 +348,16 @@ class PanelApp : Form
         };
         folder.Click += (s,e) => {
             using (var d = new FolderBrowserDialog()) {
-                d.Description = "İşlenecek PDF klasörünü seçin";
-                if (d.ShowDialog(this) == DialogResult.OK) Choose(new[] {d.SelectedPath});
+                if(ids[mode]=="READY"){
+                    d.Description="HEDEF: Kalıcı Q85 + QR + A4 baskı klasörünü seçin";
+                    if(Directory.Exists(readyTarget))d.SelectedPath=readyTarget;
+                    if(d.ShowDialog(this)==DialogResult.OK){
+                        readyTarget=d.SelectedPath;SaveReadyPrefs();UpdateReadyPaths();
+                    }
+                } else {
+                    d.Description = "İşlenecek PDF klasörünü seçin";
+                    if (d.ShowDialog(this) == DialogResult.OK) Choose(new[] {d.SelectedPath});
+                }
             }
         };
         source.Controls.Add(actions,0,0);
@@ -295,7 +371,7 @@ class PanelApp : Form
         log = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, HorizontalScrollbar = true,
             IntegralHeight = false, Font = Ui(10.5f), BackColor = White, ForeColor = Ink, Margin = Padding.Empty };
         log.Items.Add("Dosyaları bu pencereye sürükleyip bırakabilirsiniz.");
-        log.Items.Add("PDF Bölücü hariç çıktılar masaüstündeki yeni klasöre kaydedilir.");
+        log.Items.Add("Q85 + QR seçilen kalıcı hedefe; diğer araçlar seçilen iş akışına göre yazar.");
         activity.Controls.Add(log,0,1); root.Controls.Add(activity,0,4);
 
         var footer = Grid(2,1); footer.Padding = new Padding(18,12,18,12);
@@ -313,7 +389,7 @@ class PanelApp : Form
         go.Enabled = false; go.Click += (s,e) => StartJob();
         footer.Controls.Add(go,1,0); root.Controls.Add(footer,0,5);
 
-        EnableDrop(this); Change(1);
+        EnableDrop(this); LoadReadyPrefs(); Change(1);
         FormClosing += (s,e) => {
             if (proc != null) { e.Cancel = true; MessageBox.Show(this, "Önce işlemi durdurun.", "Devam eden işlem"); }
         };
@@ -347,6 +423,7 @@ class PanelApp : Form
             }
             if (args.Length == 2 && args[0] == "--test") {
                 win.Shown += (s,e) => {
+                    win.readyTarget=DesktopOutput("ALFA Test");Directory.CreateDirectory(win.readyTarget);
                     win.Choose(new[] {args[1]}); win.StartJob();
                     var timer = new System.Windows.Forms.Timer {Interval = 300};
                     timer.Tick += (t,z) => { if (win.proc == null) {
