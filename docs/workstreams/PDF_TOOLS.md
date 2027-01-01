@@ -15,3 +15,6 @@
 0.3.2 — Kapak ekleme/değiştirme, sayısal kod eşleştirme, OCR ve iç sayfa stream koruma; isteğe bağlı onaylı yerinde güncelleme. Q85/QR/A4 ayrı kaynak OCR ve kalıcı baskı hedefi, yeni/eksik/değişmiş kaynak aktarımı, hazır hedefi değiştirmeden atlama, yerel doğrulama önbelleği, kaynakların ve ilgisiz hedeflerin korunması. 16 motor testi PASS; Windows C# / gerçek koleksiyon testi bekliyor. #105 üstüne ayrı dal; ERP/Suite/üretim/RTDB/Hosting değişmedi. Yayın yok.
 
 0.3.3 — Kapak değiştir/ekle ve yerinde güncelle seçenekleri doğrudan ana ekranda, varsayılan değiştir. Açık tablo satırları, DPI-duyarlı yerleşim, başlık/logo ve alt progress bar hizası, kompakt pencere ve çalışma alanına sığdırma; kurulum sürüm doğrulaması. 30 statik yerleşim bütçesi vakası ve 3 kapak regresyon testi PASS; gerçek Windows derleme/DPI testi bekliyor, --layout-check tanı modu eklendi. #106 üstüne ayrı dal, ERP/Suite/üretim/RTDB/Hosting değişmedi. Yayın yok.
+
+
+0.3.4 — Manuel JPEG tabanlı hızlı baskı sayfalarının yeniden Q85 kodlanması önlendi; A4 geometrisi ve QR revizyonu mevcut JPEG akışlarını korur. Eksik hedef kendi üzerinden onarılır, tam hedef atlanır, kaynak OCR değişse bile manuel JPEG hedef saklanır. 17 motor regresyon ve 2 hedefli son test PASS. Windows/spool testi bekliyor. #107 üstüne ayrı dal; ERP/Suite/RTDB değişmedi. Yayın yok.
