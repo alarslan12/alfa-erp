@@ -98,12 +98,7 @@ def _catalog(client, incoming):
             str(x[1].get("name") or "").casefold()!=book["name"].casefold(),
             x[1].get("is_active") is not True,str(x[0])))
         chosen_id,previous=(ordered[0] if ordered else (str(uuid.uuid4()),{}))
-        pages=book["page_count"]
-        # Blank/unknown page count does not erase a valid previous page count
-        # when both code and title match. A renamed code needs Excel authority.
-        if pages==0 and previous.get("name")==book["name"]:
-            pages=max(0,int(previous.get("page_count") or 0))
-        book=dict(book,page_count=pages)
+        # Excel is authoritative even for a blank page count. Order snapshots stay intact.
         public[code]=dict(book)
         data={**previous,**book,
               "id":chosen_id,"workspace_id":WORKSPACE_ID,

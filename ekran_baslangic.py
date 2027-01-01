@@ -152,7 +152,7 @@ def launch_with_splash(app,create_main,version='',owner=False,on_error=None):
     splash=StartupSplash(owner=owner,version=version)
     splash.center_on_screen(app.primaryScreen())
     app.setQuitOnLastWindowClosed(False)
-    splash.show()
+    QTimer.singleShot(0,splash.show)
     state={'main':None,'finished':False,'failed':False}
 
     def finish():
@@ -196,7 +196,6 @@ def launch_with_splash(app,create_main,version='',owner=False,on_error=None):
 
     def load():
         try:
-            app.processEvents()
             main=create_main()
             state['main']=main
             folder=Path(main.db.siparis_dosyasi).parent

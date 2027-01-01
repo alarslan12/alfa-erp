@@ -85,7 +85,10 @@ class AlfaMain(QMainWindow):
         self.config=UserSettings(user_root)
         custom=self.config.get('ozel_katalog')
         chosen=Path(custom) if custom and Path(custom).is_file() else ROOT/'KİTAPS.xlsx'
-        self.db=ERPDatabase(chosen, data_dir=user_root,staff_mode=not OWNER_EDITION)
+        self.device=Workstation()
+        uid=getattr(self.device,'uid',None) if self.device.paired else None
+        self.db=ERPDatabase(chosen, data_dir=user_root,staff_mode=not OWNER_EDITION,
+                            catalog_uid=uid)
         apply_visual_preferences(self.config)
         if not self.db.katalog:
             raise RuntimeError('Katalog okunamadı; KİTAPS.xlsx dosyasını kontrol edin.')
@@ -254,7 +257,6 @@ class AlfaMain(QMainWindow):
         else:
             self.settings_page=SettingsPage(self.db,self.config)
         for page in (self.catalog,self.orders,self.analytics,self.inventory_host,self.settings_page):self.stack.addWidget(page)
-        self.device=Workstation()
         # Reuse the existing Workstation for event-only exception reports.
         # Never send credentials, order content or stack locals to Firebase.
         connect_device(lambda:self.device)
@@ -570,6 +572,7 @@ class AlfaMain(QMainWindow):
         page=self.stack.currentWidget()
         catalog_changed='__katalog__' in ids
         if catalog_changed:
+            self.covers.refresh()
             self.settings_page.schedule_cover_check()
             if page is self.catalog:
                 self.catalog.refresh_grid()

@@ -192,7 +192,7 @@ def _cached_cover_image(path, stamp, w, h):
         reader.setScaledSize(size)
     image=reader.read()
     if image.isNull():
-        return image
+        raise OSError("Kapak okunamadı")
     return image.scaled(max(1,w),max(1,h),Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation)
 

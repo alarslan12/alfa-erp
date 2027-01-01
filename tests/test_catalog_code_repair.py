@@ -102,7 +102,7 @@ class BookCatalogRegressionTests(unittest.TestCase):
             self.assertEqual(item["page_count_snapshot"],353)
             self.assertEqual(item["book_name_snapshot"],"TIPDEMY Patoloji Konu")
 
-    def test_unchanged_name_blank_excel_does_not_erase_known_pages(self):
+    def test_unchanged_name_blank_excel_clears_stale_pages(self):
         client=FakeFirebase()
         client.books["old509"]["name"]="TIPDEMY Patoloji Konu"
         client.books["old509"]["page_count"]=353
@@ -111,7 +111,8 @@ class BookCatalogRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, \
              patch("cihaz_sifreleme.DATA",Path(folder)):
             _catalog(client,rows)
-            self.assertEqual(client.public["509"]["page_count"],353)
+            self.assertEqual(client.public["509"]["page_count"],0)
+            self.assertEqual(client.books["old509"]["page_count"],0)
 
     def test_failed_catalog_readback_keeps_revision_unchanged(self):
         client=FakeFirebase()
