@@ -19,3 +19,9 @@
 - Eski hazır hedefi bayt/mtime değişmeden atlama, yeni kaynak aktarımı, kaynağın değişmesi ile hedefi yenileme, geçersiz hedefi onarma, kaynak/hedef aynı klasörü engelleme, ilgisiz hedefi koruma.
 - Yerel uygulama önbelleğinde boyut/değişiklik zamanı ve bağlantı kontrolü; doğrulanmış değişmeyen hedef tekrar okunmaz; eski hedefin OCR başlangıç sürümü yerelde kaydedilir.
 - PDF sonuç klasörlerine rapor/önbellek yazılmaz. Windows arayüz/gerçek koleksiyon testi bekliyor.
+
+# 0.3.3 Kapak takıcı ana ekran ve DPI yerleşim düzeltmesi
+- Kapak değiştirme, yeni kapak ekleme, yerinde güncelleme doğrudan ana ekranda; varsayılan değiştirme. Seçilen radyo düğmesi iş modunu belirler.
+- Tek satırlı/tek sütunlu tablolarda açık yüzde boyutu, DPI ile uyarlanan sabit satırlar, esnek işlem günlüğü, kompakt pencere düzeni ve çalışma alanına sığdırma. Başlık çubuğunda sürüm.
+- 30 statik DPI/pencere/satır bütçesi vakası ve üç kapak motor regresyon testi PASS.
+- Windows C# derleme ve gerçek ekran/DPI testi bu Linux ortamında gerçekleştirilemedi. Windows için --layout-check tanı modu eklendi; kurulum derlenen ve kurulan sürümü doğrular.

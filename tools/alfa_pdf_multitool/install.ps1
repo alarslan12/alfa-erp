@@ -9,6 +9,9 @@ try {
     if (-not (Test-Path (Join-Path $src 'runtime\python.exe'))) {
         throw 'ZIP dosyasinin tamamini bir klasore cikarin.'
     }
+    $versionMatch = [regex]::Match((Get-Content -LiteralPath (Join-Path $src 'Panel.cs') -Raw -Encoding UTF8), 'AssemblyFileVersion\("([^"]+)"\)')
+    if (-not $versionMatch.Success) { throw 'Paket surumu okunamadi.' }
+    $expectedVersion = $versionMatch.Groups[1].Value
     Push-Location $src
     try {
         & cmd.exe /d /c build.cmd
@@ -16,6 +19,8 @@ try {
             throw 'Windows uygulamasi derlenemedi.'
         }
     } finally { Pop-Location }
+    $compiled = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $src 'ALFA_PDF.exe')).FileVersion
+    if ($compiled -ne $expectedVersion) { throw "Derlenen surum hatali: $compiled / $expectedVersion" }
     New-Item -Path $dest -ItemType Directory -Force | Out-Null
     # Preserve settings and the optional QR-page logo from an existing installation.
     if ($src.TrimEnd('\') -ne $dest.TrimEnd('\')) {
@@ -29,6 +34,8 @@ try {
             }
         }
     }
+    $installed = [Diagnostics.FileVersionInfo]::GetVersionInfo($targetExe).FileVersion
+    if ($installed -ne $expectedVersion) { throw "Kurulan surum hatali: $installed / $expectedVersion" }
     if (-not (Test-Path (Join-Path $dest 'ayarlar.json'))) { throw 'ayarlar.json bulunamadi.' }
     $shell = New-Object -ComObject WScript.Shell
     foreach ($directory in @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs'))) {
@@ -41,7 +48,7 @@ try {
         $shortcut.Description = 'ALFA PDF Multi-Tool'
         $shortcut.Save()
     }
-    Write-Host 'ALFA PDF Multi-Tool kuruldu.'
+    Write-Host "ALFA PDF Multi-Tool $installed kuruldu."
     Start-Process -FilePath $targetExe -WorkingDirectory $dest
     exit 0
 } catch {
