@@ -11,13 +11,13 @@ using System.Reflection;
 [assembly: AssemblyTitle("ALFA PDF Multi-Tool")]
 [assembly: AssemblyProduct("ALFA PDF Multi-Tool")]
 [assembly: AssemblyCompany("ALFA Copy Center")]
-[assembly: AssemblyFileVersion("0.3.2.0")]
-[assembly: AssemblyVersion("0.3.2.0")]
+[assembly: AssemblyFileVersion("0.3.3.0")]
+[assembly: AssemblyVersion("0.3.3.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2", FrameworkDisplayName=".NET Framework 4.7.2")]
 
 class PanelApp : Form
 {
-    const string Version = "0.3.2";
+    const string Version = "0.3.3";
     static readonly Color Navy = Color.FromArgb(18, 36, 60);
     static readonly Color Blue = Color.FromArgb(21, 91, 151);
     static readonly Color Ink = Color.FromArgb(25, 44, 66);
@@ -30,7 +30,7 @@ class PanelApp : Form
     readonly string[] labels = {"Kitap Kapak Takıcı", "Q85 + QR", "PDF Bölücü", "Genel Optimizasyon (Deneysel)", "Full Course Optimization"};
     readonly string[] subs = {"Numaraya göre ekle / değiştir", "A4 · 300 ppi · Baskıya hazır", "En fazla 84 sayfa", "OCR · Vektör · Netleştirme", "OCR · Crop · A4 · QR · Kapak"};
     readonly string[] notes = {
-        "Hedef kitapları seçin; Başlat ile kapak ekleme veya ilk sayfayı değiştirme seçeneğini belirleyin.",
+        "Hedef kitapları ve aşağıdaki kapak işlemini seçin. Başlat ile kaynak kapak klasörünü belirleyin.",
         "Kaynak OCR ve hedef baskı klasörünü seçin. Yeni/eksik kitaplar aktarılır, hazır kitaplar atlanır.",
         "PDF'ler en fazla 84 sayfalık parçalar halinde kendi isimli klasörlerine ayrılır.",
         "Yerel, deneysel OCR + vektörleştirme ve tarama görüntüsü iyileştirme.",
@@ -41,6 +41,10 @@ class PanelApp : Form
     Label hint, path, now, progressText;
     ListBox log;
     ProgressBar bar;
+    PictureBox mark;
+    TableLayoutPanel coverOptions;
+    RadioButton coverReplace, coverAdd;
+    CheckBox coverInplace;
     ToolTip tips = new ToolTip();
     string[] input = new string[0];
     string output, job;
@@ -57,11 +61,16 @@ class PanelApp : Form
     static Label TextLabel(string text, float size, Color color, bool bold = false) {
         return new Label { Text = text, Font = Ui(size, bold), ForeColor = color,
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty,
-            AutoEllipsis = true, UseCompatibleTextRendering = false };
+            AutoSize = false, AutoEllipsis = true, UseCompatibleTextRendering = false };
     }
     static TableLayoutPanel Grid(int cols, int rows) {
-        return new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows,
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows,
+            AutoSize = false, GrowStyle = TableLayoutPanelGrowStyle.FixedSize,
             Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Color.Transparent };
+        // Implicit AutoSize rows can extend past the allotted parent height on high DPI.
+        if (rows == 1) table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        if (cols == 1) table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        return table;
     }
     static Button ButtonStyle(string text, bool primary = false) {
         var b = new Button {
@@ -98,6 +107,7 @@ class PanelApp : Form
     void Change(int i) {
         if (proc != null) return;
         mode = i; hint.Text = notes[i]; tips.SetToolTip(hint, notes[i]); UpdateCards(); ResetSelection();
+        coverOptions.Visible=ids[mode]=="COVER"; ApplyLayoutRows();
         files.Text=ids[mode]=="READY"?"Kaynak klasör":"Dosya seç";
         folder.Text=ids[mode]=="READY"?"Hedef klasör":"Klasör seç";
         if(ids[mode]=="READY"){
@@ -159,6 +169,7 @@ class PanelApp : Form
     }
     void Busy(bool active) {
         files.Enabled = folder.Enabled = !active;
+        coverOptions.Enabled = !active;
         foreach (var card in cards) card.Enabled = !active;
         go.Text = active ? "Durdur" : "Başlat";
         go.Enabled = active || input.Length > 0;
@@ -185,32 +196,41 @@ class PanelApp : Form
         string p=stem;int n=1;while(Directory.Exists(p)||File.Exists(p))p=stem+" ("+(++n)+")";
         return p;
     }
-    bool CoverOptions(out bool replace,out bool inplace) {
-        replace=true;inplace=false;
-        using(var dlg=new Form()) {
-            dlg.Text="Kitap Kapak Takıcı";dlg.StartPosition=FormStartPosition.CenterParent;
-            dlg.FormBorderStyle=FormBorderStyle.FixedDialog;dlg.MaximizeBox=false;dlg.MinimizeBox=false;
-            dlg.ClientSize=new Size(600,250);dlg.Font=Ui(10);dlg.BackColor=Paper;
-            dlg.AutoScaleMode=AutoScaleMode.Dpi;dlg.AutoScaleDimensions=new SizeF(96F,96F);
-            var panel=Grid(1,5);panel.Padding=new Padding(18,12,18,12);
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
-            panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
-            var change=new RadioButton{Text="Mevcut kapağı değiştir (ilk sayfa) — sayfa adedi sabit",Checked=true,Dock=DockStyle.Fill};
-            var add=new RadioButton{Text="Yeni kapak ekle (başa bir sayfa)",Dock=DockStyle.Fill};
-            var direct=new CheckBox{Text="Hedef kitapları yerinde güncelle",Dock=DockStyle.Fill};
-            panel.Controls.Add(change,0,0);panel.Controls.Add(add,0,1);panel.Controls.Add(direct,0,2);
-            panel.Controls.Add(TextLabel("İç sayfalar ve OCR yeniden işlenmez. Yerinde güncelleme kapalıysa yalnız eşleşen kitaplar masaüstüne yazılır. Kapak dosyası eşleşmeyen kitaplar atlanır.",10,Muted),0,3);
-            var buttons=Grid(2,1);buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            var cancel=ButtonStyle("Vazgeç");cancel.DialogResult=DialogResult.Cancel;
-            var ok=ButtonStyle("Devam",true);ok.DialogResult=DialogResult.OK;
-            buttons.Controls.Add(cancel,0,0);buttons.Controls.Add(ok,1,0);panel.Controls.Add(buttons,0,4);
-            dlg.Controls.Add(panel);dlg.AcceptButton=ok;dlg.CancelButton=cancel;
-            if(dlg.ShowDialog(this)!=DialogResult.OK)return false;
-            replace=change.Checked;inplace=direct.Checked;return true;
+    // The choices live on the main panel; a job never depends on a hidden modal.
+    string CoverJobMode() {
+        return "COVER" + (coverReplace.Checked ? "_REPLACE" : "") + (coverInplace.Checked ? "_INPLACE" : "");
+    }
+    int Px(int logical) { return Math.Max(1,(int)Math.Round(logical * DeviceDpi / 96.0)); }
+    void ApplyLayoutRows() {
+        if(root==null || root.RowStyles.Count!=7)return;
+        bool cover=ids[mode]=="COVER";
+        // Set all fixed row heights from the current DPI once, rather than scaling
+        // nested table heights repeatedly. Give the remaining height to the log.
+        int[] normal={76,120,40,88,46,0,76};
+        int[] compact={66,96,34,76,42,0,68};
+        int normalFixed=normal.Where((v,i)=>i!=5&&(i!=4||cover)).Sum();
+        int[] use=ClientSize.Height>=Px(normalFixed+100)?normal:compact;
+        int available=ClientSize.Height;
+        root.SuspendLayout();
+        for(int i=0;i<7;i++) {
+            if(i==5)continue;
+            int height=(i==4&&!cover)?0:Px(use[i]);
+            if(Math.Abs(root.RowStyles[i].Height-height)>.1f)root.RowStyles[i].Height=height;
         }
+        // On unusually small working areas, keep the bottom controls reachable
+        // by scrolling instead of letting fixed-size rows run outside the window.
+        int fixedHeight=Enumerable.Range(0,7).Where(i=>i!=5).Sum(i=>(int)root.RowStyles[i].Height);
+        root.AutoScrollMinSize=available<fixedHeight+Px(55)?new Size(0,fixedHeight+Px(55)):Size.Empty;
+        root.ResumeLayout(true);
+    }
+    void FitToWorkArea() {
+        if(WindowState!=FormWindowState.Normal)return;
+        Rectangle area=Screen.FromControl(this).WorkingArea;
+        MinimumSize=new Size(Math.Min(Px(688),area.Width),Math.Min(Px(490),area.Height));
+        Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+        Location=new Point(Math.Max(area.Left,Math.Min(Left,area.Right-Width)),
+            Math.Max(area.Top,Math.Min(Top,area.Bottom-Height)));
+        ApplyLayoutRows();
     }
     void StartJob() {
         if (proc != null) {
@@ -224,9 +244,8 @@ class PanelApp : Form
         string[] args = input;
         string jobMode=ids[mode];bool inplace=false;
         if (ids[mode]=="COVER") {
-            bool replace;
-            if(!CoverOptions(out replace,out inplace))return;
-            jobMode="COVER"+(replace?"_REPLACE":"")+(inplace?"_INPLACE":"");
+            inplace=coverInplace.Checked;
+            jobMode=CoverJobMode();
             using(var d=new FolderBrowserDialog()) {
                 d.Description="KAYNAK: Kapak PDF/JPG/JPEG/PNG klasörünü seçin";
                 string defaultPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"KAPAKLAR");
@@ -277,26 +296,28 @@ class PanelApp : Form
     }
     public PanelApp() {
         SuspendLayout();
-        Text = "ALFA PDF Multi-Tool"; Font = Ui(10);
+        Text = "ALFA PDF Multi-Tool v" + Version; Font = Ui(10);
         BackColor = Paper; ForeColor = Ink; StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(860, 650); MinimumSize = new Size(688, 490);
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
-        root = Grid(1, 6); root.BackColor = Paper; root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 142));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        root = Grid(1, 7); root.BackColor = Paper; root.AutoScroll=true;
+        // Explicit fixed rows and one flexible log row.
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 120));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
         Controls.Add(root);
 
-        var header = Grid(3, 1); header.BackColor = Navy; header.Padding = new Padding(18, 9, 16, 9);
+        var header = Grid(3, 1); header.BackColor = Navy; header.Padding = new Padding(18, 6, 16, 6);
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
-        var mark = new PictureBox { Dock = DockStyle.Fill, Margin = new Padding(0,0,10,0),
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
+        mark = new PictureBox { Dock = DockStyle.Fill, Margin = new Padding(0,0,10,0),
             SizeMode = PictureBoxSizeMode.Zoom, Image = LoadMark() };
         header.Controls.Add(mark, 0, 0);
         var wordmark = Grid(1, 2);
@@ -305,11 +326,11 @@ class PanelApp : Form
         wordmark.Controls.Add(TextLabel("ALFA PDF Multi-Tool", 18, White, true),0,0);
         wordmark.Controls.Add(TextLabel("ALFA COPY CENTER  /  PDF araçları", 10, Color.FromArgb(203,223,240)),0,1);
         header.Controls.Add(wordmark,1,0);
-        var ver = TextLabel("v" + Version + "\r\nYerel uygulama", 10, White, true);
+        var ver = TextLabel("v" + Version, 10, White, true);
         ver.TextAlign = ContentAlignment.MiddleRight;
         header.Controls.Add(ver,2,0); root.Controls.Add(header,0,0);
 
-        var tools = Grid(6,2); tools.Padding = new Padding(18,12,10,8);
+        var tools = Grid(6,2); tools.Padding = new Padding(18,8,10,4);
         for (int col=0;col<6;col++) tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/6));
         tools.RowStyles.Add(new RowStyle(SizeType.Percent,50)); tools.RowStyles.Add(new RowStyle(SizeType.Percent,50));
         for (int i = 0; i < cards.Length; i++) {
@@ -321,8 +342,8 @@ class PanelApp : Form
         hint = TextLabel("",10.5f,Muted);
         hint.Margin = new Padding(18,0,18,0); root.Controls.Add(hint,0,2);
 
-        var source = Grid(1,2); source.Padding = new Padding(18,2,18,7);
-        source.RowStyles.Add(new RowStyle(SizeType.Absolute,39)); source.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        var source = Grid(1,2); source.Padding = new Padding(18,2,18,4);
+        source.RowStyles.Add(new RowStyle(SizeType.Absolute,34)); source.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var actions = Grid(4,1); actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,132));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,132)); actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,146));
@@ -363,7 +384,21 @@ class PanelApp : Form
         source.Controls.Add(actions,0,0);
         path = TextLabel("Dosya veya klasör seçin", 10.5f, Ink);
         path.BackColor = White; path.Padding = new Padding(10,0,10,0);
-        path.Margin = new Padding(0,6,0,0); source.Controls.Add(path,0,1); root.Controls.Add(source,0,3);
+        path.Margin = new Padding(0,4,0,0); source.Controls.Add(path,0,1); root.Controls.Add(source,0,3);
+
+        coverOptions=Grid(3,1);coverOptions.Padding=new Padding(18,3,18,3);
+        coverOptions.BackColor=Color.FromArgb(232,240,248);
+        coverOptions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,43));
+        coverOptions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,30));
+        coverOptions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,27));
+        coverReplace=new RadioButton{Text="Mevcut kapağı değiştir",Checked=true,Dock=DockStyle.Fill,Margin=Padding.Empty,Font=Ui(10,true)};
+        coverAdd=new RadioButton{Text="Yeni kapak ekle",Dock=DockStyle.Fill,Margin=Padding.Empty,Font=Ui(10,true)};
+        coverInplace=new CheckBox{Text="Yerinde güncelle",Dock=DockStyle.Fill,Margin=Padding.Empty,Font=Ui(10)};
+        tips.SetToolTip(coverReplace,"İlk sayfayı değiştirir; kitap sayfa adedi ve OCR içeriği korunur.");
+        tips.SetToolTip(coverAdd,"Mevcut ilk sayfayı koruyarak yeni kapak ekler.");
+        tips.SetToolTip(coverInplace,"Açık olduğunda eşleşen hedef kitaplar onayla yerinde güncellenir.");
+        coverOptions.Controls.Add(coverReplace,0,0);coverOptions.Controls.Add(coverAdd,1,0);coverOptions.Controls.Add(coverInplace,2,0);
+        root.Controls.Add(coverOptions,0,4);coverOptions.Visible=false;
 
         var activity = Grid(1,2); activity.Padding = new Padding(18,4,18,0);
         activity.RowStyles.Add(new RowStyle(SizeType.Absolute,26)); activity.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -372,24 +407,26 @@ class PanelApp : Form
             IntegralHeight = false, Font = Ui(10.5f), BackColor = White, ForeColor = Ink, Margin = Padding.Empty };
         log.Items.Add("Dosyaları bu pencereye sürükleyip bırakabilirsiniz.");
         log.Items.Add("Q85 + QR seçilen kalıcı hedefe; diğer araçlar seçilen iş akışına göre yazar.");
-        activity.Controls.Add(log,0,1); root.Controls.Add(activity,0,4);
+        activity.Controls.Add(log,0,1); root.Controls.Add(activity,0,5);
 
-        var footer = Grid(2,1); footer.Padding = new Padding(18,12,18,12);
+        var footer = Grid(2,1); footer.Padding = new Padding(18,8,18,8);
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,160));
         var progress = Grid(2,2); progress.Margin = new Padding(0,0,12,0);
         progress.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); progress.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,54));
-        progress.RowStyles.Add(new RowStyle(SizeType.Percent,58)); progress.RowStyles.Add(new RowStyle(SizeType.Percent,42));
+        progress.RowStyles.Add(new RowStyle(SizeType.Percent,50)); progress.RowStyles.Add(new RowStyle(SizeType.Percent,50));
         now = TextLabel("Kaynak bekleniyor",10.5f,Ink,true);
         progress.Controls.Add(now,0,0); progress.SetColumnSpan(now,2);
-        bar = new ProgressBar { Dock = DockStyle.Fill, Margin = new Padding(0,5,0,5), Style = ProgressBarStyle.Continuous };
+        bar = new ProgressBar { Dock = DockStyle.Fill, Margin = new Padding(0,3,0,3), Style = ProgressBarStyle.Continuous };
         progress.Controls.Add(bar,0,1);
         progressText = TextLabel("%0",10,Ink,true); progressText.TextAlign = ContentAlignment.MiddleRight;
         progress.Controls.Add(progressText,1,1); footer.Controls.Add(progress,0,0);
         go = ButtonStyle("Başlat",true); go.Margin = Padding.Empty; go.Font = Ui(12,true);
         go.Enabled = false; go.Click += (s,e) => StartJob();
-        footer.Controls.Add(go,1,0); root.Controls.Add(footer,0,5);
+        footer.Controls.Add(go,1,0); root.Controls.Add(footer,0,6);
 
         EnableDrop(this); LoadReadyPrefs(); Change(1);
+        SizeChanged+=(s,e)=>ApplyLayoutRows();
+        DpiChanged+=(s,e)=> { if(IsHandleCreated)BeginInvoke(new Action(FitToWorkArea)); };
         FormClosing += (s,e) => {
             if (proc != null) { e.Cancel = true; MessageBox.Show(this, "Önce işlemi durdurun.", "Devam eden işlem"); }
         };
@@ -403,17 +440,33 @@ class PanelApp : Form
     }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
-        var area = Screen.FromControl(this).WorkingArea;
-        if (Width > area.Width || Height > area.Height) {
-            MinimumSize = new Size(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));
-            Size = new Size(Math.Min(Width,area.Width), Math.Min(Height,area.Height));
-            Location = new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
-        }
+        FitToWorkArea();
+    }
+    bool Fits(Control c) {
+        if(c==null||!c.Visible||c.Width<=0||c.Height<=0)return false;
+        for(Control p=c;p.Parent!=null;p=p.Parent)
+            if(!p.Parent.ClientRectangle.Contains(p.Bounds))return false;
+        return true;
+    }
+    bool LayoutCheck() {
+        Change(0);ApplyLayoutRows();PerformLayout();Application.DoEvents();
+        bool ok=coverReplace.Checked&&CoverJobMode()=="COVER_REPLACE"&&Fits(coverReplace)&&Fits(coverAdd)&&Fits(coverInplace);
+        coverAdd.Checked=true;ok=ok&&CoverJobMode()=="COVER";coverReplace.Checked=true;
+        ok=ok&&Fits(mark)&&Fits(bar)&&Fits(now)&&Fits(progressText)&&Fits(go);
+        Change(1);PerformLayout();Application.DoEvents();
+        return ok&&!coverOptions.Visible&&Fits(mark)&&Fits(bar)&&Fits(go);
     }
     [STAThread] static void Main(string[] args) {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using (var win = new PanelApp()) {
+            if(args.Length==1&&args[0]=="--layout-check"){
+                win.Show();Application.DoEvents();
+                bool ok=win.LayoutCheck();
+                win.Size=win.MinimumSize;Application.DoEvents();
+                ok=win.LayoutCheck()&&ok;
+                win.Close();Environment.ExitCode=ok?0:1;return;
+            }
             if (args.Length == 1 && args[0] == "--check") {
                 win.Show(); Application.DoEvents();
                 using (var b = new Bitmap(win.ClientSize.Width,win.ClientSize.Height)) {
