@@ -40,8 +40,8 @@ static class AdvancedFlow
     }
     internal static string[] Sources(string[] paths)
     {
-        return paths.SelectMany(p=>Directory.Exists(p)?Directory.EnumerateFiles(p,"*.pdf",SearchOption.AllDirectories):new[]{p})
-            .Where(p=>File.Exists(p)&&Path.GetExtension(p).Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&!p.Split(Path.DirectorySeparatorChar).Any(part=>part.StartsWith("ALFA_Cikti",StringComparison.OrdinalIgnoreCase)||part=="ALFA İşlem"||part.StartsWith("ALFA_YEDEK",StringComparison.OrdinalIgnoreCase)||part.StartsWith("ALFA_Rapor",StringComparison.OrdinalIgnoreCase)))
+        return paths.SelectMany(p=>Directory.Exists(p)?Directory.EnumerateFiles(p):new[]{p})
+            .Where(p=>File.Exists(p)&&Path.GetExtension(p).Equals(".pdf",StringComparison.OrdinalIgnoreCase))
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
     }
     public static void Open(Form owner,string mode,string[] paths)
@@ -78,23 +78,20 @@ class AdvancedSettings : Form
         Controls.Add(list);
         list.Controls.Add(AdvancedFlow.Label(n+" PDF seçildi. Orijinal dosyalara dokunulmaz."));
         string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        output.Text=Path.Combine(desktop,m=="FULL"?"ALFA İşlem":m=="OPT"?"ALFA_Cikti_Optimization":"ALFA_Cikti_Crop");
+        output.Text=PanelApp.DesktopOutput(m=="FULL"?"ALFA İşlem":"ALFA Genel Optimizasyon");
         if(m!="CROP"){
             dpi.Items.AddRange(new object[]{"300","400","600"});dpi.SelectedIndex=0;
             Row("Çözünürlük (ppi)",dpi);
             list.Controls.Add(smart);Row("Netleştirme seviyesi (1: Hafif)",smartLevel);
             list.Controls.Add(clean);Row("Leke/ton temizliği (1: Hafif)",cleanLevel);
             list.Controls.Add(deskew);
-            list.Controls.Add(vector);list.Controls.Add(ocrSearch);list.Controls.Add(autoOrient);
+            if(m!="FULL"){list.Controls.Add(vector);list.Controls.Add(ocrSearch);}list.Controls.Add(autoOrient);
             language.Items.AddRange(new object[]{"Türkçe + İngilizce","Türkçe","İngilizce"});language.SelectedIndex=0;Row("OCR dili",language);
             var ocrInstall=AdvancedFlow.Button("OCR kur / dil paketlerini yükle");
             ocrInstall.Click+=(s,e)=>{try{Process.Start(Path.Combine(Application.StartupPath,"OCR_KUR.cmd"));}catch(Exception ex){MessageBox.Show(this,ex.Message);}};
             list.Controls.Add(ocrInstall);
             list.Controls.Add(new Label{Text="İlk OCR kullanımı için bir defa Tesseract ve dil paketi gerekir. OCR kapalıysa yerel netleştirme yine çalışır.",AutoSize=true,MaximumSize=new Size(575,0)});
-            Row("Arka plan beyazlatma (0–6)",bg);
-            Row("Metni siyahlaştırma (0–6)",fg);
-            Row("Metni kalınlaştırma (0–2)",weight);
-            list.Controls.Add(sharp);list.Controls.Add(invert);list.Controls.Add(portrait);
+
             smart.CheckedChanged+=(s,e)=>UpdateProfile();clean.CheckedChanged+=(s,e)=>UpdateProfile();
             list.Controls.Add(new Label{Text="Hafif profil renkli şekilleri korumayı hedefler; vektör izleme yalnız OCR metin alanlarında yapılır. Aranabilir metin katmanı görünümü değiştirmez.",AutoSize=true,MaximumSize=new Size(575,0)});
         }
@@ -103,15 +100,17 @@ class AdvancedSettings : Form
             PathRow("Excel listesi (.xlsx / .csv)",excel,false);
             PathRow("KAPAKLAR klasörü",covers,true);
             if(n==1)Row("Kitap kodu (isteğe bağlı)",code);
-            list.Controls.Add(new Label{Text="84 sayfalık parçalar → optimizasyon → Q85 → kırpma/yön onayı → A4 + kapak. PDF ve kapak aynı sayısal kodla eşleşir.",AutoSize=true,MaximumSize=new Size(575,0)});
+            list.Controls.Add(new Label{Text="OCR + vektör → kırpma/yön onayı → A4 → Q85 + QR ve kapak. Sonuç masaüstünde.",AutoSize=true,MaximumSize=new Size(575,0)});
         }
         if(m=="CROP")list.Controls.Add(AdvancedFlow.Label("PDF kalitesi ve metin korunur; kırpma gizli içeriği güvenlik amaçlı silmez."));
-        PathRow("Çıktı klasörü",output,true);
+        list.Controls.Add(AdvancedFlow.Label("Çıktı: "+output.Text));
         var go=AdvancedFlow.Button("Devam et");go.BackColor=Color.FromArgb(200,225,245);go.Click+=(s,e)=>Save();
         var cancel=AdvancedFlow.Button("Vazgeç");cancel.Click+=(s,e)=>{DialogResult=DialogResult.Cancel;Close();};
         var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(go);buttons.Controls.Add(cancel);list.Controls.Add(buttons);
         AcceptButton=go;CancelButton=cancel;
-        RestorePrefs();UpdateProfile();
+        RestorePrefs();
+        if(m=="FULL"){vector.Checked=true;ocrSearch.Checked=true;}
+        smart.Checked=true;bg.Value=fg.Value=weight.Value=0;invert.Checked=sharp.Checked=portrait.Checked=false;UpdateProfile();
     }
     void UpdateProfile(){fg.Enabled=weight.Enabled=!smart.Checked;smartLevel.Enabled=smart.Checked;cleanLevel.Enabled=clean.Checked;}
     string OcrLanguage(){return language.SelectedIndex==1?"tur":language.SelectedIndex==2?"eng":"tur+eng";}
@@ -129,7 +128,7 @@ class AdvancedSettings : Form
             object v;
             if(d.TryGetValue("excel",out v)&&v is string)excel.Text=(string)v;
             if(d.TryGetValue("covers",out v)&&v is string)covers.Text=(string)v;
-            if(d.TryGetValue("output",out v)&&v is string)output.Text=(string)v;
+            
             if(d.TryGetValue("options",out v)&&v is Dictionary<string,object>){
                 var o=(Dictionary<string,object>)v;
                 if(o.TryGetValue("dpi",out v)&&dpi.Items.Contains(Convert.ToString(v)))dpi.SelectedItem=Convert.ToString(v);
@@ -189,18 +188,24 @@ class AdvancedProgress : Form
             Directory.CreateDirectory(setup.Output);
             work=Path.Combine(Path.GetTempPath(),"ALFA_PDF_"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);stop=Path.Combine(work,"stop");
             var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string,string>[] matches=null;
+            if(mode=="FULL"){
+                string result=await AdvancedFlow.Config(work,"match-batch",new{sources=sources,excel=setup.Excel,covers=setup.Covers,code=setup.Code},null);
+                matches=AdvancedFlow.Json.Deserialize<Dictionary<string,string>[]>(result);
+            }
             for(int k=0;k<sources.Length&&!cancelled;k++){
                 string src=sources[k],prepared=src,cover=null,dest=Path.Combine(setup.Output,Path.GetFileName(src));
                 string staged=Path.Combine(work,"book-"+k+".pdf");
                 try{
                     Add((k+1)+"/"+sources.Length+" · "+Path.GetFileName(src));
                     if(mode=="FULL"){
-                        string result=await AdvancedFlow.Config(work,"match",new{src=src,excel=setup.Excel,covers=setup.Covers,code=setup.Code},null);
-                        var match=AdvancedFlow.Json.Deserialize<Dictionary<string,string>>(result);dest=Path.Combine(setup.Output,match["name"]);cover=match["cover"];
+                        var match=matches[k];
+                        if(match.ContainsKey("error"))throw new IOException(match["error"]);
+                        dest=Path.Combine(setup.Output,match["name"]);cover=match["cover"];
                     }
                     if(!destinations.Add(dest)||File.Exists(dest))throw new IOException("Hedef mevcut veya aynı kod ikinci kez seçildi: "+dest);
                     if(mode!="CROP"){
-                        await AdvancedFlow.Config(work,"prepare",new{src=src,dest=staged,options=setup.Options,full=mode=="FULL",stop=stop},Add);
+                        await AdvancedFlow.Config(work,"prepare",new{src=src,dest=staged,options=setup.Options,full=false,stop=stop},Add);
                         prepared=staged;
                     }
                     if(cancelled)break;
@@ -211,7 +216,7 @@ class AdvancedProgress : Form
                     } else {
                         using(var review=new CropReview(prepared,work,Path.GetFileName(src),mode=="FULL")){
                             if(review.ShowDialog(this)!=DialogResult.OK){Add("Kırpma onaylanmadı; dosya atlandı.");continue;}
-                            await AdvancedFlow.Config(work,"finish",new{src=prepared,dest=dest,edits=review.Edits(),full=mode=="FULL",cover=cover,stop=stop,options=setup.Options},Add);
+                            await AdvancedFlow.Config(work,"finish-course",new{src=prepared,dest=dest,edits=review.Edits(),full=mode=="FULL",cover=cover,stop=stop,options=setup.Options},Add);
                         }
                     }
                     ok++;Add("Tamamlandı · "+dest);
@@ -221,7 +226,6 @@ class AdvancedProgress : Form
         }catch(Exception e){failed++;Add("HATA · "+e.Message);}
         finally{
             running=false;cancel.Enabled=true;cancel.Text="Kapat";Add((cancelled?"Durduruldu":"Bitti")+" · "+ok+" başarılı / "+failed+" hata");
-            try{File.AppendAllLines(Path.Combine(setup.Output,"islem.log"),log.Items.Cast<string>().ToArray(),Encoding.UTF8);}catch{}
             try{if(work!=null)Directory.Delete(work,true);}catch{}
             var show=AdvancedFlow.Button("Çıktıları aç");show.Click+=(s,e)=>Process.Start("explorer.exe",AdvancedFlow.Q(setup.Output));cancel.Parent.Controls.Add(show);
         }
