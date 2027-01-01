@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from siparis_uyari import clean_note, pending_notice, make_notice, revision, acknowledge
 
 class ERPDatabase:
-    def __init__(self, excel_dosyasi=None, data_dir=None, allow_missing_pages=False, *, staff_mode=False):
+    def __init__(self, excel_dosyasi=None, data_dir=None, allow_missing_pages=False, *, staff_mode=False, catalog_uid=None):
         self.staff_mode=bool(staff_mode)
         self.allow_missing_pages=bool(allow_missing_pages)
         self.excel_dosyasi = str(excel_dosyasi or (Path(__file__).resolve().parent / "KİTAPS.xlsx"))
@@ -120,7 +120,10 @@ class ERPDatabase:
         self.sepet_kurtarilabilir = False
         self.hafiza_sepet = {}
         
-        self.katalog_yukle()
+        if catalog_uid:
+            self.restore_catalog_cache(catalog_uid)
+        if not self.katalog:
+            self.katalog_yukle()
         self.sepet_hafiza_kontrol()
 
     @staticmethod

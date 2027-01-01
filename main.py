@@ -85,10 +85,10 @@ class AlfaMain(QMainWindow):
         self.config=UserSettings(user_root)
         custom=self.config.get('ozel_katalog')
         chosen=Path(custom) if custom and Path(custom).is_file() else ROOT/'KİTAPS.xlsx'
-        self.db=ERPDatabase(chosen, data_dir=user_root,staff_mode=not OWNER_EDITION)
         self.device=Workstation()
-        if self.device.paired and getattr(self.device,'uid',None):
-            self.db.restore_catalog_cache(self.device.uid)
+        uid=getattr(self.device,'uid',None) if self.device.paired else None
+        self.db=ERPDatabase(chosen, data_dir=user_root,staff_mode=not OWNER_EDITION,
+                            catalog_uid=uid)
         apply_visual_preferences(self.config)
         if not self.db.katalog:
             raise RuntimeError('Katalog okunamadı; KİTAPS.xlsx dosyasını kontrol edin.')
