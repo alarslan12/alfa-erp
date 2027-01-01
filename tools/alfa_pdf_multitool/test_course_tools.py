@@ -1,4 +1,4 @@
-import tempfile, unittest
+import tempfile, unittest, shutil
 from pathlib import Path
 from pypdf import PdfReader,PdfWriter
 from PIL import Image
@@ -53,4 +53,15 @@ class Workflows(unittest.TestCase):
             self.assertEqual(r.update_pdf(dest,p/"again.pdf",r.setup_links())[0],"unchanged")
             self.assertFalse((p/"again.pdf").exists())
             self.assertTrue(all(abs(float(x.mediabox.width)-595.28)<1 for x in reader.pages))
+    @unittest.skipUnless(shutil.which("tesseract"),"Tesseract unavailable")
+    def test_course_ocr(self):
+        with tempfile.TemporaryDirectory() as td:
+            try:a.ocr.check("eng")
+            except Exception:self.skipTest("English model unavailable")
+            p=Path(td);src=p/"101 Sample.pdf";cover=p/"101.png"
+            cv=Canvas(str(src));cv.setFont("Helvetica",22);cv.drawString(60,600,"Searchable sample document");cv.save()
+            Image.new("RGB",(200,280),"white").save(cover)
+            dest=p/"101 Result.pdf"
+            c.finish_course(src,dest,[{"crop":[0,0,1,1]}],cover,p/"stop",{"ocr":True,"ocr_lang":"eng"})
+            self.assertIn("Searchable",PdfReader(dest).pages[1].extract_text())
 if __name__=="__main__":unittest.main()
