@@ -6,6 +6,12 @@ https://github.com/alarslan12/alfa-erp/releases.
 """
 
 _RELEASES = [
+    ("2.6.5", "ERP kararlılığı ve katalog güncellemesi", [
+        "Excel’de boş bırakılan sayfa sayısı eski katalogdan devralınmaz. Önceki hatalı değerleri düzeltmek için güncel Excel’i bir kez yeniden aktarın. Bu işlem ortak kataloğu da günceller.",
+        "İkinci açılışta geçerli cihaz önbelleği kullanılır. Kapak kontrolü ve pencere boyutlandırma işlemleri düzenlendi.",
+        "Aktif yerel siparişin ayrıntılarında kitap özelliklerini değiştirip kaydedebilirsiniz. Bitmiş sipariş ayrıntıları salt okunur.",
+        "Dosya seçimlerinde Qt pencereleri kullanılır. Windows COM hata raporları ayrıntılandırıldı.",
+    ]),
     ("2.6.4", "Yerel siparişler ve fasoncu tarifeleri", [
         "Yerel siparişte arşiv kitapları ve dış PDF’ler birlikte eklenebilir. Dış PDF kapakları ilk sayfadan hazırlanır.",
         "Kitap özelliklerinden tek yönlü baskı, yarım hesap, spiralsiz üretim ve kitap notu seçilebilir. Tümü spiralsiz seçeneği tüm kitapların spiral bedelini kaldırır.",
