@@ -1,4 +1,4 @@
-# ALFACOPYCENTER Suite v2.6.4
+# ALFACOPYCENTER Suite v2.6.5
 
 **Tek Windows kurulumu**, dört seçilebilir bileşen:
 
@@ -10,9 +10,16 @@
 | ALFA Print Center | PrintSurveillance/AlfaPrintSurveillance.exe | Seçilebilir, varsayılan |
 | Arka plan yardımcıları | Bildirim, PrintAgent, PrintSupervisor | Seçilen bileşene bağlı |
 
-Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_4.exe`. Aynı Inno Setup AppId
+Kurulum: `ALFACOPYCENTER_Suite_Setup_V2_6_5.exe`. Aynı Inno Setup AppId
 (`ALFACOPYCENTER.Suite`) ve kurulum yolu korundu:
 `%LOCALAPPDATA%\Programs\ALFACOPYCENTER`.
+
+## v2.6.5 — ERP kararlılığı ve katalog güncellemesi
+
+- Excel’de boş bırakılan sayfa sayısı eski katalogdan devralınmaz. Önceki hatalı değerleri düzeltmek için güncel Excel’i bir kez yeniden aktarın. Bu işlem ortak kataloğu da günceller.
+- İkinci açılışta geçerli cihaz önbelleği kullanılır. Kapak kontrolü ve pencere boyutlandırma işlemleri düzenlendi.
+- Aktif yerel siparişin ayrıntılarında kitap özelliklerini değiştirip kaydedebilirsiniz. Bitmiş sipariş ayrıntıları salt okunur.
+- Dosya seçimlerinde Qt pencereleri kullanılır. Windows COM hata raporları ayrıntılandırıldı.
 
 ## v2.6.4 — Yerel siparişler ve fasoncu tarifeleri
 

@@ -33,7 +33,7 @@ from banner_engine import (with_cover_aliases, Renderer, Settings, read_excel, c
 import studio_library as library
 from studio_cover_index import CoverIndexCache
 
-SUITE_VERSION='2.6.4'
+SUITE_VERSION='2.6.5'
 UPDATE_NONCE=secrets.token_urlsafe(32)
 STUDIO_SESSIONS=BrowserSessions()
 UPDATE_LOCK=threading.RLock()

@@ -4,6 +4,10 @@
 
 **Son doğrulanmış kararlı Suite:** v2.6.4 (29.12.2026, yayın workflow'u 52579043671 başarılı).
 
+## 02.01.2027 · Suite 2.6.5 yayın adayı
+
+- integration/release-2-6-5 · 116837cb · #101 ve #109. Windows kurulum ve sürüm bilgileri eşitlendi. Rules ve Hosting değişmedi.
+
 ## 02.01.2027 · ERP kararlılık
 
 - integration/erp-stability-20270102, üretim 22dead69, #101 dahil. Excel boş sayfalar önceki değeri devralmaz. Ortak katalog sonraki açık Excel aktarımında güncellenir. Geçmiş satırlar korunur.
